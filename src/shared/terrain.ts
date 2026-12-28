@@ -1,0 +1,237 @@
+import { Rng, clamp, sinDeg } from './math'
+
+export const W = 960
+export const H = 540
+
+export const EMPTY = 0
+export const SOIL = 1
+export const DIRT = 2
+export const SCORCH = 3
+
+export type TerrainPreset = 'hill' | 'valley' | 'cliff' | 'flats' | 'random'
+export const TERRAIN_PRESETS: TerrainPreset[] = ['hill', 'valley', 'cliff', 'flats', 'random']
+
+export interface Rect {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+export class Terrain {
+  readonly data: Uint8Array
+  dirty: Rect | null = null
+
+  constructor(data?: Uint8Array) {
+    this.data = data ?? new Uint8Array(W * H)
+  }
+
+  solid(x: number, y: number): boolean {
+    const ix = Math.floor(x)
+    const iy = Math.floor(y)
+    if (iy >= H) return true
+    if (ix < 0 || ix >= W || iy < 0) return false
+    return this.data[iy * W + ix] !== EMPTY
+  }
+
+  /** First solid row from the top of a column. */
+  surface(x: number): number {
+    const ix = clamp(Math.floor(x), 0, W - 1)
+    for (let y = 0; y < H; y++) if (this.data[y * W + ix] !== EMPTY) return y
+    return H
+  }
+
+  /** First solid row at or below y. */
+  floorBelow(x: number, y: number): number {
+    const ix = clamp(Math.floor(x), 0, W - 1)
+    for (let iy = clamp(Math.floor(y), 0, H); iy < H; iy++) if (this.data[iy * W + ix] !== EMPTY) return iy
+    return H
+  }
+
+  mark(x0: number, y0: number, x1: number, y1: number) {
+    x0 = clamp(Math.floor(x0), 0, W - 1)
+    y0 = clamp(Math.floor(y0), 0, H - 1)
+    x1 = clamp(Math.ceil(x1), 0, W - 1)
+    y1 = clamp(Math.ceil(y1), 0, H - 1)
+    const d = this.dirty
+    if (!d) this.dirty = { x0, y0, x1, y1 }
+    else {
+      d.x0 = Math.min(d.x0, x0)
+      d.y0 = Math.min(d.y0, y0)
+      d.x1 = Math.max(d.x1, x1)
+      d.y1 = Math.max(d.y1, y1)
+    }
+  }
+
+  /** Remove a disc of terrain and scorch its rim. Returns pixels removed. */
+  carve(cx: number, cy: number, r: number, scorch = true): number {
+    const rim = scorch ? 4 : 0
+    const R = r + rim
+    const x0 = Math.max(0, Math.floor(cx - R))
+    const x1 = Math.min(W - 1, Math.ceil(cx + R))
+    const y0 = Math.max(0, Math.floor(cy - R))
+    const y1 = Math.min(H - 1, Math.ceil(cy + R))
+    if (x0 > x1 || y0 > y1) return 0
+    const r2 = r * r
+    const R2 = R * R
+    let removed = 0
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - cy
+      const row = y * W
+      for (let x = x0; x <= x1; x++) {
+        const i = row + x
+        if (this.data[i] === EMPTY) continue
+        const dx = x - cx
+        const d2 = dx * dx + dy * dy
+        if (d2 <= r2) {
+          this.data[i] = EMPTY
+          removed++
+        } else if (d2 <= R2) this.data[i] = SCORCH
+      }
+    }
+    this.mark(x0, y0, x1, y1)
+    return removed
+  }
+
+  fill(cx: number, cy: number, r: number): number {
+    const x0 = Math.max(0, Math.floor(cx - r))
+    const x1 = Math.min(W - 1, Math.ceil(cx + r))
+    const y0 = Math.max(0, Math.floor(cy - r))
+    const y1 = Math.min(H - 1, Math.ceil(cy + r))
+    if (x0 > x1 || y0 > y1) return 0
+    let added = 0
+    const r2 = r * r
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - cy
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - cx
+        const i = y * W + x
+        if (this.data[i] === EMPTY && dx * dx + dy * dy <= r2) {
+          this.data[i] = DIRT
+          added++
+        }
+      }
+    }
+    this.mark(x0, y0, x1, y1)
+    return added
+  }
+
+  fillRect(x0: number, y0: number, x1: number, y1: number) {
+    x0 = Math.max(0, Math.floor(x0))
+    x1 = Math.min(W - 1, Math.ceil(x1))
+    y0 = Math.max(0, Math.floor(y0))
+    y1 = Math.min(H - 1, Math.ceil(y1))
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = y * W + x
+        if (this.data[i] === EMPTY) this.data[i] = DIRT
+      }
+    this.mark(x0, y0, x1, y1)
+  }
+
+  /** Approximate outward surface normal. */
+  normal(x: number, y: number): { x: number; y: number } {
+    let nx = 0
+    let ny = 0
+    for (let dy = -4; dy <= 4; dy += 2)
+      for (let dx = -4; dx <= 4; dx += 2)
+        if (this.solid(x + dx, y + dy)) {
+          nx -= dx
+          ny -= dy
+        }
+    const l = Math.sqrt(nx * nx + ny * ny)
+    return l === 0 ? { x: 0, y: -1 } : { x: nx / l, y: ny / l }
+  }
+
+  count(): number {
+    let n = 0
+    for (let i = 0; i < this.data.length; i++) if (this.data[i] !== EMPTY) n++
+    return n
+  }
+}
+
+export function generateTerrain(preset: TerrainPreset, rng: Rng): Terrain {
+  const t = new Terrain()
+  const phase = rng.range(0, 360)
+  const amp = rng.range(0.85, 1.15)
+  const flip = rng.next() < 0.5
+  const waves = [0, 1, 2, 3].map((i) => ({ f: (i + 1) * rng.range(0.6, 1.4), p: rng.range(0, 360), a: 70 / (i + 1) }))
+  for (let x = 0; x < W; x++) {
+    const u = x / (W - 1)
+    const c = (u - 0.5) * 2
+    const bump = 1 - c * c
+    const wobble = sinDeg(u * 720 + phase) * 5 + sinDeg(u * 1700 + phase * 2) * 2
+    let h: number
+    switch (preset) {
+      case 'hill':
+        h = 150 + 170 * amp * bump * bump
+        break
+      case 'valley':
+        h = 300 - 190 * amp * bump * bump
+        break
+      case 'cliff': {
+        const v = flip ? 1 - u : u
+        const step = clamp((v - 0.47) / 0.06, 0, 1)
+        h = 130 + 190 * amp * step
+        break
+      }
+      case 'flats':
+        h = 170 + sinDeg(u * 360 + phase) * 8
+        break
+      case 'random':
+        h = 210
+        for (const w of waves) h += w.a * sinDeg(u * 360 * w.f + w.p)
+        break
+      default: {
+        const never: never = preset
+        throw new Error(`Unknown terrain ${never}`)
+      }
+    }
+    const top = clamp(Math.round(H - h + wobble), 90, H - 50)
+    for (let y = top; y < H; y++) t.data[y * W + x] = SOIL
+  }
+  t.mark(0, 0, W, H)
+  return t
+}
+
+/** Run-length encode terrain into base64. */
+export function encodeTerrain(data: Uint8Array): string {
+  const out: number[] = []
+  let i = 0
+  while (i < data.length) {
+    const v = data[i]
+    let n = 1
+    while (i + n < data.length && data[i + n] === v) n++
+    i += n
+    out.push(v)
+    while (n >= 128) {
+      out.push((n & 127) | 128)
+      n >>>= 7
+    }
+    out.push(n)
+  }
+  let bin = ''
+  for (let k = 0; k < out.length; k += 8192) bin += String.fromCharCode(...out.slice(k, k + 8192))
+  return btoa(bin)
+}
+
+export function decodeTerrain(s: string): Uint8Array {
+  const bin = atob(s)
+  const data = new Uint8Array(W * H)
+  let i = 0
+  let o = 0
+  while (i < bin.length) {
+    const v = bin.charCodeAt(i++)
+    let n = 0
+    let shift = 0
+    for (;;) {
+      const b = bin.charCodeAt(i++)
+      n |= (b & 127) << shift
+      if (b < 128) break
+      shift += 7
+    }
+    data.fill(v, o, o + n)
+    o += n
+  }
+  return data
+}
