@@ -1,0 +1,20 @@
+[Unit]
+Description=Pocket Tanks (pocket-tanks.tido.site)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/www/pocket-tanks
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4140
+# Optional overrides, e.g. UMAMI_SCRIPT_URL and UMAMI_WEBSITE_ID.
+EnvironmentFile=-%h/www/pocket-tanks/.env
+ExecStart=/usr/bin/env node dist/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
