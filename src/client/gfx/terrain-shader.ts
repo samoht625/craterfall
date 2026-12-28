@@ -150,7 +150,7 @@ vec3 bedColor(float i) {
   return mix(soilAt(floor(h * 5.0)), soilAt(floor(h * 5.0) + 2.0), 0.2 + 0.3 * h11(i + 13.0)) * (0.9 + 0.2 * h11(i + 40.0));
 }
 
-float st0(vec2 p) { return nz(p * 0.15).b; }
+float drift(vec2 p) { return nz(p * 0.15).b; }
 
 vec3 geology(vec2 p, vec4 cl, float slope) {
   float depth = p.y - cl.r;
@@ -165,11 +165,20 @@ vec3 geology(vec2 p, vec4 cl, float slope) {
   coord += warp + p.x * 0.03;
   float c2 = coord + (nz(p * vec2(0.5, 0.25) + 11.0).g - 0.5) * (uStyle == 1 ? 1.5 : 3.0);
 
-  float thick = uStyle == 1 ? 24.0 : 30.0;
-  float u = c2 / thick;
-  u += 0.32 * sin(u * 1.13 + uSeed * 0.7) + 0.12 * sin(u * 2.71 + 1.3);
-  float li = floor(u);
-  float lf = u - li;
+  // Packages of three beds with uneven thickness.
+  float pack = uStyle == 1 ? 78.0 : 96.0;
+  float u = c2 / pack;
+  u += 0.18 * sin(u * 2.3 + uSeed * 0.7);
+  float pi = floor(u);
+  float pf = u - pi;
+  float b1 = 0.15 + 0.3 * h11(pi + 100.0);
+  float b2 = b1 + 0.12 + (0.88 - b1 - 0.12) * h11(pi + 200.0);
+  float k0 = pf < b1 ? 0.0 : pf < b2 ? 1.0 : 2.0;
+  float lo = k0 == 0.0 ? 0.0 : k0 == 1.0 ? b1 : b2;
+  float hiEnd = k0 == 0.0 ? b1 : k0 == 1.0 ? b2 : 1.0;
+  float li = pi * 3.0 + k0;
+  float lf = (pf - lo) / (hiEnd - lo);
+  float thick = (hiEnd - lo) * pack;
   float lw = px / thick;
   float hi = h11(li + 2.0);
 
@@ -181,20 +190,23 @@ vec3 geology(vec2 p, vec4 cl, float slope) {
   float edgeAA = clamp(lf / max(lw * 1.5, 1e-4), 0.0, 1.0);
   vec3 prev = bedColor(li - 1.0);
   prev = mix(prev, uRock * (0.88 + 0.24 * h11(li + 1.0)), toRock * 0.7);
-  vec3 col = base * mix(1.1, 0.84, smoothstep(0.0, 1.0, lf));
-  float lip = 1.0 - smoothstep(0.02, 0.2, lf);
-  col = lighten(col, lip * 0.16);
+  float fromTop = lf * thick;
+  float fromBot = (1.0 - lf) * thick;
+  float contrast = mix(0.6, 1.1, h11(li + 55.0));
+  vec3 col = base * mix(1.06, 0.9, smoothstep(0.0, 1.0, lf) * contrast);
+  float lip = 1.0 - smoothstep(0.5, 4.5, fromTop);
+  col = lighten(col, lip * 0.2 * contrast);
   // Soft shadowed foot of each bed.
-  col = mix(col, darken(col, 0.45), smoothstep(0.86, 1.0, lf) * 0.45);
-  col = mix(darken(prev * 0.84, 0.2), col, edgeAA);
+  col = mix(col, darken(col, 0.45), (1.0 - smoothstep(0.0, 5.0, fromBot)) * 0.4 * contrast);
+  col = mix(darken(prev * 0.9, 0.18), col, edgeAA);
 
   // A thinner companion band in some beds.
-  float sub = hi > 0.6 ? smoothstep(0.58, 0.58 + max(lw * 2.0, 0.02), lf) * (1.0 - smoothstep(0.78, 0.78 + max(lw * 2.0, 0.04), lf)) : 0.0;
+  float sub = hi > 0.5 ? smoothstep(0.58, 0.58 + max(lw * 2.0, 0.02), lf) * (1.0 - smoothstep(0.78, 0.78 + max(lw * 2.0, 0.04), lf)) : 0.0;
   col = mix(col, mix(col, uStone, 0.22), sub * 0.55);
 
   // Fine lamination, faded when too fine to resolve.
-  float lamW = lw * 5.0;
-  float lamv = 0.5 + 0.5 * sin(lf * 31.4 + hi * 6.0 + st0(p) * 2.0);
+  float lamW = px / 5.0;
+  float lamv = 0.5 + 0.5 * sin(c2 * 1.2566 + hi * 6.0 + drift(p) * 2.0);
   float lamAmt = (0.4 + 0.6 * hi) * clamp(1.2 - lamW * 3.0, 0.0, 1.0);
   col *= 1.0 + (lamv - 0.5) * (uStyle == 1 ? 0.08 : 0.04) * lamAmt;
 
@@ -229,7 +241,7 @@ vec3 geology(vec2 p, vec4 cl, float slope) {
     // Density is chosen per stone cell so stones are never clipped.
     vec2 pc = (floor(p / 14.0) + 0.5) * 14.0;
     float cluster = smoothstep(0.42, 0.75, nz(pc * 0.2).g);
-    float dens = (0.03 + cluster * 0.4) * smoothstep(10.0, 22.0, pc.y - colAt(pc.x).r);
+    float dens = (0.05 + cluster * 0.45) * smoothstep(10.0, 22.0, pc.y - colAt(pc.x).r);
     vec4 pb = pebble(p, 14.0, dens, 0.8, 2.8);
     if (pb.x + pb.z > 0.0) col = stoneOver(col, pb, fade * 0.92, 0.18);
     {

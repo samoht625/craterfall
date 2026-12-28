@@ -1,29 +1,14 @@
 import type { GameState } from '../../shared/game'
 import { Rng, clamp } from '../../shared/math'
 import { CANDY, DIRT, EMPTY, GLUE, H, ICE, LEAF, METAL, RUBBER, SCORCH, SOIL, TAR, W, generateTerrain } from '../../shared/terrain'
-import { canvas, fbm, fbmTile, hash, hex, mix, noise, rgb, rgba, sample, type Biome, type RGB } from './biome'
+import { canvas, fbm, fbmTile, hash, hex, noise, rgb, sample, type Biome, type RGB } from './biome'
 
 export const PAD_X = 360
 export const PAD_B = 320
 const TW = W + PAD_X * 2
 const TH = H + PAD_B
 
-interface Tuft {
-  x: number
-  y: number
-  h: number
-  k: number
-}
-
-interface Prop {
-  x: number
-  y: number
-  img: HTMLCanvasElement
-  s: number
-  k: number
-}
-
-/** Paints the destructible terrain plus decorative extensions beyond the playfield. */
+/** Raster terrain used when WebGL2 is unavailable. */
 export class RasterTerrain {
   readonly canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
@@ -32,16 +17,13 @@ export class RasterTerrain {
   private origin = new Int16Array(W)
   private crustH = new Uint8Array(W)
   private biome!: Biome
-  private tufts: Tuft[] = []
   private edgeTop = [0, 0]
-  private props: Prop[] = []
   private relief = fbmTile(11, 8, 3)
   private fineTile = fbmTile(23, 64, 2)
   private lightDir = -1
   private sunCol: RGB = [255, 240, 210]
   private skyCol: RGB = [120, 160, 220]
   private seed = 0
-  private data: Uint8Array = new Uint8Array(0)
   /** Live top surface per column. */
   readonly surface = new Int16Array(W)
 
@@ -86,29 +68,7 @@ export class RasterTerrain {
       }
     }
     this.ctx.putImageData(this.img, 0, 0)
-    this.data = state.terrain.data
     this.paint(state, 0, 0, W - 1, H - 1)
-    this.tufts = []
-    for (let x = -PAD_X; x < W + PAD_X; x += 2) {
-      const r = hash(x, 7, this.seed)
-      const clump = noise(x * 0.05, 3, this.seed)
-      if (r < (biome.dressing === 'sand' ? 0.8 : biome.dressing === 'snow' ? 0.6 : 0.15)) continue
-      const y = x >= 0 && x < W ? this.origin[x] : this.extTop(x)
-      this.tufts.push({ x, y, h: 2 + clump * 4 + hash(x, 9, this.seed) * 3.5, k: hash(x, 11, this.seed) })
-    }
-    const sprites = [0, 1, 2, 3].map((i) => this.propSprite(i))
-    this.props = []
-    const rng = new Rng(this.seed + 401)
-    for (let x = -PAD_X + 10; x < W + PAD_X; x += rng.int(46) + 22) {
-      if (noise(x * 0.012, 21, this.seed) < 0.42 && rng.next() < 0.7) continue
-      // Keep the spawn zones clear so props never hide a tank.
-      if ((x > 70 && x < 210) || (x > W - 210 && x < W - 70)) continue
-      const y = x >= 0 && x < W ? this.origin[x] : this.extTop(x)
-      const l = x - 8 >= 0 && x + 8 < W ? Math.abs(this.origin[x - 8] - this.origin[x + 8]) : 0
-      if (l > 11) continue
-      const small = x > 0 && x < W
-      this.props.push({ x, y, img: sprites[l > 7 ? 2 + rng.int(2) : rng.int(sprites.length)], s: (small ? 0.95 : 1.1) * rng.range(0.75, 1.2) * (l > 7 ? 0.8 : 1), k: rng.next() })
-    }
   }
 
   private rim(d: Uint8ClampedArray, o: number, a: number) {
@@ -116,159 +76,6 @@ export class RasterTerrain {
     d[o] += (sun[0] - d[o]) * a
     d[o + 1] += (sun[1] - d[o + 1]) * a
     d[o + 2] += (sun[2] - d[o + 2]) * a
-  }
-
-  /** A small scenery sprite that stands behind the terrain line. */
-  private propSprite(i: number): HTMLCanvasElement {
-    const b = this.biome
-    const S = 2
-    const [cv, g] = canvas(48 * S, 64 * S)
-    g.scale(S, S)
-    g.translate(24, 62)
-    const rng = new Rng(this.seed + i * 77)
-    const L = this.lightDir
-    const lit = (h: string) => mix(h, b.glow, 0.35)
-    const dim = (h: string) => mix(h, '#10131f', 0.45)
-    const toHex = (c: RGB) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
-    const leaf = toHex(b.crustDark)
-    const trunk = toHex(b.deep)
-    const stone = toHex(b.stone)
-    const blob = (x: number, y: number, r: number, col: string) => {
-      const gr = g.createRadialGradient(x + L * r * 0.45, y - r * 0.45, r * 0.1, x, y, r * 1.1)
-      gr.addColorStop(0, lit(col))
-      gr.addColorStop(0.55, col)
-      gr.addColorStop(1, dim(col))
-      g.fillStyle = gr
-      g.beginPath()
-      g.arc(x, y, r, 0, Math.PI * 2)
-      g.fill()
-    }
-    const rock = (w: number, h: number) => {
-      g.beginPath()
-      g.moveTo(-w, 2)
-      g.lineTo(-w * 0.8, -h * 0.55)
-      g.lineTo(-w * 0.2, -h)
-      g.lineTo(w * 0.55, -h * 0.8)
-      g.lineTo(w, -h * 0.3)
-      g.lineTo(w, 2)
-      g.closePath()
-      const gr = g.createLinearGradient(L * w, -h, -L * w, 0)
-      gr.addColorStop(0, lit(stone))
-      gr.addColorStop(1, dim(stone))
-      g.fillStyle = gr
-      g.fill()
-      g.fillStyle = rgba(b.glow, 0.25)
-      g.beginPath()
-      g.moveTo(-w * 0.2 * -L, -h)
-      g.lineTo(L * w * 0.6, -h * 0.7)
-      g.lineTo(L * w * 0.1, -h * 0.4)
-      g.fill()
-      if (b.dressing === 'snow') {
-        g.fillStyle = rgba(b.snow ?? '#ffffff', 0.9)
-        g.beginPath()
-        g.ellipse(0, -h * 0.85, w * 0.5, h * 0.18, 0, 0, Math.PI * 2)
-        g.fill()
-      }
-    }
-    if (i === 3 || (b.dressing === 'sand' && i >= 2)) {
-      rock(rng.range(5, 9), rng.range(5, 10))
-    } else if (b.dressing === 'sand') {
-      const gc = mix(leaf, '#5f7a48', 0.6)
-      g.lineCap = 'round'
-      const arm = (pts: number[][], w: number) => {
-        for (const [c, ww, dx] of [[dim(gc), w, -L * 0.8], [gc, w * 0.75, 0], [lit(gc), w * 0.25, L * w * 0.25]] as [string, number, number][]) {
-          g.strokeStyle = c
-          g.lineWidth = ww
-          g.beginPath()
-          pts.forEach(([x, y], k) => (k ? g.lineTo(x + dx, y) : g.moveTo(x + dx, y)))
-          g.stroke()
-        }
-      }
-      const h = rng.range(16, 26)
-      arm([[0, -h * 0.45], [-6, -h * 0.45], [-6, -h * 0.8]], 3.4)
-      arm([[0, -h * 0.6], [5, -h * 0.6], [5, -h * 0.9]], 3)
-      arm([[0, 1], [0, -h]], 5)
-    } else if (b.dressing === 'snow' || (b.dressing === 'moss' && i < 2) || (b.dressing === 'grass' && i === 1)) {
-      // Conifer.
-      const h = rng.range(24, 36)
-      const pine = b.dressing === 'snow' ? '#2f5a5c' : mix(leaf, '#1d4a3a', 0.5)
-      g.fillStyle = trunk
-      g.fillRect(-1.3, -6, 2.6, 8)
-      for (let t = 0; t < 4; t++) {
-        const y0 = -4 - t * h * 0.2
-        const w = 9 - t * 1.8
-        const top = y0 - h * 0.38
-        g.beginPath()
-        g.moveTo(0, top)
-        g.lineTo(w, y0)
-        g.lineTo(-w, y0)
-        g.closePath()
-        g.fillStyle = dim(pine)
-        g.fill()
-        g.beginPath()
-        g.moveTo(0, top)
-        g.lineTo(L * w, y0)
-        g.lineTo(0, y0)
-        g.closePath()
-        g.fillStyle = lit(pine)
-        g.fill()
-        if (b.dressing === 'snow') {
-          g.fillStyle = 'rgba(240,248,255,0.9)'
-          g.beginPath()
-          g.moveTo(0, top)
-          g.lineTo(w * 0.5, top + (y0 - top) * 0.5)
-          g.lineTo(-w * 0.5, top + (y0 - top) * 0.5)
-          g.fill()
-        }
-      }
-    } else if (i === 2) {
-      blob(-4, -3, 5, leaf)
-      blob(4, -3, 4.5, leaf)
-      blob(0, -6, 6, mix(leaf, toHex(b.crust), 0.4))
-      if (b.dressing === 'grass') for (let f = 0; f < 5; f++) {
-        g.fillStyle = f % 2 ? '#ffe28a' : '#ffb3c7'
-        g.fillRect(rng.range(-7, 7), rng.range(-11, -2), 1.3, 1.3)
-      }
-    } else {
-      const h = rng.range(14, 20)
-      g.strokeStyle = trunk
-      g.lineWidth = 2.6
-      g.lineCap = 'round'
-      g.beginPath()
-      g.moveTo(0, 2)
-      g.quadraticCurveTo(1.5, -h * 0.5, 0, -h)
-      g.moveTo(0.5, -h * 0.6)
-      g.lineTo(5, -h * 0.95)
-      g.stroke()
-      const col = b.dressing === 'moss' ? mix(leaf, '#4b3a7a', 0.5) : mix(leaf, toHex(b.crust), 0.35)
-      blob(-6, -h - 2, 7, col)
-      blob(6, -h - 1, 6.5, col)
-      blob(0, -h - 7, 8, col)
-      blob(L * 3, -h - 9, 4.5, mix(col, b.glow, 0.15))
-    }
-    return cv
-  }
-
-  /** Scenery drawn before the terrain so the ground overlaps its base. */
-  drawBackProps(c: CanvasRenderingContext2D, x0: number, x1: number, time: number, wind: number, tanks: readonly { x: number }[]) {
-    const b = this.biome
-    for (const p of this.props) {
-      if (p.x < x0 - 30 || p.x > x1 + 30) continue
-      if (p.x >= 0 && p.x < W && (this.surface[p.x] !== p.y || this.data[p.y * W + p.x] !== SOIL)) continue
-      // Fade scenery near tanks to keep them readable.
-      let near = 99
-      for (const t of tanks) near = Math.min(near, Math.abs(t.x - p.x))
-      c.globalAlpha = clamp((near - 18) / 30, 0.25, 1)
-      const sway = b.dressing === 'sand' ? 0 : Math.sin(time * 0.03 + p.k * 6) * 0.015 + wind * 0.006
-      const w = 48 * p.s
-      const h = 64 * p.s
-      c.save()
-      c.translate(p.x, p.y + 2)
-      c.transform(1, 0, sway, 1, 0, 0)
-      c.drawImage(p.img, -w / 2, -h + 2 * p.s, w, h)
-      c.restore()
-    }
-    c.globalAlpha = 1
   }
 
   private extTop(x: number) {
@@ -523,7 +330,6 @@ export class RasterTerrain {
     // Cavities below a change may open to the sky, so repaint to the bottom.
     y1 = Math.max(H - 1, y1)
     const src = state.terrain.data
-    this.data = src
     const out = this.img.data
     const base = this.base
     const b = this.biome
@@ -738,75 +544,6 @@ export class RasterTerrain {
     if (view.y1 > TH) {
       c.fillStyle = rgb(this.biome.deep)
       c.fillRect(view.x0 - 10, TH - 1, view.x1 - view.x0 + 20, view.y1 - TH + 20)
-    }
-  }
-
-  drawDressing(c: CanvasRenderingContext2D, x0: number, x1: number, time: number, wind: number) {
-    const b = this.biome
-    const sway = Math.sin(time * 0.04) * 0.6 + wind * 0.35
-    c.lineCap = 'round'
-    if (b.dressing === 'grass' || b.dressing === 'moss') {
-      const light = new Path2D()
-      const dark = new Path2D()
-      for (const t of this.tufts) {
-        if (t.x < x0 - 10 || t.x > x1 + 10) continue
-        if (t.x >= 0 && t.x < W && (this.surface[t.x] !== t.y || this.data[t.y * W + t.x] !== SOIL)) continue
-        const p = t.k > 0.5 ? light : dark
-        const h = b.dressing === 'moss' ? t.h * 0.6 : t.h
-        p.moveTo(t.x, t.y + 1)
-        p.quadraticCurveTo(t.x + sway * 0.3, t.y - h * 0.5, t.x + sway + (t.k - 0.5) * 3, t.y - h)
-        p.moveTo(t.x + 1.5, t.y + 1)
-        p.lineTo(t.x + 2.5 + sway * 0.6, t.y - h * 0.6)
-      }
-      c.lineWidth = 1.1
-      c.strokeStyle = rgb(b.crustDark)
-      c.stroke(dark)
-      c.strokeStyle = rgb(b.crustLight, 0.9)
-      c.stroke(light)
-      // Flowers and glinting moss.
-      const flowerA = new Path2D()
-      const flowerB = new Path2D()
-      for (const t of this.tufts) {
-        if (t.k < 0.93 || t.x < x0 - 10 || t.x > x1 + 10) continue
-        if (t.x >= 0 && t.x < W && (this.surface[t.x] !== t.y || this.data[t.y * W + t.x] !== SOIL)) continue
-        const p = t.k > 0.965 ? flowerA : flowerB
-        p.moveTo(t.x + sway + 1, t.y - t.h)
-        p.arc(t.x + sway, t.y - t.h, 1.05, 0, Math.PI * 2)
-      }
-      c.fillStyle = b.dressing === 'moss' ? '#a5f3fc' : '#fff2a8'
-      c.fill(flowerA)
-      c.fillStyle = b.dressing === 'moss' ? '#d8b4fe' : '#ffb4c8'
-      c.fill(flowerB)
-    } else if (b.dressing === 'snow') {
-      c.fillStyle = rgb(b.crustLight, 0.95)
-      c.beginPath()
-      for (const t of this.tufts) {
-        if (t.x < x0 - 10 || t.x > x1 + 10) continue
-        if (t.x >= 0 && t.x < W && (this.surface[t.x] !== t.y || this.data[t.y * W + t.x] !== SOIL)) continue
-        c.moveTo(t.x + 4, t.y + 1)
-        c.ellipse(t.x, t.y + 1, 4 + t.k * 3, 1.6 + t.k, 0, Math.PI, 0)
-      }
-      c.fill()
-    } else {
-      c.fillStyle = rgb(b.crustDark, 0.9)
-      c.strokeStyle = rgb(b.crustDark, 0.8)
-      c.lineWidth = 1
-      for (const t of this.tufts) {
-        if (t.x < x0 - 10 || t.x > x1 + 10) continue
-        if (t.x >= 0 && t.x < W && (this.surface[t.x] !== t.y || this.data[t.y * W + t.x] !== SOIL)) continue
-        if (t.k > 0.6) {
-          c.beginPath()
-          c.moveTo(t.x, t.y + 1)
-          c.lineTo(t.x - 2 + sway, t.y - t.h * 0.8)
-          c.moveTo(t.x, t.y + 1)
-          c.lineTo(t.x + 2 + sway, t.y - t.h)
-          c.stroke()
-        } else {
-          c.beginPath()
-          c.ellipse(t.x, t.y + 0.5, 1.5 + t.k * 2, 1 + t.k, 0, 0, Math.PI * 2)
-          c.fill()
-        }
-      }
     }
   }
 }
