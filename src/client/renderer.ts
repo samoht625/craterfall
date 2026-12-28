@@ -173,7 +173,7 @@ export class Renderer {
     const vw = cw / base
     fx = active.x + dir * vw * 0.3
     // Sit the tanks in the lower third of the open area.
-    const restY = lowest - (avail * 0.22) / base
+    const restY = lowest - (avail * 0.3) / base
     fy = restY
 
     if (sim && !this.overview) {

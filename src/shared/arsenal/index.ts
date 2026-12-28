@@ -159,12 +159,14 @@ function flatten(list: Effect[]): Effect[] {
 
 function categoryFor(s: Spec, d: number): Category {
   const f = s.flight
-  const ops = new Set(flatten(s.effects.concat(f.onBounce, f.trail)).map((e) => e.op))
+  const all = flatten(s.effects.concat(f.onBounce, f.trail))
+  const ops = new Set(all.map((e) => e.op))
+  if (ops.has('trace')) return 'Precision'
   if (ops.has('jump') || ops.has('leap') || ops.has('dash') || ops.has('lift') || (ops.has('shove') && !ops.has('blast')) || ops.has('tether') || ops.has('sink') || (ops.has('pull') && !ops.has('blast')) || ops.has('exchange')) return 'Utility'
   if (d < 12 && (ops.has('build') || ops.has('cut') || ops.has('blast'))) return 'Terrain'
   if (f.home || f.drop || f.dig === 'seek' || f.kind === 'under' || ops.has('swarm')) return 'Homing'
   if (f.dig !== 'none' || f.pierce) return 'Burrowing'
-  if (ops.has('beam') || ops.has('zap') || ops.has('rays') || ops.has('trace') || ops.has('turret')) return 'Energy'
+  if (ops.has('beam') || ops.has('zap') || ops.has('rays') || ops.has('turret') || ops.has('orbit') || all.some((e) => e.op === 'strike' && (e.kind === 'laser' || e.kind === 'lightning')) || s.style === 'electric') return 'Energy'
   if (ops.has('flow') || ops.has('cloud') || ops.has('rain') || ops.has('field') || s.style === 'water' || s.style === 'ice' || s.style === 'acid') return 'Elemental'
   if (f.kind === 'line' || f.direct) return 'Precision'
   if (f.n > 2 || ops.has('burst') || ops.has('pellets') || ops.has('chain') || ops.has('strike')) return 'Spread'

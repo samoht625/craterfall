@@ -207,7 +207,11 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement && e.target.type === 'text' && e.key !== 'Escape') return
+      if (document.querySelector('.modal-shade')) {
+        if (e.key === 'Escape') setPicker(false)
+        return
+      }
+      if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
       const big = e.shiftKey ? 5 : 1
       switch (e.key) {
         case 'ArrowLeft':
@@ -336,6 +340,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                   <span className="head">Practice</span>
                 ) : (
                   <>
+                    <span className="roundel-k">Volley</span>
                     <span className="roundel-n num">{volley}</span>
                     <span className="roundel-l">of {VOLLEYS}</span>
                   </>

@@ -46,6 +46,7 @@ export class SkyLayer {
   private clouds: Cloud[] = []
   private stars: { x: number; y: number; r: number; p: number }[] = []
   private motes: Mote[] = []
+  private fly: HTMLCanvasElement | null = null
   private birds: { x: number; y: number; s: number; p: number }[] = []
   sunX = 0.3
   private sunY = 0.2
@@ -85,7 +86,17 @@ export class SkyLayer {
       }
     })
     this.stars = biome.stars ? Array.from({ length: 220 }, () => ({ x: rng.next(), y: rng.next() ** 1.4 * 0.75, r: rng.range(0.4, 1.5), p: rng.range(0, 6.28) })) : []
-    const count = biome.moteKind === 'snow' ? 90 : 54
+    const count = biome.moteKind === 'snow' ? 90 : biome.moteKind === 'firefly' ? 28 : 44
+    if (biome.moteKind === 'firefly') {
+      const [fc, f] = canvas(32, 32)
+      const gr = f.createRadialGradient(16, 16, 0, 16, 16, 16)
+      gr.addColorStop(0, rgba(biome.mote, 0.9))
+      gr.addColorStop(0.3, rgba(biome.mote, 0.3))
+      gr.addColorStop(1, rgba(biome.mote, 0))
+      f.fillStyle = gr
+      f.fillRect(0, 0, 32, 32)
+      this.fly = fc
+    }
     this.motes = Array.from({ length: count }, () => ({ x: rng.range(-200, W + 200), y: rng.range(-100, H), s: rng.range(0.5, 1.8), p: rng.range(0, 6.28) }))
     this.birds = biome.id === 'highland' || biome.id === 'mesa' ? Array.from({ length: 5 }, (_, k) => ({ x: 0.1 + k * 0.018 + rng.range(0, 0.01), y: 0.3 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) })) : []
     const [rc, r] = canvas(512, 512)
@@ -121,8 +132,8 @@ export class SkyLayer {
       const a = hex('#4ff0c8')
       const z = hex('#b07cff')
       for (let x = 0; x < w; x++) {
-        const mid = 80 + (noise((x + o) * 0.012, 3, seed) - 0.5) * 90 + Math.sin((x / w) * Math.PI * 4) * 14
-        const curtain = Math.pow(sample(t, x * 2, o), 2) * 2.2 * clamp(sample(t, x >> 1, 40) * 2 - 0.5, 0, 1)
+        const mid = 130 + (sample(t, x >> 1, o) - 0.5) * 60 + Math.sin((x / w) * Math.PI * 4) * 12
+        const curtain = (0.35 + sample(t, x * 2, o)) * 1.3 * clamp(sample(t, x >> 1, 40) * 2.6 - 0.7, 0, 1)
         for (let y = 0; y < h; y++) {
           const d = y - mid
           const v = d > 0 ? Math.exp(-d / 5) : Math.exp(d / 34)
@@ -131,7 +142,7 @@ export class SkyLayer {
           im.data[k] = col[0]
           im.data[k + 1] = col[1]
           im.data[k + 2] = col[2]
-          im.data[k + 3] = clamp(v * curtain, 0, 1) * 150
+          im.data[k + 3] = clamp(v * curtain, 0, 1) * 140 * Math.min(1, y / 40, (h - y) / 20)
         }
       }
     } else {
@@ -625,7 +636,7 @@ export class SkyLayer {
     // Light shafts spill over the ranges.
     if (this.rays && !b.moon) {
       c.save()
-      c.globalAlpha = 0.3 + Math.sin(time * 0.01) * 0.06
+      c.globalAlpha = 0.22 + Math.sin(time * 0.01) * 0.05
       c.globalCompositeOperation = 'screen'
       c.translate(sx, sy)
       c.rotate(Math.sin(time * 0.002) * 0.05)
@@ -639,7 +650,7 @@ export class SkyLayer {
     hz.addColorStop(0.7, rgba(b.haze, 0.2))
     hz.addColorStop(1, rgba(b.haze, 0))
     c.fillStyle = hz
-    c.fillRect(0, horizon - 160 * anchor.scale, cw, 200 * anchor.scale + 40)
+    c.fillRect(0, horizon - 160 * anchor.scale, cw, 160 * anchor.scale + 40)
   }
 
   /** Subtle lens ghosts drawn over the finished scene. */
@@ -655,7 +666,7 @@ export class SkyLayer {
     const dy = ch / 2 - sy
     c.save()
     c.globalCompositeOperation = 'lighter'
-    for (const [k, s, a] of [[0.45, 0.5, 0.35], [0.8, 1.1, 0.25], [1.25, 0.35, 0.3], [1.6, 1.6, 0.15]]) {
+    for (const [k, s, a] of [[0.45, 0.5, 0.2], [0.8, 0.8, 0.13], [1.25, 0.35, 0.16], [1.6, 1.2, 0.08]]) {
       const r = R * s
       c.globalAlpha = a
       c.drawImage(this.flare, sx + dx * k - r, sy + dy * k - r, r * 2, r * 2)
@@ -689,10 +700,10 @@ export class SkyLayer {
         c.fill()
         if (b.moteKind === 'firefly') {
           c.globalCompositeOperation = 'lighter'
-          c.fillStyle = rgba(b.mote, a * 0.18)
-          c.beginPath()
-          c.arc(m.x, m.y, 5 * m.s, 0, Math.PI * 2)
-          c.fill()
+          const r = 4.5 * m.s
+          c.globalAlpha = a * 0.5
+          if (this.fly) c.drawImage(this.fly, m.x - r, m.y - r, r * 2, r * 2)
+          c.globalAlpha = 1
           c.globalCompositeOperation = 'source-over'
         }
       }

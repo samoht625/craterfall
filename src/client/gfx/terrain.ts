@@ -35,7 +35,7 @@ export class TerrainLayer {
   private tufts: Tuft[] = []
   private edgeTop = [0, 0]
   private props: Prop[] = []
-  private relief = fbmTile(11, 16, 4)
+  private relief = fbmTile(11, 8, 3)
   private fineTile = fbmTile(23, 64, 2)
   private lightDir = -1
   private sunCol: RGB = [255, 240, 210]
@@ -105,9 +105,9 @@ export class TerrainLayer {
       if ((x > 70 && x < 210) || (x > W - 210 && x < W - 70)) continue
       const y = x >= 0 && x < W ? this.origin[x] : this.extTop(x)
       const l = x - 8 >= 0 && x + 8 < W ? Math.abs(this.origin[x - 8] - this.origin[x + 8]) : 0
-      if (l > 7) continue
+      if (l > 11) continue
       const small = x > 0 && x < W
-      this.props.push({ x, y, img: sprites[rng.int(sprites.length)], s: (small ? 0.7 : 1) * rng.range(0.75, 1.25), k: rng.next() })
+      this.props.push({ x, y, img: sprites[l > 7 ? 2 + rng.int(2) : rng.int(sprites.length)], s: (small ? 0.95 : 1.1) * rng.range(0.75, 1.2) * (l > 7 ? 0.8 : 1), k: rng.next() })
     }
   }
 
@@ -307,6 +307,7 @@ export class TerrainLayer {
     const R = this.relief
     const F = this.fineTile
     const L = this.lightDir
+    const sun = this.sunCol
     // Slope shading: faces turned toward the sun catch light.
     const face = new Float32Array(TW)
     for (let tx = 0; tx < TW; tx++) {
@@ -335,22 +336,25 @@ export class TerrainLayer {
         const c = layers[Math.floor(hash(li, 3, s) * layers.length)]
         const n = layers[Math.floor(hash(li + 1, 3, s) * layers.length)]
         const blend = lf * lf * (3 - 2 * lf) * 0.6
-        const seam = lf < 0.04 ? 0.86 : lf > 0.9 ? 1.06 : 1
+        const seam = lf < 0.05 ? 0.8 : lf > 0.92 ? 1.1 : 0.96 + lf * 0.08
+        const tone = 0.9 + hash(li, 8, s) * 0.2
         const rockT = clamp((depth - 30) / 240 + (wv - 0.5) * 1.2, 0, 1)
         const deepT = clamp((depth - 90) / 460, 0, 0.9)
         const fine = (hash(tx, y, s) - 0.5) * 8
         const topsoil = depth < 22 ? 0.82 + depth * 0.008 : 1
         const h0 = sample(R, tx, y)
         const h1 = sample(R, tx + L, y - 1)
-        const bump = clamp((h0 - h1) * 9 + (sample(F, tx, y) - 0.5) * 0.35, -0.3, 0.3)
+        const bump = clamp((h0 - h1) * 5 + (sample(F, tx, y) - 0.5) * 0.12, -0.12, 0.12) * (0.4 + rockT * 0.6)
         const strata = Math.sin(band * 0.9) * 0.025
         const slopeLight = face[tx] * 0.45 * clamp(1 - depth / 160, 0, 1)
-        const shade = seam * topsoil * (0.9 + gv * 0.22) * (1 + bump + strata + slopeLight) * (1 - clamp(depth / 360, 0, 0.36))
+        const shade = seam * tone * topsoil * (0.92 + gv * 0.18) * (1 + bump + strata + slopeLight) * (1 - clamp(depth / 360, 0, 0.36))
+        const warm = Math.max(0, slopeLight) * 0.6
         const o = (y * TW + tx) * 4
         for (let q = 0; q < 3; q++) {
           let v = c[q] + (n[q] - c[q]) * blend
           v += (b.rock[q] - v) * rockT * 0.7
           v += (b.deep[q] - v) * deepT
+          v += (sun[q] - v) * warm
           out[o + q] = v * shade + fine
         }
         out[o + 3] = 255
@@ -360,13 +364,13 @@ export class TerrainLayer {
 
     const rng = new Rng(this.seed * 31 + 7)
     // Rock facets.
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 120; i++) {
       const tx = rng.range(0, TW)
       const y = top[Math.floor(tx)] + rng.range(30, 520)
       if (y > TH) continue
       const r = rng.range(8, 26)
       const fade = clamp(1 - (y - top[Math.floor(tx)]) / 600, 0.2, 1)
-      g.fillStyle = rgb(b.deep, 0.16 * fade)
+      g.fillStyle = rgb(b.deep, 0.12 * fade)
       g.beginPath()
       const n = 5 + rng.int(3)
       const pts: [number, number][] = []
@@ -423,7 +427,7 @@ export class TerrainLayer {
       const tx = rng.range(0, TW)
       const depth = rng.range(20, 500)
       const y = top[Math.floor(tx)] + depth
-      g.fillStyle = rgb(b.fleck, rng.range(0.15, 0.5) * clamp(1 - depth / 600, 0.2, 1))
+      g.fillStyle = rgb(b.fleck, rng.range(0.08, 0.3) * clamp(1 - depth / 600, 0.2, 1))
       g.fillRect(tx, y, rng.range(0.8, 1.8), rng.range(0.8, 1.4))
     }
     // Cracks and veining through deeper rock.
@@ -447,23 +451,26 @@ export class TerrainLayer {
       g.stroke()
     }
     if (b.id === 'twilight' || b.id === 'arctic') {
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 16; i++) {
         const tx = rng.range(0, TW)
-        const depth = rng.range(60, 420)
+        const depth = rng.range(90, 360)
         const y = top[Math.floor(tx)] + depth
-        const r = rng.range(2, 5)
+        const r = rng.range(3, 5.5)
         const gl = g.createRadialGradient(tx, y, 0, tx, y, r * 4)
-        gl.addColorStop(0, rgb(b.fleck, 0.35))
+        gl.addColorStop(0, rgb(b.fleck, 0.25))
         gl.addColorStop(1, rgb(b.fleck, 0))
         g.fillStyle = gl
         g.fillRect(tx - r * 4, y - r * 4, r * 8, r * 8)
-        g.fillStyle = rgb(b.fleck, 0.7)
-        g.beginPath()
-        g.moveTo(tx, y - r)
-        g.lineTo(tx + r * 0.5, y)
-        g.lineTo(tx, y + r * 0.8)
-        g.lineTo(tx - r * 0.5, y)
-        g.fill()
+        for (let k = -1; k <= 1; k++) {
+          const len = r * (k ? 1.2 : 1.8)
+          const ex = tx + k * r * 0.9
+          g.fillStyle = rgb(b.fleck, k ? 0.4 : 0.6)
+          g.beginPath()
+          g.moveTo(tx + k * r * 0.3 - r * 0.25, y + r * 0.5)
+          g.lineTo(ex, y - len)
+          g.lineTo(tx + k * r * 0.3 + r * 0.25, y + r * 0.5)
+          g.fill()
+        }
       }
     }
     // Roots under the crust.

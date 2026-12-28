@@ -108,7 +108,7 @@ export const BIOMES: Record<BiomeId, Biome> = {
     crustLight: [150, 210, 200],
     crustDark: [50, 86, 104],
     dressing: 'moss',
-    soil: [[96, 84, 112], [84, 74, 102], [108, 94, 120], [76, 68, 96]],
+    soil: [[104, 78, 128], [80, 70, 112], [124, 90, 136], [70, 64, 108]],
     rock: [62, 60, 90],
     deep: [24, 24, 46],
     stone: [120, 116, 150],

@@ -81,9 +81,10 @@ function puffSprite(seed: number, light: [number, number, number], dark: [number
     for (let x = 0; x < N; x++) {
       const dx = (x - N / 2) / (N / 2)
       const dy = (y - N / 2) / (N / 2)
-      const n = sample(t, x * 2 + ox, y * 2 + oy)
+      const n = sample(t, x * 1.5 + ox | 0, y * 1.5 + oy | 0)
       const d = Math.sqrt(dx * dx + dy * dy)
-      const a = Math.min(1, Math.max(0, (1 - d - (n - 0.5) * 0.9) * 2.2 * soft))
+      const e = Math.min(1, Math.max(0, (0.95 - d - (0.5 - n) * 0.7) * 1.8 * soft))
+      const a = e * e * (3 - 2 * e) * Math.min(1, Math.max(0, (1 - d) * 4))
       const lit = Math.min(1, Math.max(0, 0.55 - (dx * 0.5 + dy * 0.8) * 0.6 + (sample(t, x * 2 + ox + 6, y * 2 + oy + 8) - n) * 4))
       const o = (y * N + x) * 4
       im.data[o] = dark[0] + (light[0] - dark[0]) * lit
@@ -874,7 +875,7 @@ export class Fx {
       if (p.kind === 'smoke') {
         const t = p.life / p.max
         const grow = Math.min(1, (p.max - p.life) / 6)
-        c.globalAlpha = Math.min(1, t * 1.5) * 0.7 * grow
+        c.globalAlpha = Math.min(1, t * 1.5) * 0.6 * grow
         const r = p.size * 1.25
         const set = p.color === '#888' ? this.smokes : this.dust
         c.drawImage(set[(p.max | 0) % set.length], p.x - r, p.y - r, r * 2, r * 2)
@@ -1044,12 +1045,16 @@ export class Fx {
     this.blasts = this.blasts.filter((b) => b.life > 0)
 
     c.lineCap = 'round'
+    let fires = 0
+    for (const p of this.ps) if (p.kind === 'fire') fires++
+    // Many overlapping billows wash out to white unless each is dimmed.
+    const fireA = 0.5 * Math.min(1, 14 / Math.max(1, fires) + 0.35)
     for (const p of this.ps) {
       const t = p.life / p.max
       switch (p.kind) {
         case 'fire': {
           const r = p.size * 1.2
-          c.globalAlpha = Math.min(1, t * 1.2) * 0.55
+          c.globalAlpha = Math.min(1, t * 1.2) * fireA
           c.drawImage(this.fireSprite(t > 0.75 ? '#ffb050' : p.color, p.max | 0), p.x - r, p.y - r, r * 2, r * 2)
           break
         }

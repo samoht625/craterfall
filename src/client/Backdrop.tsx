@@ -23,7 +23,7 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
       r.resize(cv.clientWidth, cv.clientHeight)
       const narrow = cv.clientWidth < cv.clientHeight * 0.9
       r.ambientLine = narrow ? 0.95 : hero ? 0.86 : 0.78
-      const xs = narrow ? [300, 660] : hero ? [560, 900] : [120, 840]
+      const xs = narrow ? [300, 660] : hero ? [650, 915] : [120, 840]
       st.tanks.forEach((t, i) => {
         t.x = xs[i]
         t.y = groundAt(st.terrain, t.x, 0)

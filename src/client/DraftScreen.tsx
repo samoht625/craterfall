@@ -23,7 +23,7 @@ function Loadout({ draft, i, name, onFocus }: { draft: Draft; i: number; name: s
             {name}
           </div>
           <div className="num text-[11px] text-slate-400">
-            {picks.length}/{VOLLEYS} loaded
+            {picks.length}/{VOLLEYS}<span className="hidden md:inline"> loaded</span>
           </div>
         </div>
       </div>
