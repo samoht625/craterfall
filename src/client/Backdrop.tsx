@@ -1,0 +1,106 @@
+import { useEffect, useRef } from 'react'
+import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot, type ThemeId } from '../shared/game'
+import { dirOf } from '../shared/math'
+import { GRAVITY, launchSpeed } from '../shared/sim'
+import { Renderer, TEAM } from './renderer'
+
+/** Live scenic battlefield behind the menus. */
+export function Backdrop({ theme }: { theme: ThemeId }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const stateRef = useRef(createGame(20261, { ...DEFAULT_OPTIONS, terrain: 'hill', theme: 'mesa' }, ['', ''], [[], []]))
+
+  useEffect(() => {
+    stateRef.current.options = { ...stateRef.current.options, theme: theme === 'auto' ? 'mesa' : theme }
+  }, [theme])
+
+  useEffect(() => {
+    const cv = ref.current!
+    const r = new Renderer(cv)
+    r.ambient = true
+    const st = stateRef.current
+    st.wind = 2
+    const fit = () => {
+      r.resize(cv.clientWidth, cv.clientHeight)
+      const narrow = cv.clientWidth < cv.clientHeight * 0.9
+      r.ambientLine = narrow ? 0.95 : 0.78
+      const xs = narrow ? [300, 660] : [120, 840]
+      st.tanks.forEach((t, i) => {
+        t.x = xs[i]
+        t.y = groundAt(st.terrain, t.x, 0)
+        t.angle = i === 0 ? 55 : 125
+      })
+    }
+    const ro = new ResizeObserver(fit)
+    ro.observe(cv)
+    fit()
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+    let shell: { x: number; y: number; vx: number; vy: number; i: number; trail: number[] } | null = null
+    let wait = 60
+    let shooter = 0
+    let raf = 0
+    let last = performance.now()
+    let acc = 0
+    const ctx = cv.getContext('2d')!
+    const loop = (now: number) => {
+      acc = Math.min(acc + now - last, 100)
+      last = now
+      while (acc >= 1000 / 60) {
+        acc -= 1000 / 60
+        if (!shell) {
+          if (--wait <= 0) {
+            const t = st.tanks[shooter]
+            const p = pivot(t)
+            const d = dirOf(t.angle)
+            const sp = launchSpeed(62)
+            shell = { x: p.x + d.x * BARREL, y: p.y + d.y * BARREL, vx: d.x * sp, vy: d.y * sp, i: shooter, trail: [] }
+            r.handle([{ type: 'fire', x: shell.x, y: shell.y, tank: shooter, weapon: 'single-shot' }])
+            shooter = 1 - shooter
+          }
+        } else {
+          shell.vy += GRAVITY
+          shell.x += shell.vx
+          shell.y += shell.vy
+          shell.trail.push(shell.x, shell.y)
+          if (shell.trail.length > 50) shell.trail.splice(0, 2)
+          if (st.terrain.solid(shell.x, shell.y) || shell.x < 0 || shell.x > 960) {
+            r.fx.explode(shell.x, shell.y, 22, TEAM[shell.i], 'fire')
+            r.fx.shake = 0
+            shell = null
+            wait = 200
+          }
+        }
+      }
+      r.frame({ state: st, sim: null, aim: null, showArc: false })
+      if (shell) {
+        const o = r.toWorld(0, 0)
+        const u = r.toWorld(1, 0).x - o.x
+        const dpr = cv.width / cv.clientWidth
+        ctx.setTransform(dpr / u, 0, 0, dpr / u, (-o.x / u) * dpr, (-o.y / u) * dpr)
+        ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.lineCap = 'round'
+        const tr = shell.trail
+        for (let k = 2; k < tr.length; k += 2) {
+          const f = k / tr.length
+          ctx.strokeStyle = TEAM[shell.i]
+          ctx.globalAlpha = f * 0.7
+          ctx.lineWidth = 4 * f
+          ctx.beginPath()
+          ctx.moveTo(tr[k - 2], tr[k - 1])
+          ctx.lineTo(tr[k], tr[k + 1])
+          ctx.stroke()
+        }
+        r.fx.glow(ctx, shell.x, shell.y, 16, TEAM[shell.i], 1)
+        ctx.restore()
+      }
+      if (!reduce) raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
+  }, [])
+
+  return <canvas ref={ref} className="fixed inset-0 h-full w-full" aria-hidden />
+}

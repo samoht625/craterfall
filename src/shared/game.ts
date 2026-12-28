@@ -9,7 +9,12 @@ export const TANK_HALF = 13
 export const TANK_HEIGHT = 14
 export const BARREL = 20
 
+export type ThemeId = 'auto' | 'highland' | 'mesa' | 'twilight' | 'arctic'
+export const THEMES: ThemeId[] = ['auto', 'highland', 'mesa', 'twilight', 'arctic']
+
 export interface MatchOptions {
+  /** Visual theme only; has no effect on gameplay. */
+  theme?: ThemeId
   terrain: TerrainPreset
   wind: boolean
   /** Maximum wind strength, 0-10. */
@@ -36,6 +41,7 @@ export function sanitizeOptions(raw: unknown): MatchOptions {
   const num = (v: unknown, lo: number, hi: number, d: number) =>
     typeof v === 'number' && Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : d
   return {
+    ...(THEMES.includes(o.theme as ThemeId) ? { theme: o.theme } : {}),
     terrain: TERRAIN_PRESETS.includes(o.terrain as TerrainPreset) ? (o.terrain as TerrainPreset) : 'hill',
     wind: o.wind === true,
     windSpeed: num(o.windSpeed, 1, 10, DEFAULT_OPTIONS.windSpeed),
