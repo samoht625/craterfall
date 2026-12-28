@@ -201,6 +201,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       ro.disconnect()
       unfollow()
       ctl.dispose()
+      r.dispose()
       cv.removeEventListener('touchmove', prevent)
       cv.removeEventListener('gesturestart', prevent)
     }

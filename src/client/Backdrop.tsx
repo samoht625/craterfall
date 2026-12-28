@@ -102,6 +102,7 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
       cancelAnimationFrame(raf)
       ro.disconnect()
       unfollow()
+      r.dispose()
     }
   }, [])
 

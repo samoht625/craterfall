@@ -75,6 +75,10 @@ export class Renderer {
     }
   }
 
+  dispose() {
+    this.terrain.dispose()
+  }
+
   get portrait() {
     return this.cw - this.insetLeft - this.insetRight < this.ch * 0.9
   }
