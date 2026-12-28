@@ -62,8 +62,8 @@ const BURROW = new Set(['groundhog', 'worm', 'homingworm', 'piledriver'])
 function glowSprite(color: string) {
   const [img, c] = canvas(64, 64)
   const g = c.createRadialGradient(32, 32, 0, 32, 32, 32)
-  g.addColorStop(0, 'rgba(255,255,255,1)')
-  g.addColorStop(0.18, rgba(color, 0.9))
+  g.addColorStop(0, 'rgba(255,255,255,0.95)')
+  g.addColorStop(0.12, rgba(color, 0.85))
   g.addColorStop(0.45, rgba(color, 0.3))
   g.addColorStop(1, rgba(color, 0))
   c.fillStyle = g
@@ -241,7 +241,7 @@ export class Fx {
   private owner = 0
 
   private fireworks(x: number, y: number, r: number, color: string) {
-    const n = Math.min(28, 10 + r)
+    const n = Math.min(18, 8 + Math.floor(r / 2))
     const hue = [color, '#fff3c4', '#ffd166', color]
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + rnd(-0.1, 0.1)
@@ -817,8 +817,8 @@ export class Fx {
         case 'plasma':
         case 'tiny': {
           const ease = 1 - (1 - t) ** 3
-          this.glow(c, b.x, b.y, b.r * (1.4 + ease * 0.8), b.color, inv * 0.9)
-          if (t < 0.35) this.glow(c, b.x, b.y, b.r * (1 - t), '#ffffff', 1 - t / 0.35)
+          this.glow(c, b.x, b.y, b.r * (1.2 + ease * 0.7), b.color, inv * 0.7)
+          if (t < 0.25) this.glow(c, b.x, b.y, b.r * (0.8 - t), '#fff2d0', 0.8 - t * 3)
           if (b.r > 8) {
             c.globalAlpha = inv * 0.7
             c.strokeStyle = b.style === 'fire' ? '#ffe2b0' : b.color

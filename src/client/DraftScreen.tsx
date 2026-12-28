@@ -51,7 +51,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
   }
   return (
     <div className="armory-bg safe flex h-full flex-col" data-testid="draft">
-      <header className="mx-auto flex w-full max-w-7xl items-center gap-2 px-3 pt-3 sm:px-6 sm:pt-5">
+      <header className="mx-auto flex w-full max-w-[1400px] items-center gap-2 px-3 pt-3 sm:px-6 sm:pt-5">
         <button className="icon-btn" aria-label="Menu" onClick={onExit}>
           <Icon name="back" />
         </button>
@@ -78,7 +78,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
         </button>
       </header>
 
-      <div className="mx-auto w-full max-w-7xl px-3 pt-3 sm:px-6">
+      <div className="mx-auto w-full max-w-[1400px] px-3 pt-3 sm:px-6">
         <div key={`${draft.turn}-${draft.pool.length}`} className="slide-in flex items-center gap-3 rounded-2xl px-4 py-2.5" style={{ background: `linear-gradient(90deg, ${color}38, ${color}0a 70%)`, border: `1px solid ${color}55` }}>
           <span className={`h-2.5 w-2.5 rounded-full ${canPick ? '' : 'pulse-dot'}`} style={{ background: color, boxShadow: `0 0 10px ${color}` }} />
           <span className="display text-[15px] font-semibold" style={{ color }}>
@@ -88,7 +88,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
         </div>
       </div>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-3 px-3 pt-3 sm:px-6 lg:grid lg:grid-cols-[220px_1fr_220px] lg:gap-5 lg:pb-5">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-3 px-3 pt-3 sm:px-6 lg:grid lg:grid-cols-[220px_1fr_220px] lg:gap-5 lg:pb-5">
         <div className="grid grid-cols-2 gap-2 lg:contents">
           <div className="lg:order-1">
             <Loadout draft={draft} i={0} name={names[0]} />
@@ -121,7 +121,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
                         <span className="display truncate text-[15px] font-semibold text-white">{w.name}</span>
                         <CategoryPill id={id} />
                       </span>
-                      <span className="mt-0.5 block truncate text-xs text-slate-400">{w.desc}</span>
+                      <span className="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-400">{w.desc}</span>
                     </span>
                   </button>
                 )
