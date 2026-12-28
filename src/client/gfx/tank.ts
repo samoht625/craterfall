@@ -313,7 +313,7 @@ export function drawTank(c: CanvasRenderingContext2D, i: number, p: TankPose) {
   c.scale(s, s)
   c.lineJoin = 'round'
   const rad = (-p.angle * Math.PI) / 180
-  const len = BARREL - p.recoil * 5
+  const barrel = BARREL - p.recoil * 5
   // Turret faces the aim direction.
   const tf = Math.cos(rad) >= 0 ? 1 : -1
   c.save()
@@ -326,8 +326,8 @@ export function drawTank(c: CanvasRenderingContext2D, i: number, p: TankPose) {
   bg.addColorStop(0.45, '#7c8698')
   bg.addColorStop(up > 0 ? 1 : 0, '#2c3240')
   c.fillStyle = bg
-  c.fill(poly([3, -1.5, len, -1.15, len, 1.15, 3, 1.5]))
-  c.stroke(poly([3, -1.5, len, -1.15, len, 1.15, 3, 1.5]))
+  c.fill(poly([3, -1.5, barrel, -1.15, barrel, 1.15, 3, 1.5]))
+  c.stroke(poly([3, -1.5, barrel, -1.15, barrel, 1.15, 3, 1.5]))
   // Thermal sleeve.
   c.fillStyle = pal.base
   c.fillRect(6, -1.9, 5.5, 3.8)
@@ -340,15 +340,15 @@ export function drawTank(c: CanvasRenderingContext2D, i: number, p: TankPose) {
   // Muzzle brake.
   c.fillStyle = '#454e60'
   c.beginPath()
-  c.roundRect(len - 3.8, -2.2, 4.2, 4.4, 0.7)
+  c.roundRect(barrel - 3.8, -2.2, 4.2, 4.4, 0.7)
   c.fill()
   c.stroke()
   c.fillStyle = '#0f1218'
-  c.fillRect(len - 2.8, -1.3, 0.8, 2.6)
-  c.fillRect(len - 1.2, -1.3, 0.8, 2.6)
+  c.fillRect(barrel - 2.8, -1.3, 0.8, 2.6)
+  c.fillRect(barrel - 1.2, -1.3, 0.8, 2.6)
   if (p.recoil > 0.05) {
     c.fillStyle = `rgba(255,140,60,${p.recoil * 0.8})`
-    c.fillRect(len - 3.8, -2.2, 4.2, 4.4)
+    c.fillRect(barrel - 3.8, -2.2, 4.2, 4.4)
   }
   c.restore()
 

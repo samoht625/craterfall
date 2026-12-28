@@ -394,7 +394,8 @@ class Runner {
             let px = x
             let py = y
             const cc = this.tint(i)
-            switch (fx.pat) {
+            const pat0 = fx.pat
+            switch (pat0) {
               case 'ring': {
                 const v = dirOf((i * 360) / fx.n)
                 px += v.x * fx.step
@@ -433,7 +434,7 @@ class Runner {
                 py += s.rng.range(-fx.step, fx.step)
                 break
               default: {
-                const never: never = fx.pat
+                const never: never = pat0
                 throw new Error(never)
               }
             }
@@ -452,7 +453,8 @@ class Runner {
             let oy = y - 6
             let v = { x: 0, y: 0 }
             const sp = fx.spd * s.rng.range(0.85, 1.1)
-            switch (fx.pat) {
+            const pat0 = fx.pat
+            switch (pat0) {
               case 'up': {
                 const d = dirOf(90 + k * 110 + s.rng.range(-8, 8))
                 v = { x: d.x * sp, y: d.y * sp }
@@ -506,7 +508,7 @@ class Runner {
                 break
               }
               default: {
-                const never: never = fx.pat
+                const never: never = pat0
                 throw new Error(never)
               }
             }
@@ -684,7 +686,8 @@ class Runner {
           const k = (fx.f * Math.max(30, s.state.options.kick)) / 100
           const away = t.x >= x ? 1 : -1
           const toMe = s.tank(s.owner).x >= t.x ? 1 : -1
-          switch (fx.mode) {
+          const mode0 = fx.mode
+          switch (mode0) {
             case 'push': t.vx = away * k; t.vy = -k * 0.7; break
             case 'up': t.vx = away * k * 0.2; t.vy = -k * 1.4; break
             case 'pull': t.vx = -away * k * 0.8; t.vy = -k * 0.6; break
@@ -693,7 +696,7 @@ class Runner {
             case 'random': t.vx = s.rng.range(-k, k); t.vy = -k; break
             case 'toss': t.vx = (c.vx >= 0 ? 1 : -1) * k; t.vy = -k; break
             default: {
-              const never: never = fx.mode
+              const never: never = mode0
               throw new Error(never)
             }
           }
@@ -744,7 +747,8 @@ class Runner {
           const inRange = s.distTo(tgt, ax, ay) < fx.r
           const tx = inRange ? tc.x + s.rng.range(-14, 14) : ax + s.rng.range(-120, 120)
           const ty = inRange ? tc.y + s.rng.range(-8, 8) : ay + 60
-          switch (fx.kind) {
+          const kind0 = fx.kind
+          switch (kind0) {
             case 'laser': {
               s.sound('zap')
               const hh = inRange ? Math.round(fx.d) : 0
@@ -782,7 +786,7 @@ class Runner {
               break
             }
             default: {
-              const never: never = fx.kind
+              const never: never = kind0
               throw new Error(never)
             }
           }
