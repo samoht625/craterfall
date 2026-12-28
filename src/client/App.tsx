@@ -257,10 +257,14 @@ function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
       <Backdrop theme="twilight" />
       <div className="pointer-events-none fixed inset-0 bg-[rgba(8,11,18,.55)]" />
       <div className="safe scroll-thin relative h-full overflow-y-auto">
-        <div className="top-tools absolute z-10">
-          <MuteButton />
+        <div className={`shell mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'shell-wide max-w-3xl' : 'max-w-md'}`}>
+          <div className="shell-body">
+            <div className="top-tools absolute z-10">
+              <MuteButton />
+            </div>
+            {children}
+          </div>
         </div>
-        <div className={`shell mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'shell-wide max-w-3xl' : 'max-w-md'}`}>{children}</div>
       </div>
     </div>
   )
