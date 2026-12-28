@@ -780,6 +780,12 @@ input.callsign:focus {
 .setting-row:hover {
   background: rgba(255, 255, 255, 0.04);
 }
+.pack-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 3px;
+  scrollbar-width: thin;
+}
 .pack-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

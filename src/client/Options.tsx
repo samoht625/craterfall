@@ -159,20 +159,22 @@ export function PackPicker({ value, onChange }: { value: MatchOptions; onChange:
           </button>
         ))}
       </div>
-      {(['classic', 'mobile'] as const).map((era) => (
-        <div key={era}>
-          <div className="eyebrow mb-1.5">{era === 'classic' ? 'Classic packs' : 'Mobile expansions'}</div>
-          <div className="pack-grid">
-            {PACKS.filter((p) => p.era === era).map((p) => (
-              <button key={p.id} type="button" className="pack-toggle" aria-pressed={on.has(p.id)} style={{ ['--c' as string]: p.color }} onClick={() => toggle(p.id)}>
-                <span className="dot" />
-                <span className="truncate">{p.name}</span>
-                <span className="num ml-auto text-[10px] opacity-60">{p.size}</span>
-              </button>
-            ))}
+      <div className="pack-scroll space-y-3">
+        {(['classic', 'mobile'] as const).map((era) => (
+          <div key={era}>
+            <div className="eyebrow mb-1.5">{era === 'classic' ? 'Classic packs' : 'Mobile expansions'}</div>
+            <div className="pack-grid">
+              {PACKS.filter((p) => p.era === era).map((p) => (
+                <button key={p.id} type="button" className="pack-toggle" aria-pressed={on.has(p.id)} style={{ ['--c' as string]: p.color }} onClick={() => toggle(p.id)}>
+                  <span className="dot" />
+                  <span className="truncate">{p.name}</span>
+                  <span className="num ml-auto text-[10px] opacity-60">{p.size}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
       <p className="text-[11px] text-slate-400">
         {arsenalSize(value.packs)} weapons in rotation. Each draft deals 20 from across the chosen packs.
       </p>
