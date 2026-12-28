@@ -7,6 +7,13 @@ export const EMPTY = 0
 export const SOIL = 1
 export const DIRT = 2
 export const SCORCH = 3
+export const RUBBER = 4
+export const GLUE = 5
+export const ICE = 6
+export const TAR = 7
+export const METAL = 8
+export const LEAF = 9
+export const CANDY = 10
 
 export type TerrainPreset = 'hill' | 'valley' | 'cliff' | 'flats' | 'random'
 export const TERRAIN_PRESETS: TerrainPreset[] = ['hill', 'valley', 'cliff', 'flats', 'random']
@@ -93,7 +100,42 @@ export class Terrain {
     return removed
   }
 
-  fill(cx: number, cy: number, r: number): number {
+  at(x: number, y: number): number {
+    const ix = Math.floor(x)
+    const iy = Math.floor(y)
+    if (ix < 0 || ix >= W || iy < 0 || iy >= H) return EMPTY
+    return this.data[iy * W + ix]
+  }
+
+  /** Repaint solid pixels inside a disc with a new material. */
+  coat(cx: number, cy: number, r: number, mat: number) {
+    const x0 = Math.max(0, Math.floor(cx - r))
+    const x1 = Math.min(W - 1, Math.ceil(cx + r))
+    const y0 = Math.max(0, Math.floor(cy - r))
+    const y1 = Math.min(H - 1, Math.ceil(cy + r))
+    if (x0 > x1 || y0 > y1) return
+    const r2 = r * r
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = y * W + x
+        const dx = x - cx
+        const dy = y - cy
+        if (this.data[i] !== EMPTY && dx * dx + dy * dy <= r2) this.data[i] = mat
+      }
+    this.mark(x0, y0, x1, y1)
+  }
+
+  clearRect(x0: number, y0: number, x1: number, y1: number) {
+    x0 = Math.max(0, Math.floor(x0))
+    x1 = Math.min(W - 1, Math.ceil(x1))
+    y0 = Math.max(0, Math.floor(y0))
+    y1 = Math.min(H - 1, Math.ceil(y1))
+    if (x0 > x1 || y0 > y1) return
+    for (let y = y0; y <= y1; y++) this.data.fill(EMPTY, y * W + x0, y * W + x1 + 1)
+    this.mark(x0, y0, x1, y1)
+  }
+
+  fill(cx: number, cy: number, r: number, mat = DIRT): number {
     const x0 = Math.max(0, Math.floor(cx - r))
     const x1 = Math.min(W - 1, Math.ceil(cx + r))
     const y0 = Math.max(0, Math.floor(cy - r))
@@ -107,7 +149,7 @@ export class Terrain {
         const dx = x - cx
         const i = y * W + x
         if (this.data[i] === EMPTY && dx * dx + dy * dy <= r2) {
-          this.data[i] = DIRT
+          this.data[i] = mat
           added++
         }
       }
@@ -116,7 +158,7 @@ export class Terrain {
     return added
   }
 
-  fillRect(x0: number, y0: number, x1: number, y1: number) {
+  fillRect(x0: number, y0: number, x1: number, y1: number, mat = DIRT) {
     x0 = Math.max(0, Math.floor(x0))
     x1 = Math.min(W - 1, Math.ceil(x1))
     y0 = Math.max(0, Math.floor(y0))
@@ -124,7 +166,7 @@ export class Terrain {
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
         const i = y * W + x
-        if (this.data[i] === EMPTY) this.data[i] = DIRT
+        if (this.data[i] === EMPTY) this.data[i] = mat
       }
     this.mark(x0, y0, x1, y1)
   }

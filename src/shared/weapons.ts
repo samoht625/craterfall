@@ -1,3 +1,10 @@
+import { EXPANSION, PACKS } from './arsenal'
+import type { Spec } from './arsenal/spec'
+
+export type Category = 'Explosive' | 'Spread' | 'Homing' | 'Burrowing' | 'Terrain' | 'Precision' | 'Energy' | 'Elemental' | 'Utility'
+
+export { PACKS }
+
 export type WeaponKind =
   | 'shell'
   | 'spread'
@@ -27,6 +34,7 @@ export type WeaponKind =
   | 'mountainmover'
   | 'scatter'
   | 'cruiser'
+  | 'pack'
 
 export interface WeaponDef {
   id: string
@@ -42,7 +50,12 @@ export interface WeaponDef {
   count: number
   /** Rough value used by the CPU when drafting. */
   value: number
-  utility?: 'clear' | 'dirt' | 'aim'
+  utility?: 'clear' | 'dirt' | 'aim' | 'move'
+  pack: string
+  cat?: Category
+  spec?: Spec
+  /** Behavior reconstructed from partial documentation. */
+  approx?: boolean
 }
 
 const w = (
@@ -56,9 +69,9 @@ const w = (
   value: number,
   count = 1,
   utility?: WeaponDef['utility'],
-): WeaponDef => ({ id, name, kind, desc, radius, damage, color, value, count, utility })
+): WeaponDef => ({ id, name, kind, desc, radius, damage, color, value, count, utility, pack: 'original' })
 
-export const WEAPONS: readonly WeaponDef[] = [
+export const ORIGINAL_WEAPONS: readonly WeaponDef[] = [
   w('single-shot', 'Single Shot', 'shell', 'Balanced shell with a medium blast and solid points.', 32, 50, '#fbbf24', 7),
   w('big-shot', 'Big Shot', 'shell', 'Huge blast radius with a lower point cap.', 60, 30, '#f97316', 6),
   w('3-shot', '3 Shot', 'spread', 'Fires three shells in a tight spread.', 24, 26, '#facc15', 8, 3),
@@ -90,6 +103,25 @@ export const WEAPONS: readonly WeaponDef[] = [
   w('scatter-shot', 'Scatter Shot', 'scatter', 'Splits into five upward sub-shells on impact.', 18, 16, '#2dd4bf', 7, 5),
   w('cruiser', 'Cruiser', 'cruiser', 'Rolls along the terrain for a few seconds, then blows.', 30, 45, '#818cf8', 6),
 ]
+
+export const WEAPONS: readonly WeaponDef[] = [...ORIGINAL_WEAPONS, ...EXPANSION]
+
+const BY_PACK = new Map<string, WeaponDef[]>()
+for (const d of WEAPONS) {
+  const l = BY_PACK.get(d.pack) ?? []
+  l.push(d)
+  BY_PACK.set(d.pack, l)
+}
+export const packWeapons = (pack: string) => BY_PACK.get(pack) ?? []
+export const isPack = (id: unknown): id is string => typeof id === 'string' && BY_PACK.has(id)
+
+/** Weapons available from the chosen packs, falling back to the full arsenal. */
+export function arsenal(packs?: readonly string[]): readonly WeaponDef[] {
+  if (!packs?.length) return WEAPONS
+  const set = new Set(packs)
+  const out = WEAPONS.filter((d) => set.has(d.pack))
+  return out.length ? out : WEAPONS
+}
 
 const BY_ID = new Map(WEAPONS.map((d) => [d.id, d]))
 

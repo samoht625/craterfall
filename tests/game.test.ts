@@ -4,7 +4,7 @@ import { DEFAULT_OPTIONS, MAX_MOVES, VOLLEYS, createDraft, createGame, draftDone
 import { Rng } from '../src/shared/math'
 import { ShotSim, playShot } from '../src/shared/sim'
 import { EMPTY, H, TERRAIN_PRESETS, W, generateTerrain } from '../src/shared/terrain'
-import { WEAPONS } from '../src/shared/weapons'
+import { ORIGINAL_WEAPONS, PACKS, WEAPONS, packWeapons, weapon } from '../src/shared/weapons'
 
 const flats = { ...DEFAULT_OPTIONS, terrain: 'flats' as const }
 
@@ -144,24 +144,50 @@ describe('rules and scoring', () => {
 })
 
 describe('weapons', () => {
-  it('has the 30 original weapons', () => {
-    expect(WEAPONS).toHaveLength(30)
-    expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(30)
+  it('has the 30 original weapons and the expansion packs', () => {
+    expect(ORIGINAL_WEAPONS).toHaveLength(30)
+    expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(WEAPONS.length)
+    const classic = WEAPONS.filter((w) => PACKS.find((p) => p.id === w.pack)?.era === 'classic')
+    expect(classic).toHaveLength(320)
+    for (const p of PACKS) expect(packWeapons(p.id)).toHaveLength(p.size)
   })
 
+  it('drafts from the selected packs', () => {
+    const d = createDraft(5, ['original'])
+    expect(d.pool.every((id) => weapon(id).pack === 'original')).toBe(true)
+    const few = createDraft(5, ['nuke'])
+    expect(new Set(few.pool).size).toBe(20)
+    expect(few.pool.filter((id) => weapon(id).pack === 'nuke')).toHaveLength(5)
+  })
+
+  const base = snapshot(practice())
+  const aim = solveAim(practice(), 0)
   const aimed = (id: string) => {
-    const s = practice()
-    const aim = solveAim(s, 0)
+    const s = restore(base)
     const before = s.terrain.count()
     const sim = playShot(s, { weapon: id, angle: aim.angle, power: aim.power })
     return { s, sim, delta: s.terrain.count() - before }
   }
 
-  it.each(WEAPONS.map((w) => [w.id]))('%s fires and resolves', (id) => {
-    const { sim } = aimed(id)
-    expect(sim.done).toBe(true)
-    expect(sim.tick).toBeLessThan(1500)
+  it('fires and resolves every original weapon', () => {
+    for (const w of ORIGINAL_WEAPONS) {
+      const { sim } = aimed(w.id)
+      expect(sim.done, w.id).toBe(true)
+      expect(sim.tick, w.id).toBeLessThan(1500)
+    }
   })
+
+  it('fires and resolves every expansion weapon', () => {
+    const poor: string[] = []
+    for (const w of WEAPONS) {
+      if (w.kind !== 'pack') continue
+      const s = restore(base)
+      const sim = playShot(s, { weapon: w.id, angle: aim.angle, power: aim.power })
+      if (!sim.done || sim.tick >= 1500) poor.push(w.id)
+      for (const t of s.tanks) if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.score)) poor.push(w.id)
+    }
+    expect(poor).toEqual([])
+  }, 30000)
 
   it('behaves distinctly', () => {
     expect(aimed('single-shot').sim.total).toBeGreaterThan(0)
