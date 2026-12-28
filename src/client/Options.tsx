@@ -1,6 +1,8 @@
 import { useState, type CSSProperties } from 'react'
 import { THEMES, type MatchOptions, type ThemeId } from '../shared/game'
 import { TERRAIN_PRESETS } from '../shared/terrain'
+import { PACKS } from '../shared/weapons'
+import { PRESETS, arsenalSize, packsLabel } from './armory'
 import { BIOMES } from './gfx/biome'
 import { Icon, type IconName } from './icons'
 
@@ -124,6 +126,56 @@ export function OptionsSummary({ value }: { value: MatchOptions }) {
       <span className="chip">
         <Icon name="kick" size={13} /> Kick {value.kick}%
       </span>
+      <span className="chip">
+        <Icon name="crate" size={13} /> {packsLabel(value.packs)} · {arsenalSize(value.packs)}
+      </span>
+    </div>
+  )
+}
+
+/** Choose which weapon packs feed the draft. */
+export function PackPicker({ value, onChange }: { value: MatchOptions; onChange: (o: MatchOptions) => void }) {
+  const on = new Set(value.packs?.length ? value.packs : PACKS.map((p) => p.id))
+  const apply = (ids: string[]) => {
+    const next = { ...value }
+    if (ids.length === PACKS.length) delete next.packs
+    else next.packs = ids
+    onChange(next)
+  }
+  const toggle = (id: string) => {
+    if (on.has(id)) {
+      if (on.size === 1) return
+      on.delete(id)
+    } else on.add(id)
+    apply(PACKS.map((p) => p.id).filter((i) => on.has(i)))
+  }
+  const label = packsLabel(value.packs)
+  return (
+    <div className="space-y-3" data-testid="pack-picker">
+      <div className="flex flex-wrap gap-1.5">
+        {PRESETS.map((p) => (
+          <button key={p.id} type="button" className="chip" aria-pressed={label === p.name} onClick={() => apply(p.packs)}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+      {(['classic', 'mobile'] as const).map((era) => (
+        <div key={era}>
+          <div className="eyebrow mb-1.5">{era === 'classic' ? 'Classic packs' : 'Mobile expansions'}</div>
+          <div className="pack-grid">
+            {PACKS.filter((p) => p.era === era).map((p) => (
+              <button key={p.id} type="button" className="pack-toggle" aria-pressed={on.has(p.id)} style={{ ['--c' as string]: p.color }} onClick={() => toggle(p.id)}>
+                <span className="dot" />
+                <span className="truncate">{p.name}</span>
+                <span className="num ml-auto text-[10px] opacity-60">{p.size}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="text-[11px] text-slate-400">
+        {arsenalSize(value.packs)} weapons in rotation. Each draft deals 20 from across the chosen packs.
+      </p>
     </div>
   )
 }

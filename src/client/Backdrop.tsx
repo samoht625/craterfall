@@ -5,7 +5,7 @@ import { GRAVITY, launchSpeed } from '../shared/sim'
 import { Renderer, TEAM } from './renderer'
 
 /** Live scenic battlefield behind the menus. */
-export function Backdrop({ theme }: { theme: ThemeId }) {
+export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const stateRef = useRef(createGame(20261, { ...DEFAULT_OPTIONS, terrain: 'hill', theme: 'mesa' }, ['', ''], [[], []]))
 
@@ -22,8 +22,8 @@ export function Backdrop({ theme }: { theme: ThemeId }) {
     const fit = () => {
       r.resize(cv.clientWidth, cv.clientHeight)
       const narrow = cv.clientWidth < cv.clientHeight * 0.9
-      r.ambientLine = narrow ? 0.95 : 0.78
-      const xs = narrow ? [300, 660] : [120, 840]
+      r.ambientLine = narrow ? 0.95 : hero ? 0.86 : 0.78
+      const xs = narrow ? [300, 660] : hero ? [560, 900] : [120, 840]
       st.tanks.forEach((t, i) => {
         t.x = xs[i]
         t.y = groundAt(st.terrain, t.x, 0)

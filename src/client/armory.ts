@@ -1,5 +1,4 @@
-import { PACKS, weapon, type Category, type WeaponDef, type WeaponKind } from '../shared/weapons'
-
+import { PACKS, arsenal, weapon, type Category, type WeaponDef, type WeaponKind } from '../shared/weapons'
 import { hex, mix } from './gfx/biome'
 
 export type { Category }
@@ -99,3 +98,21 @@ export function iconColor(id: string) {
   }
   return c
 }
+
+export const packsLabel = (packs?: readonly string[]) => {
+  if (!packs?.length || packs.length === PACKS.length) return 'All packs'
+  const set = new Set(packs)
+  const same = (ids: string[]) => ids.length === set.size && ids.every((i) => set.has(i))
+  for (const p of PRESETS) if (p.id !== 'all' && same(p.packs)) return p.name
+  if (packs.length === 1) return PACK_BY_ID.get(packs[0])?.name ?? '1 pack'
+  return `${packs.length} packs`
+}
+
+export const PRESETS: { id: string; name: string; packs: string[] }[] = [
+  { id: 'all', name: 'All packs', packs: PACKS.map((p) => p.id) },
+  { id: 'classic', name: 'PC Classic', packs: PACKS.filter((p) => p.era === 'classic').map((p) => p.id) },
+  { id: 'deluxe', name: 'Original + Deluxe', packs: ['original', 'deluxe'] },
+  { id: 'original', name: 'Original 30', packs: ['original'] },
+]
+
+export const arsenalSize = (packs?: readonly string[]) => arsenal(packs).length

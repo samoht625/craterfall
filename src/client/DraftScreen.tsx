@@ -1,135 +1,167 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { VOLLEYS, type Draft } from '../shared/game'
-import { weapon } from '../shared/weapons'
-import { CATEGORIES, category, categoryColor, type Category } from './armory'
+import { arsenal, weapon } from '../shared/weapons'
+import { ArsenalBrowser, WeaponRow } from './Arsenal'
+import { CATEGORIES, category, iconColor } from './armory'
 import { audio } from './audio'
 import { Icon } from './icons'
 import { TEAM } from './renderer'
-import { CategoryPill } from './ui'
+import { MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { WeaponIcon } from './WeaponIcon'
 
-function Loadout({ draft, i, name }: { draft: Draft; i: number; name: string }) {
+const ORDER = Object.keys(CATEGORIES)
+
+function Loadout({ draft, i, name, onFocus }: { draft: Draft; i: number; name: string; onFocus: (id: string) => void }) {
   const picks = draft.picks[i]
   const on = draft.turn === i
   return (
-    <div className="glass min-w-0 p-3 transition" style={on ? { borderColor: TEAM[i] + 'aa', boxShadow: `inset 0 1px 0 rgba(255,255,255,.14), 0 0 0 3px ${TEAM[i]}22` } : undefined}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="display flex min-w-0 items-center gap-2 text-sm font-semibold">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TEAM[i], boxShadow: `0 0 8px ${TEAM[i]}` }} />
-          <span className="truncate">{name}</span>
-        </span>
-        <span className="num text-xs font-bold" style={{ color: TEAM[i] }}>
-          {picks.length}/{VOLLEYS}
-        </span>
+    <aside className={`loadout ${i === 1 ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i] }}>
+      <div className="loadout-head">
+        <TankPortrait i={i} width={54} className="loadout-tank" />
+        <div className="min-w-0 flex-1">
+          <div className="head truncate text-[13px] sm:text-[15px]" style={{ color: TEAM[i] }}>
+            {name}
+          </div>
+          <div className="num text-[11px] text-slate-400">
+            {picks.length}/{VOLLEYS} loaded
+          </div>
+        </div>
       </div>
-      <div className="grid grid-cols-5 gap-1.5">
+      <ol className="loadout-list">
         {Array.from({ length: VOLLEYS }, (_, k) => {
           const id = picks[k]
-          return id ? (
-            <span key={id} className="slot filled" title={weapon(id).name}>
-              <WeaponIcon id={id} size={32} />
-            </span>
-          ) : (
-            <span key={k} className="slot" style={on && k === picks.length ? { borderColor: TEAM[i] + '99' } : undefined} />
+          const next = on && k === picks.length
+          return (
+            <li key={k} className={`lslot ${id ? 'filled' : ''} ${next ? 'next' : ''} ${id && k === picks.length - 1 ? 'latest' : ''}`} style={id ? { ['--w' as string]: iconColor(id) } : undefined} onMouseEnter={id ? () => onFocus(id) : undefined} onClick={id ? () => onFocus(id) : undefined} title={id ? weapon(id).desc : undefined}>
+              <span className="lslot-n num">{k + 1}</span>
+              {id ? (
+                <span key={id} className="lslot-in">
+                  <WeaponIcon id={id} size={24} />
+                  <span className="truncate">{weapon(id).name}</span>
+                </span>
+              ) : (
+                next && <span className="lslot-hint">Next pick</span>
+              )}
+            </li>
           )
         })}
-      </div>
-      {picks.length > 0 && <div className="mt-2 hidden truncate text-xs text-slate-400 lg:block">Last pick: {weapon(picks[picks.length - 1]).name}</div>}
-    </div>
+      </ol>
+    </aside>
   )
 }
 
-export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, status }: { draft: Draft; names: [string, string]; canPick: boolean; onPick: (id: string) => void; onRandom: () => void; onExit: () => void; status?: string }) {
-  const [filter, setFilter] = useState<Category | null>(null)
+interface Props {
+  draft: Draft
+  names: [string, string]
+  canPick: boolean
+  onPick: (id: string) => void
+  onRandom: () => void
+  onExit: () => void
+  status?: string
+  packs?: string[]
+  onRestock?: () => void
+}
+
+export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, status, packs, onRestock }: Props) {
+  const [focus, setFocus] = useState('')
+  const [catalog, setCatalog] = useState(false)
   const color = TEAM[draft.turn]
-  const round = Math.min(VOLLEYS, Math.floor((draft.picks[0].length + draft.picks[1].length) / 2) + 1)
-  const list = filter ? draft.pool.filter((id) => category(id) === filter) : draft.pool
-  const shown = list.length ? list : draft.pool
+  const taken = draft.picks[0].length + draft.picks[1].length
+  const round = Math.min(VOLLEYS, Math.floor(taken / 2) + 1)
+  const owner = new Map<string, number>()
+  draft.picks[0].forEach((id) => owner.set(id, 0))
+  draft.picks[1].forEach((id) => owner.set(id, 1))
+  // Group by type and keep every slot in place for the whole draft.
+  const stock = [...draft.pool, ...draft.picks[0], ...draft.picks[1]].sort((a, b) => ORDER.indexOf(category(a)) - ORDER.indexOf(category(b)) || weapon(a).name.localeCompare(weapon(b).name))
+  const detail = focus && stock.includes(focus) ? focus : (stock.find((id) => !owner.has(id)) ?? stock[0])
+  const all = useMemo(() => arsenal(packs).map((w) => w.id), [packs])
+
   const pick = (id: string) => {
     audio.play('click')
+    setFocus(id)
     onPick(id)
   }
+
   return (
-    <div className="armory-bg safe flex h-full flex-col" data-testid="draft">
-      <header className="mx-auto flex w-full max-w-[1400px] items-center gap-2 px-3 pt-3 sm:px-6 sm:pt-5">
+    <div className="shop safe" data-testid="draft" style={{ ['--turn' as string]: color }}>
+      <header className="shop-head">
         <button className="icon-btn" aria-label="Menu" onClick={onExit}>
           <Icon name="back" />
         </button>
-        <div className="min-w-0 flex-1 pl-1">
-          <div className="eyebrow truncate">
-            <span className="hidden sm:inline">Armory · </span>Round {round}/{VOLLEYS}
+        <div className="min-w-0 flex-1">
+          <h1 className="head shop-title">Weapon Shop</h1>
+          <div className="shop-meta">
+            <span className="num">
+              Round {round}/{VOLLEYS}
+            </span>
+            <span className="pick-track" aria-hidden>
+              {Array.from({ length: VOLLEYS * 2 }, (_, k) => (
+                <i key={k} className={k < taken ? 'done' : k === taken ? 'now' : ''} style={{ ['--c' as string]: TEAM[k % 2] }} />
+              ))}
+            </span>
+            <span className="hidden truncate sm:inline">{status ?? `Dealt from ${all.length} weapons`}</span>
           </div>
-          <h1 className="display truncate text-lg font-bold sm:text-2xl">Weapon Shop</h1>
         </div>
-        <button className="btn btn-ghost btn-sm" disabled={!canPick} onClick={() => pick(draft.pool[Math.floor(Math.random() * draft.pool.length)])}>
-          <Icon name="dice" size={15} /> <span className="hidden min-[420px]:inline">Random</span>
-          <span className="sr-only min-[420px]:hidden">Random</span>
+        {onRestock && (
+          <button className="icon-btn" aria-label="Restock shop" title="Deal a new set of weapons" onClick={() => (audio.play('click'), setFocus(''), onRestock())}>
+            <Icon name="refresh" />
+          </button>
+        )}
+        <button className="icon-btn" aria-label="Browse arsenal" title="Browse arsenal" onClick={() => setCatalog(true)}>
+          <Icon name="book" />
         </button>
-        <button
-          className="btn btn-primary btn-sm"
-          disabled={!canPick}
-          title="Fill the remaining slots at random and start"
-          onClick={() => {
-            audio.play('click')
-            onRandom()
-          }}
-        >
-          <Icon name="bolt" size={14} /> Quick Start
-        </button>
+        <span className="hidden sm:block">
+          <MuteButton />
+        </span>
       </header>
 
-      <div className="mx-auto w-full max-w-[1400px] px-3 pt-3 sm:px-6">
-        <div key={`${draft.turn}-${draft.pool.length}`} className="slide-in flex items-center gap-3 rounded-2xl px-4 py-2.5" style={{ background: `linear-gradient(90deg, ${color}38, ${color}0a 70%)`, border: `1px solid ${color}55` }}>
-          <span className={`h-2.5 w-2.5 rounded-full ${canPick ? '' : 'pulse-dot'}`} style={{ background: color, boxShadow: `0 0 10px ${color}` }} />
-          <span className="display text-[15px] font-semibold" style={{ color }}>
-            {canPick ? `${names[draft.turn]}, pick a weapon` : `Waiting for ${names[draft.turn]}…`}
-          </span>
-          <span className="ml-auto text-xs text-slate-400">{status ?? `${draft.pool.length} available`}</span>
-        </div>
+      <div className="shop-body">
+        <Loadout draft={draft} i={0} name={names[0]} onFocus={setFocus} />
+        <main className="stock">
+          <div key={`${draft.turn}-${taken}`} className={`cue fade ${draft.turn === 1 ? 'flip' : ''} ${canPick ? '' : 'wait'}`}>
+            <span className="cue-arrow" aria-hidden />
+            <span className="head truncate">{canPick ? `${names[draft.turn]}'s pick` : `${names[draft.turn]} is picking…`}</span>
+            <span className="num ml-auto shrink-0 text-[11px] opacity-80">{status ? <span className="sm:hidden">{status}</span> : `${draft.pool.length} left`}</span>
+          </div>
+          <div className="stock-list scroll-thin">
+            {stock.map((id) => {
+              const o = owner.get(id)
+              if (o !== undefined)
+                return (
+                  <div key={id} className="wrow taken" style={{ ['--c' as string]: TEAM[o] }} onMouseEnter={() => setFocus(id)} aria-hidden>
+                    <span className="taken-mark">
+                      <Icon name={o === 0 ? 'left' : 'right'} size={10} />
+                    </span>
+                    <span className="wrow-name truncate">{weapon(id).name}</span>
+                  </div>
+                )
+              return <WeaponRow key={id} id={id} testId="draft-weapon" hint disabled={!canPick} selected={detail === id} onClick={() => pick(id)} onFocus={() => setFocus(id)} />
+            })}
+          </div>
+        </main>
+        <Loadout draft={draft} i={1} name={names[1]} onFocus={setFocus} />
       </div>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-3 px-3 pt-3 sm:px-6 lg:grid lg:grid-cols-[220px_1fr_220px] lg:gap-5 lg:pb-5">
-        <div className="grid grid-cols-2 gap-2 lg:contents">
-          <div className="lg:order-1">
-            <Loadout draft={draft} i={0} name={names[0]} />
-          </div>
-          <div className="lg:order-3">
-            <Loadout draft={draft} i={1} name={names[1]} />
-          </div>
+      <footer className="shop-foot">
+        <div className="min-w-0 flex-1">{detail && <WeaponDetail id={detail} />}</div>
+        <div className="shop-actions">
+          <button className="btn btn-ghost" disabled={!canPick} onClick={() => pick(draft.pool[Math.floor(Math.random() * draft.pool.length)])}>
+            <Icon name="dice" size={15} /> Random
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={!canPick}
+            title="Fill the remaining slots at random and start"
+            onClick={() => {
+              audio.play('click')
+              onRandom()
+            }}
+          >
+            <Icon name="bolt" size={14} /> Quick Start
+          </button>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col lg:order-2">
-          <div className="scroll-thin mb-2 flex gap-1.5 overflow-x-auto pb-1">
-            <button className={`chip shrink-0 ${filter === null ? 'bg-white/15! text-white!' : ''}`} onClick={() => setFilter(null)}>
-              All
-            </button>
-            {(Object.keys(CATEGORIES) as Category[]).map((c) => (
-              <button key={c} className="chip shrink-0" style={filter === c ? { borderColor: CATEGORIES[c], color: CATEGORIES[c], background: CATEGORIES[c] + '22' } : undefined} onClick={() => setFilter(filter === c ? null : c)}>
-                <span className="h-2 w-2 rounded-full" style={{ background: CATEGORIES[c] }} />
-                {c}
-              </button>
-            ))}
-          </div>
-          <div className="scroll-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pt-1 pb-4">
-            <div className="grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
-              {shown.map((id) => {
-                const w = weapon(id)
-                return (
-                  <button key={id} data-testid="draft-weapon" title={w.desc} disabled={!canPick} onClick={() => pick(id)} className="wcard" style={{ ['--c' as string]: categoryColor(id) }}>
-                    <WeaponIcon id={id} size={44} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="display truncate text-[15px] font-semibold text-white">{w.name}</span>
-                        <CategoryPill id={id} />
-                      </span>
-                      <span className="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-400">{w.desc}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
+      </footer>
+      {catalog && <ArsenalBrowser ids={all} onClose={() => setCatalog(false)} />}
     </div>
   )
 }
