@@ -1,70 +1,15 @@
 import { BARREL, pivot, type GameState, type Tank } from '../shared/game'
-import { Rng, dirOf } from '../shared/math'
-import { GRAVITY, WIND_ACCEL, launchSpeed, type Entity, type ShotSim, type SimEvent } from '../shared/sim'
-import { DIRT, EMPTY, H, SCORCH, W } from '../shared/terrain'
+import { Rng, clamp, dirOf } from '../shared/math'
+import { GRAVITY, WIND_ACCEL, launchSpeed, type ShotSim, type SimEvent } from '../shared/sim'
+import { H, W } from '../shared/terrain'
 import { audio } from './audio'
+import { BIOMES, BIOME_IDS, TEAM, rgba, type Biome } from './gfx/biome'
+import { Fx } from './gfx/fx'
+import { SkyLayer, type Cam } from './gfx/sky'
+import { drawTank, visualPivot, type TankPose } from './gfx/tank'
+import { TerrainLayer } from './gfx/terrain'
 
-export const TEAM = ['#f97316', '#38bdf8']
-const TEAM_DARK = ['#9a3412', '#075985']
-const TEAM_LIGHT = ['#fdba74', '#bae6fd']
-
-type RGB = [number, number, number]
-interface Biome {
-  sky: [string, string, string]
-  sun: string
-  far: string
-  near: string
-  cloud: string
-  stars: boolean
-  crust: RGB
-  soil: RGB[]
-  rock: RGB
-}
-
-const BIOMES: Biome[] = [
-  { sky: ['#2f7fe0', '#7cc4f5', '#d8f1ff'], sun: '#fff7d6', far: '#8fb8d8', near: '#5f8fa8', cloud: '#ffffff', stars: false, crust: [92, 184, 72], soil: [[150, 102, 62], [128, 86, 54], [166, 118, 72]], rock: [104, 96, 92] },
-  { sky: ['#3b2a6b', '#d9605a', '#fbbf6a'], sun: '#ffe2a0', far: '#a35a78', near: '#6e3d62', cloud: '#ffd2b8', stars: false, crust: [232, 196, 120], soil: [[196, 140, 84], [176, 118, 70], [210, 160, 98]], rock: [140, 92, 70] },
-  { sky: ['#0b1030', '#26306b', '#6a4c93'], sun: '#e8ecff', far: '#3b3f78', near: '#262a55', cloud: '#a0aae6', stars: true, crust: [236, 244, 255], soil: [[96, 104, 132], [82, 90, 118], [110, 118, 146]], rock: [62, 66, 88] },
-  { sky: ['#1f9e9a', '#8fdcc4', '#f3f7d0'], sun: '#ffffff', far: '#86c2b0', near: '#4f9a86', cloud: '#ffffff', stars: false, crust: [140, 200, 60], soil: [[120, 84, 70], [104, 72, 62], [138, 98, 80]], rock: [90, 80, 84] },
-]
-
-interface Particle {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  life: number
-  max: number
-  size: number
-  color: string
-  g: number
-  kind: 'dot' | 'smoke' | 'shard' | 'clod'
-}
-interface Flash {
-  x: number
-  y: number
-  r: number
-  life: number
-  max: number
-  color: string
-}
-interface Popup {
-  x: number
-  y: number
-  points: number
-  life: number
-  tank: number
-}
-interface Beam {
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-  life: number
-  max: number
-  color: string
-  style: 'zap' | 'dirt' | 'sniper'
-}
+export { TEAM }
 
 export interface View {
   state: GameState
@@ -73,661 +18,445 @@ export interface View {
   showArc: boolean
 }
 
+export function biomeFor(state: GameState): Biome {
+  const t = state.options.theme
+  if (t && t !== 'auto') return BIOMES[t]
+  return BIOMES[BIOME_IDS[new Rng(state.seed ^ 0xabcdef).int(BIOME_IDS.length)]]
+}
+
 export class Renderer {
   private ctx: CanvasRenderingContext2D
-  private terrainCanvas = document.createElement('canvas')
-  private tctx: CanvasRenderingContext2D
-  private img: ImageData
-  private base = new Uint8ClampedArray(W * H * 3)
-  private crustDepth = new Int16Array(W)
+  private terrain = new TerrainLayer()
+  private sky = new SkyLayer()
+  readonly fx = new Fx()
   private seed = -1
-  private biome = BIOMES[0]
-  private bg = document.createElement('canvas')
-  private cloud = document.createElement('canvas')
-  private clouds: { x: number; y: number; s: number; v: number }[] = []
-  private particles: Particle[] = []
-  private flashes: Flash[] = []
-  private popups: Popup[] = []
-  private beams: Beam[] = []
-  private webs: Flash[] = []
-  private shake = 0
-  private recoil = [0, 0]
-  private hit = [0, 0]
+  private theme: string | undefined
+  private biome: Biome = BIOMES.highland
   private tilt = [0, 0]
+  private shown = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
+  private roll = [0, 0]
   private time = 0
-  scale = 1
-  offsetY = 0
-  offsetX = 0
+  private dpr = 1
+  private cw = 1
+  private ch = 1
+  private insetTop = 0
+  private insetBottom = 0
+  private cam: Cam = { scale: 1, ox: 0, oy: 0, cw: 1, ch: 1 }
+  private anchor: Cam = { scale: 1, ox: 0, oy: 0, cw: 1, ch: 1 }
+  private focusX = W / 2
+  private focusY = H / 2
+  private zoom = 1
+  private snap = true
+  private poses: TankPose[] = []
+  private lastImpact: { x: number; y: number; t: number } | null = null
+  /** Portrait camera: follow the action up close, or show the whole field. */
+  overview = false
+  ambient = false
+  /** Vertical fraction of the viewport where the ambient tanks sit. */
+  ambientLine = 0.8
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!
-    this.terrainCanvas.width = W
-    this.terrainCanvas.height = H
-    this.tctx = this.terrainCanvas.getContext('2d')!
-    this.img = this.tctx.createImageData(W, H)
-    this.bg.width = W
-    this.bg.height = H
-    this.cloud.width = 120
-    this.cloud.height = 60
+    this.fx.muzzleShift = (i) => {
+      const p = this.poses[i]
+      if (!p) return { x: 0, y: 0 }
+      const d = dirOf(p.angle)
+      const v = visualPivot(p)
+      return { x: v.x + d.x * BARREL * p.scale - (p.x + d.x * BARREL), y: v.y + d.y * BARREL * p.scale - (p.y - 11 + d.y * BARREL) }
+    }
   }
 
-  resize(cw: number, ch: number) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 3)
-    this.canvas.width = Math.max(1, Math.round(cw * dpr))
-    this.canvas.height = Math.max(1, Math.round(ch * dpr))
-    this.scale = Math.min(cw / W, ch / H)
-    this.offsetX = (cw - W * this.scale) / 2
-    this.offsetY = ch - H * this.scale
+  get portrait() {
+    return this.cw < this.ch * 0.9
+  }
+
+  resize(cw: number, ch: number, top = 0, bottom = 0) {
+    this.cw = Math.max(1, cw)
+    this.ch = Math.max(1, ch)
+    this.insetTop = top
+    this.insetBottom = bottom
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.ambient ? 1.5 : 2)
+    this.canvas.width = Math.round(this.cw * this.dpr)
+    this.canvas.height = Math.round(this.ch * this.dpr)
+    this.snap = true
   }
 
   toWorld(cx: number, cy: number) {
-    return { x: (cx - this.offsetX) / this.scale, y: (cy - this.offsetY) / this.scale }
+    return { x: (cx - this.cam.ox) / this.cam.scale, y: (cy - this.cam.oy) / this.cam.scale }
   }
 
   private setup(state: GameState) {
     this.seed = state.seed
-    const rng = new Rng(state.seed ^ 0xabcdef)
-    this.biome = BIOMES[rng.int(BIOMES.length)]
-    const b = this.biome
-    const ph = rng.range(0, 6)
-    for (let x = 0; x < W; x++) this.crustDepth[x] = state.terrain.surface(x)
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const band = y + Math.sin(x * 0.012 + ph) * 14 + Math.sin(x * 0.041 + ph * 2) * 4
-        const layer = Math.floor(band / 22)
-        const depth = Math.min(1, Math.max(0, (y - this.crustDepth[x]) / 260))
-        const s = b.soil[((layer % 3) + 3) % 3]
-        let h = Math.imul(x >> 1, 0x27d4eb2d) ^ Math.imul(y >> 1, 0x165667b1)
-        h = Math.imul(h ^ (h >>> 15), 0x85ebca6b)
-        h ^= h >>> 13
-        const n = ((h & 255) / 255 - 0.5) * 14
-        const i = (y * W + x) * 3
-        for (let k = 0; k < 3; k++) this.base[i + k] = (s[k] + (b.rock[k] - s[k]) * depth) * (1 - depth * 0.25) + n
-      }
-    }
-    this.paintTerrain(state, 0, 0, W - 1, H - 1)
+    this.theme = state.options.theme
+    this.biome = biomeFor(state)
+    this.terrain.setup(state, this.biome)
     state.terrain.dirty = null
-    this.paintBackground(rng)
-    this.clouds = Array.from({ length: 7 }, () => ({ x: rng.range(0, W), y: rng.range(-200, 200), s: rng.range(0.6, 1.5), v: rng.range(0.05, 0.18) }))
-    this.particles = []
-    this.flashes = []
-    this.popups = []
-    this.beams = []
-    this.webs = []
-  }
-
-  private paintBackground(rng: Rng) {
-    const c = this.bg.getContext('2d')!
-    const b = this.biome
-    c.clearRect(0, 0, W, H)
-    const cc = this.cloud.getContext('2d')!
-    cc.clearRect(0, 0, 120, 60)
-    cc.fillStyle = b.cloud
-    cc.beginPath()
-    cc.ellipse(60, 40, 50, 12, 0, 0, Math.PI * 2)
-    cc.moveTo(70, 30)
-    cc.arc(52, 30, 18, 0, Math.PI * 2)
-    cc.moveTo(92, 34)
-    cc.arc(78, 34, 14, 0, Math.PI * 2)
-    cc.fill()
-    if (b.stars) {
-      c.fillStyle = 'rgba(255,255,255,0.8)'
-      for (let i = 0; i < 120; i++) c.fillRect(rng.range(0, W), rng.range(0, H * 0.6), rng.range(0.8, 2), rng.range(0.8, 2))
-    }
-    const sx = rng.range(150, W - 150)
-    const sy = rng.range(70, 160)
-    const glow = c.createRadialGradient(sx, sy, 10, sx, sy, 140)
-    glow.addColorStop(0, b.sun)
-    glow.addColorStop(0.2, b.sun + '88')
-    glow.addColorStop(1, b.sun + '00')
-    c.fillStyle = glow
-    c.fillRect(0, 0, W, H)
-    c.fillStyle = b.sun
-    c.beginPath()
-    c.arc(sx, sy, 30, 0, Math.PI * 2)
-    c.fill()
-    const ridge = (color: string, base: number, amp: number, f: number) => {
-      const p = rng.range(0, 10)
-      c.fillStyle = color
-      c.beginPath()
-      c.moveTo(0, H)
-      for (let x = 0; x <= W; x += 8) c.lineTo(x, base - Math.abs(Math.sin(x * f + p)) * amp - Math.sin(x * f * 3.1 + p) * amp * 0.25)
-      c.lineTo(W, H)
-      c.fill()
-    }
-    ridge(b.far, 400, 130, 0.006)
-    ridge(b.near, 450, 90, 0.011)
-  }
-
-  private paintTerrain(state: GameState, x0: number, y0: number, x1: number, y1: number) {
-    x0 = Math.max(0, x0 - 3)
-    y0 = Math.max(0, y0 - 3)
-    x1 = Math.min(W - 1, x1 + 3)
-    y1 = Math.min(H - 1, y1 + 8)
-    const d = state.terrain.data
-    const out = this.img.data
-    const crust = this.biome.crust
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const i = y * W + x
-        const o = i * 4
-        const v = d[i]
-        if (v === EMPTY) {
-          out[o + 3] = 0
-          continue
-        }
-        let r = this.base[i * 3]
-        let g = this.base[i * 3 + 1]
-        let b = this.base[i * 3 + 2]
-        const edge = (y > 0 && d[i - W] === EMPTY) || (y < H - 1 && d[i + W] === EMPTY) || (x > 0 && d[i - 1] === EMPTY) || (x < W - 1 && d[i + 1] === EMPTY)
-        if (v === DIRT) {
-          r = r * 0.55 + 70
-          g = g * 0.55 + 45
-          b = b * 0.55 + 25
-        } else if (v === SCORCH) {
-          r *= 0.45
-          g *= 0.4
-          b *= 0.38
-        } else if (y - this.crustDepth[x] < 6 && y >= this.crustDepth[x]) {
-          const f = (y - this.crustDepth[x]) / 6
-          r = crust[0] * (1 - f * 0.3)
-          g = crust[1] * (1 - f * 0.3)
-          b = crust[2] * (1 - f * 0.3)
-        }
-        if (edge) {
-          const top = y > 0 && d[i - W] === EMPTY
-          const k = top ? 1.25 : 0.7
-          r *= k
-          g *= k
-          b *= k
-        }
-        out[o] = r
-        out[o + 1] = g
-        out[o + 2] = b
-        out[o + 3] = 255
-      }
-    }
-    this.tctx.putImageData(this.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    this.sky.setup(this.biome, state.seed)
+    this.fx.reset(this.biome)
+    this.fx.bind(state)
+    state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
+    this.snap = true
   }
 
   handle(events: SimEvent[]) {
+    this.fx.handle(events)
     for (const e of events) {
-      switch (e.type) {
-        case 'fire':
-          this.recoil[e.tank] = 1
-          this.flashes.push({ x: e.x, y: e.y, r: 10, life: 8, max: 8, color: '#fde68a' })
-          for (let i = 0; i < 6; i++) this.puff(e.x, e.y)
-          break
-        case 'explode': {
-          const { x, y, r, style } = e
-          const color = style === 'ice' ? '#e0f2fe' : style === 'electric' ? '#93c5fd' : style === 'dirt' ? '#d6a46b' : style === 'plasma' ? e.color : '#fdba74'
-          this.flashes.push({ x, y, r: Math.max(6, r), life: 22, max: 22, color })
-          const n = Math.min(26, 4 + Math.floor(r / 2))
-          for (let i = 0; i < n; i++) {
-            const a = Math.random() * Math.PI * 2
-            const s = Math.random() * (1 + r / 14)
-            const kind = style === 'ice' ? 'shard' : i % 3 === 0 || style === 'dirt' ? 'clod' : 'dot'
-            this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, life: 30 + Math.random() * 30, max: 60, size: 1 + Math.random() * 2.2, color: kind === 'clod' ? '#8b5a2b' : color, g: 0.12, kind })
-          }
-          if (style !== 'ice' && style !== 'tiny') for (let i = 0; i < Math.min(8, r / 6); i++) this.puff(x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r)
-          this.shake = Math.min(10, this.shake + r / 10)
-          audio.explode(r)
-          break
-        }
-        case 'score': {
-          this.hit[e.tank] = 1
-          const last = this.popups.find((p) => p.tank === e.tank && p.life > 50)
-          if (last) {
-            last.points += e.points
-            last.life = 70
-          } else this.popups.push({ x: e.x, y: e.y, points: e.points, life: 70, tank: e.tank })
-          if (e.points > 0) audio.play('score')
-          break
-        }
-        case 'beam': {
-          const max = e.style === 'dirt' ? 30 : e.style === 'zap' ? 24 : 16
-          this.beams.push({ ...e, life: max, max })
-          if (e.style === 'dirt') for (let i = 0; i < 30; i++) {
-            const f = Math.random()
-            this.particles.push({ x: e.x0 + (e.x1 - e.x0) * f, y: e.y0 + (e.y1 - e.y0) * f, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 3, life: 40, max: 40, size: 2, color: '#a16207', g: 0.12, kind: 'clod' })
-          }
-          break
-        }
-        case 'web':
-          this.webs.push({ x: e.x, y: e.y, r: e.r, life: 50, max: 50, color: '#fff' })
-          break
-        case 'dirt':
-          for (let i = 0; i < 12; i++) this.particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 4, vy: -Math.random() * 3, life: 35, max: 35, size: 2, color: '#a16207', g: 0.12, kind: 'clod' })
-          break
-        case 'sound':
-          audio.play(e.name)
-          break
-        case 'tracer':
-          this.flashes.push({ x: e.x, y: e.y, r: 6, life: 12, max: 12, color: '#22d3ee' })
-          break
-        default: {
-          const never: never = e
-          void never
-        }
-      }
+      if (e.type === 'explode') {
+        this.lastImpact = { x: e.x, y: e.y, t: this.time }
+        if (!this.ambient) audio.explode(e.r)
+      } else if (e.type === 'score' && e.points > 0) audio.play('score')
+      else if (e.type === 'sound') audio.play(e.name)
     }
   }
 
-  private puff(x: number, y: number) {
-    this.particles.push({ x, y, vx: (Math.random() - 0.5) * 0.8, vy: -0.3 - Math.random() * 0.5, life: 50, max: 50, size: 5 + Math.random() * 6, color: 'rgba(80,80,90,0.35)', g: -0.005, kind: 'smoke' })
+  private updateCamera(view: View) {
+    const { state, sim } = view
+    const cw = this.cw
+    const ch = this.ch
+    const top = this.insetTop
+    const bottom = ch - this.insetBottom
+    const avail = Math.max(100, bottom - top)
+    let peak = H
+    for (let x = 0; x < W; x += 16) peak = Math.min(peak, this.terrain.surface[x])
+    const lowest = Math.max(state.tanks[0].y, state.tanks[1].y)
+
+    let scale: number
+    let fx: number
+    let fy: number
+    if (this.ambient) {
+      scale = this.portrait ? cw / 520 : Math.max(cw / W, ch / (H * 1.2))
+      fx = W / 2
+      // Place the tank line at a fixed fraction of the viewport.
+      const line = (state.tanks[0].y + state.tanks[1].y) / 2
+      fy = line - (ch * (this.ambientLine - 0.5)) / scale
+      this.place(scale, fx, fy, true)
+      this.anchor = { ...this.cam }
+      return
+    }
+
+    if (!this.portrait) {
+      // Fill the width where possible while keeping the action clear of the HUD.
+      const fitW = cw / W
+      const need = Math.max(260, lowest - peak + 170)
+      scale = Math.min(fitW, avail / need, (ch / H) * 1.35)
+      scale = Math.max(scale, Math.min(fitW, ch / H))
+      fx = W / 2
+      // Rest the world on the bottom edge, lifting it only to keep tanks clear of the dock.
+      const rest = H - ch / 2 / scale
+      const clear = lowest + 24 - (bottom - ch / 2) / scale
+      fy = Math.max(rest, clear)
+      this.place(scale, fx, fy, this.snap)
+      this.anchor = { ...this.cam }
+      return
+    }
+
+    const fit = cw / W
+    const base = this.overview ? fit : Math.max(fit, Math.min(cw / 540, avail / 460))
+    const active = state.tanks[state.turn]
+    const other = state.tanks[1 - state.turn]
+    const dir = other.x >= active.x ? 1 : -1
+    scale = base
+    const vw = cw / base
+    fx = active.x + dir * vw * 0.3
+    // Sit the tanks in the lower third of the open area.
+    const restY = lowest - (avail * 0.22) / base
+    fy = restY
+
+    if (sim && !this.overview) {
+      let ex = 0
+      let ey = 0
+      let n = 0
+      let minY = Infinity
+      for (const e of sim.entities) {
+        if (e.hidden) continue
+        ex += e.x
+        ey += e.y
+        minY = Math.min(minY, e.y)
+        n++
+      }
+      if (n) {
+        ex /= n
+        ey /= n
+        fx = ex
+        const span = Math.max(0, lowest + 60 - (minY - 80))
+        scale = clamp(Math.min(base, avail / span), fit * 0.9, base)
+        fy = (lowest + 60 + (minY - 80)) / 2
+        fy = Math.max(fy, Math.min(lowest - 120, ey))
+        if (span * scale > avail) fy = minY - 80 + avail / 2 / scale
+      } else if (this.lastImpact && this.time - this.lastImpact.t < 90) {
+        fx = this.lastImpact.x
+      } else {
+        fx = this.focusX
+        scale = this.zoom
+        fy = this.focusY + (top + avail / 2 - ch / 2) / scale
+      }
+    }
+    const half = cw / 2 / scale
+    fx = half * 2 >= W ? W / 2 : clamp(fx, half - 20, W - half + 20)
+    // Vertical: center the focus in the available area.
+    const shift = (top + avail / 2 - ch / 2) / scale
+    this.place(scale, fx, fy - shift, this.snap, sim ? 0.06 : 0.08)
+    const aScale = base
+    const aFy = restY - (top + avail / 2 - ch / 2) / aScale
+    this.anchor = { scale: aScale, ox: cw / 2 - (W / 2) * aScale, oy: ch / 2 - aFy * aScale, cw, ch }
+  }
+
+  private place(scale: number, fx: number, fy: number, snap: boolean, k = 0.1) {
+    if (snap) {
+      this.zoom = scale
+      this.focusX = fx
+      this.focusY = fy
+      this.snap = false
+    } else {
+      this.zoom += (scale - this.zoom) * k
+      this.focusX += (fx - this.focusX) * k
+      this.focusY += (fy - this.focusY) * k
+    }
+    this.cam = { scale: this.zoom, ox: this.cw / 2 - this.focusX * this.zoom, oy: this.ch / 2 - this.focusY * this.zoom, cw: this.cw, ch: this.ch }
   }
 
   frame(view: View) {
     const { state, sim } = view
-    if (state.seed !== this.seed) this.setup(state)
+    if (state.seed !== this.seed || state.options.theme !== this.theme) this.setup(state)
+    this.fx.bind(state)
     const dirty = state.terrain.dirty
     if (dirty) {
-      this.paintTerrain(state, dirty.x0, dirty.y0, dirty.x1, dirty.y1)
+      this.terrain.paint(state, dirty.x0, dirty.y0, dirty.x1, dirty.y1)
       state.terrain.dirty = null
     }
     this.time++
+    this.updateCamera(view)
     const c = this.ctx
-    const dpr = this.canvas.width / (this.canvas.clientWidth || 1)
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    const top = dpr * this.offsetY
-    const sky = c.createLinearGradient(0, 0, 0, this.canvas.height)
-    sky.addColorStop(0, this.biome.sky[0])
-    sky.addColorStop(Math.min(1, (top + dpr * this.scale * H * 0.55) / this.canvas.height), this.biome.sky[1])
-    sky.addColorStop(1, this.biome.sky[2])
-    c.fillStyle = sky
-    c.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    const sx = this.shake ? (Math.random() - 0.5) * this.shake : 0
-    const sy = this.shake ? (Math.random() - 0.5) * this.shake : 0
-    this.shake *= 0.86
-    if (this.shake < 0.2) this.shake = 0
-    const k = dpr * this.scale
-    c.setTransform(k, 0, 0, k, dpr * this.offsetX + sx * k, dpr * this.offsetY + sy * k)
+    const dpr = this.dpr
+    c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const wind = state.wind
+    this.sky.draw(c, this.cam, this.time, wind, this.anchor)
 
-    c.drawImage(this.bg, 0, 0)
-    c.globalAlpha = this.biome.stars ? 0.35 : 0.8
-    for (const cl of this.clouds) {
-      cl.x += cl.v + state.wind * 0.02
-      if (cl.x > W + 100) cl.x = -100
-      if (cl.x < -100) cl.x = W + 100
-      c.drawImage(this.cloud, cl.x - 60 * cl.s, cl.y - 30 * cl.s, 120 * cl.s, 60 * cl.s)
-    }
-    c.globalAlpha = 1
+    const sh = this.fx.shake
+    const sx = sh ? Math.sin(this.time * 1.7) * sh * 0.6 : 0
+    const sy = sh ? Math.cos(this.time * 2.3) * sh * 0.6 : 0
+    this.fx.shake = sh < 0.15 ? 0 : sh * 0.88
+    const k = dpr * this.cam.scale
+    c.setTransform(k, 0, 0, k, dpr * (this.cam.ox + sx), dpr * (this.cam.oy + sy))
+    const x0 = -this.cam.ox / this.cam.scale
+    const x1 = (this.cw - this.cam.ox) / this.cam.scale
+    const y0 = -this.cam.oy / this.cam.scale
+    const y1 = (this.ch - this.cam.oy) / this.cam.scale
 
+    this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
     c.imageSmoothingEnabled = true
-    c.drawImage(this.terrainCanvas, 0, 0)
+    c.imageSmoothingQuality = 'high'
+    this.terrain.draw(c, { x0, x1, y1 })
+    this.terrain.drawDressing(c, x0, x1, this.time, wind)
+    this.fx.drawEmbers(c, state)
 
     for (let i = 0; i < 2; i++) this.drawTank(state, i, view)
 
-    if (view.aim && view.showArc && !sim && !state.over) this.drawArc(state, view.aim)
-    if (!sim) this.drawHints(state)
+    if (!this.ambient) {
+      this.fx.drawTracerPaths(c, state, !!sim && sim.def.kind === 'tracer')
+      if (view.aim && view.showArc && !sim && !state.over) this.drawArc(state, view.aim)
+      if (!sim) this.drawHints(state)
+    }
+    if (sim) {
+      this.fx.observe(sim)
+      this.fx.drawEntities(c, sim, this.cam.scale)
+    }
+    this.fx.draw(c, wind, this.cam.scale)
 
-    if (sim) for (const e of sim.entities) this.drawEntity(e)
-    this.drawFx()
+    c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    if (!this.ambient) this.drawOffscreen(state, sim)
+    // Gentle vignette.
+    const v = c.createRadialGradient(this.cw / 2, this.ch / 2, Math.min(this.cw, this.ch) * 0.45, this.cw / 2, this.ch / 2, Math.max(this.cw, this.ch) * 0.8)
+    v.addColorStop(0, 'rgba(8,12,22,0)')
+    v.addColorStop(1, 'rgba(8,12,22,0.28)')
+    c.fillStyle = v
+    c.fillRect(0, 0, this.cw, this.ch)
+  }
 
-    // Shade the margins outside the playfield.
-    if (this.offsetX > 1) {
-      c.setTransform(1, 0, 0, 1, 0, 0)
-      c.fillStyle = 'rgba(2,6,23,0.55)'
-      const m = dpr * this.offsetX
-      c.fillRect(0, 0, m, this.canvas.height)
-      c.fillRect(this.canvas.width - m, 0, m + 1, this.canvas.height)
+  private drawOffscreen(state: GameState, sim: ShotSim | null) {
+    const c = this.ctx
+    const mark = (x: number, y: number, color: string) => {
+      const px = x * this.cam.scale + this.cam.ox
+      const py = y * this.cam.scale + this.cam.oy
+      if (px >= -4 && px <= this.cw + 4 && py >= this.insetTop - 20) return
+      const mx = clamp(px, 14, this.cw - 14)
+      const my = clamp(py, this.insetTop + 14, this.ch - this.insetBottom - 14)
+      const a = Math.atan2(py - my, px - mx)
+      c.save()
+      c.translate(mx, my)
+      c.fillStyle = 'rgba(12,16,26,0.75)'
+      c.beginPath()
+      c.arc(0, 0, 11, 0, Math.PI * 2)
+      c.fill()
+      c.rotate(a)
+      c.fillStyle = color
+      c.beginPath()
+      c.moveTo(6, 0)
+      c.lineTo(-4, -5)
+      c.lineTo(-4, 5)
+      c.fill()
+      c.restore()
+    }
+    state.tanks.forEach((t, i) => mark(t.x, t.y - 10, TEAM[i]))
+    if (sim) {
+      const e = sim.entities.find((q) => !q.hidden)
+      if (e) mark(e.x, e.y, e.color)
     }
   }
 
   private drawTank(state: GameState, i: number, view: View) {
     const c = this.ctx
     const t: Tank = state.tanks[i]
-    const l = state.terrain.floorBelow(t.x - 10, t.y - 10)
-    const r = state.terrain.floorBelow(t.x + 10, t.y - 10)
-    const target = t.vy !== 0 ? 0 : Math.max(-0.6, Math.min(0.6, Math.atan2(r - l, 20)))
+    const s = this.shown[i]
+    const prevX = s.x
+    if (view.sim || Math.abs(t.x - s.x) > 60) {
+      s.x = t.x
+      s.y = t.y
+    } else {
+      const dx = t.x - s.x
+      s.x += Math.abs(dx) < 0.3 ? dx : Math.sign(dx) * Math.min(Math.abs(dx), 1.1)
+      s.y += (t.y - s.y) * 0.2
+      if (Math.abs(dx) > 0.3 && this.time % 6 === 0) this.fx.puff(s.x - Math.sign(dx) * 14, s.y - 12, 2.5, 40)
+    }
+    this.roll[i] += s.x - prevX
+    const l = state.terrain.floorBelow(s.x - 10, s.y - 10)
+    const r = state.terrain.floorBelow(s.x + 10, s.y - 10)
+    const target = t.vy !== 0 ? 0 : clamp(Math.atan2(r - l, 20), -0.55, 0.55)
     this.tilt[i] += (target - this.tilt[i]) * 0.15
     const active = state.turn === i && !state.over
     const angle = active && view.aim && !view.sim ? view.aim.angle : t.angle
-
-    c.save()
-    c.translate(t.x, t.y)
-    c.rotate(this.tilt[i])
-    c.fillStyle = 'rgba(0,0,0,0.25)'
-    c.beginPath()
-    c.ellipse(0, 1, 16, 3, 0, 0, Math.PI * 2)
-    c.fill()
-    // treads
-    c.fillStyle = '#1f2937'
-    c.beginPath()
-    c.roundRect(-15, -7, 30, 8, 4)
-    c.fill()
-    c.fillStyle = '#6b7280'
-    for (let w = -10; w <= 10; w += 5) {
-      c.beginPath()
-      c.arc(w, -3, 2, 0, Math.PI * 2)
-      c.fill()
+    const scale = this.ambient ? 1.5 : clamp(44 / (32 * this.cam.scale), 1.2, 1.9)
+    const pose: TankPose = {
+      x: s.x,
+      y: s.y,
+      tilt: this.tilt[i],
+      angle,
+      recoil: this.fx.recoil[i],
+      hit: this.fx.hit[i],
+      roll: this.roll[i] / scale,
+      scale,
+      time: this.time,
+      facing: state.tanks[1 - i].x >= t.x ? 1 : -1,
     }
-    // hull
-    const flash = this.hit[i]
-    c.fillStyle = flash > 0.1 ? '#ffffff' : TEAM[i]
-    c.strokeStyle = TEAM_DARK[i]
-    c.lineWidth = 1.5
-    c.beginPath()
-    c.moveTo(-14, -6)
-    c.lineTo(-10, -11)
-    c.lineTo(10, -11)
-    c.lineTo(14, -6)
-    c.closePath()
-    c.fill()
-    c.stroke()
-    c.restore()
+    this.poses[i] = pose
+    drawTank(c, i, pose)
+    if (this.time % 90 === i * 45) this.fx.puff(s.x - pose.facing * 12 * scale, s.y - 13 * scale, 1.8, 45, 0, -0.3)
+    this.fx.recoil[i] *= 0.86
+    this.fx.hit[i] *= 0.88
 
-    const p = pivot(t)
-    const d = dirOf(angle)
-    const len = BARREL - this.recoil[i] * 5
-    c.lineCap = 'round'
-    c.strokeStyle = '#1f2937'
-    c.lineWidth = 5
-    c.beginPath()
-    c.moveTo(p.x, p.y)
-    c.lineTo(p.x + d.x * len, p.y + d.y * len)
-    c.stroke()
-    c.strokeStyle = TEAM_LIGHT[i]
-    c.lineWidth = 2.5
-    c.stroke()
-    c.fillStyle = flash > 0.1 ? '#ffffff' : TEAM[i]
-    c.strokeStyle = TEAM_DARK[i]
-    c.lineWidth = 1.5
-    c.beginPath()
-    c.arc(p.x, p.y + 1, 7, Math.PI, 0)
-    c.closePath()
-    c.fill()
-    c.stroke()
-    this.recoil[i] *= 0.85
-    this.hit[i] *= 0.88
-
-    if (active && !view.sim) {
-      const bob = Math.sin(this.time * 0.1) * 3
-      c.fillStyle = TEAM[i]
-      c.strokeStyle = '#fff'
-      c.lineWidth = 1.5
-      c.beginPath()
-      c.moveTo(t.x - 6, t.y - 40 + bob)
-      c.lineTo(t.x + 6, t.y - 40 + bob)
-      c.lineTo(t.x, t.y - 32 + bob)
-      c.closePath()
-      c.fill()
-      c.stroke()
+    if (active && !view.sim && !this.ambient) {
+      const u = 1 / this.cam.scale
+      const bob = Math.sin(this.time * 0.08) * 3 * u
+      const y = s.y - 34 * scale - 10 * u + bob
+      c.save()
+      c.translate(s.x, y)
+      c.scale(u, u)
+      c.globalCompositeOperation = 'lighter'
+      this.fx.glow(c, 0, 0, 16, TEAM[i], 0.45 + Math.sin(this.time * 0.08) * 0.15)
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = 1
+      c.lineCap = 'round'
+      c.lineJoin = 'round'
+      for (const [w, col] of [[5, 'rgba(10,14,24,0.7)'], [2.5, TEAM[i]]] as const) {
+        c.strokeStyle = col
+        c.lineWidth = w
+        c.beginPath()
+        c.moveTo(-7, -4)
+        c.lineTo(0, 3)
+        c.lineTo(7, -4)
+        c.stroke()
+      }
+      c.restore()
     }
   }
 
   private drawArc(state: GameState, aim: { angle: number; power: number }) {
     const c = this.ctx
+    const pose = this.poses[state.turn]
     const p = pivot(state.tanks[state.turn])
     const d = dirOf(aim.angle)
+    const vp = visualPivot(pose)
+    const mx = vp.x + d.x * BARREL * pose.scale
+    const my = vp.y + d.y * BARREL * pose.scale
+    const offX = mx - (p.x + d.x * BARREL)
+    const offY = my - (p.y + d.y * BARREL)
     let x = p.x + d.x * BARREL
     let y = p.y + d.y * BARREL
     const s = launchSpeed(aim.power)
     let vx = d.x * s
     let vy = d.y * s
-    const n = 10 + Math.round(aim.power / 6)
+    const n = 12 + Math.round(aim.power / 5)
+    const u = 1 / this.cam.scale
+    const col = TEAM[state.turn]
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    this.fx.glow(c, mx, my, 12 * u, col, 0.8)
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 1
+    const phase = (this.time / 6) % 3
     for (let i = 0; i < n; i++) {
       vy += GRAVITY
       vx += state.wind * WIND_ACCEL
       x += vx
       y += vy
-      if (i % 2) continue
-      c.fillStyle = `rgba(255,255,255,${0.9 - (i / n) * 0.8})`
+      if (Math.floor(i + phase) % 3) continue
+      const f = i / n
+      const blend = Math.max(0, 1 - f * 2)
+      const px = x + offX * blend
+      const py = y + offY * blend
+      const r = (2.6 - f * 1.4) * u
+      c.fillStyle = `rgba(10,14,24,${0.35 * (1 - f)})`
       c.beginPath()
-      c.arc(x, y, 2, 0, Math.PI * 2)
+      c.arc(px, py, r + 1.2 * u, 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = `rgba(255,255,255,${0.95 - f * 0.85})`
+      c.beginPath()
+      c.arc(px, py, r, 0, Math.PI * 2)
       c.fill()
     }
-    c.strokeStyle = 'rgba(255,255,255,0.8)'
-    c.lineWidth = 1.5
+    c.translate(x, y)
+    c.scale(u, u)
+    c.rotate(this.time * 0.03)
+    c.strokeStyle = rgba(col, 0.95)
+    c.lineWidth = 2
     c.beginPath()
-    c.arc(x, y, 5, 0, Math.PI * 2)
+    c.arc(0, 0, 7, 0, Math.PI * 2)
+    for (let q = 0; q < 4; q++) {
+      const a = (q * Math.PI) / 2
+      c.moveTo(Math.cos(a) * 9, Math.sin(a) * 9)
+      c.lineTo(Math.cos(a) * 13, Math.sin(a) * 13)
+    }
     c.stroke()
+    c.restore()
   }
 
   private drawHints(state: GameState) {
     const c = this.ctx
     const hints = state.tanks[state.turn].hints
-    c.font = 'bold 11px system-ui, sans-serif'
+    const u = 1 / this.cam.scale
+    c.save()
     c.textAlign = 'center'
+    c.textBaseline = 'middle'
     hints.forEach((h, i) => {
-      c.fillStyle = '#22d3ee'
+      c.save()
+      c.translate(h.x, h.y)
+      c.scale(u, u)
+      c.fillStyle = '#67e8f9'
       c.beginPath()
-      c.arc(h.x, h.y, 3, 0, Math.PI * 2)
+      c.arc(0, 0, 3.5, 0, Math.PI * 2)
       c.fill()
       const label = h.offset === 0 ? '0°' : `${h.offset > 0 ? '+' : ''}${h.offset}°`
-      const ly = h.y - 10 - (i % 2) * 12
-      c.lineWidth = 3
-      c.strokeStyle = 'rgba(0,0,0,0.7)'
-      c.strokeText(label, h.x, ly)
-      c.fillText(label, h.x, ly)
-    })
-  }
-
-  private drawEntity(e: Entity) {
-    const c = this.ctx
-    if (e.hidden) return
-    if (e.trail.length > 4 && e.look !== 'fire' && e.look !== 'ice') {
-      c.strokeStyle = e.color
-      c.globalAlpha = 0.45
-      c.lineWidth = e.size * 1.3
-      c.lineCap = 'round'
+      const ly = -16 - (i % 2) * 16
+      c.font = '700 11px "JetBrains Mono", ui-monospace, monospace'
+      const w = c.measureText(label).width + 10
+      c.fillStyle = 'rgba(10,14,24,0.75)'
       c.beginPath()
-      c.moveTo(e.trail[0], e.trail[1])
-      for (let i = 2; i < e.trail.length; i += 2) c.lineTo(e.trail[i], e.trail[i + 1])
-      c.stroke()
-      c.globalAlpha = 1
-    }
-    const a = Math.atan2(e.vy, e.vx)
-    c.save()
-    c.translate(e.x, e.y)
-    switch (e.look) {
-      case 'fire': {
-        const f = 0.7 + Math.random() * 0.5
-        const g = c.createRadialGradient(0, 0, 0, 0, 0, 8 * f)
-        g.addColorStop(0, '#fff7ae')
-        g.addColorStop(0.4, '#fb923c')
-        g.addColorStop(1, 'rgba(239,68,68,0)')
-        c.fillStyle = g
-        c.beginPath()
-        c.arc(0, -2, 8 * f, 0, Math.PI * 2)
-        c.fill()
-        break
-      }
-      case 'ice':
-        c.rotate(e.age * 0.2)
-        c.fillStyle = '#e0f2fe'
-        c.fillRect(-1.8, -1.8, 3.6, 3.6)
-        break
-      case 'missile':
-      case 'bullet':
-        c.rotate(a)
-        c.fillStyle = e.color
-        c.fillRect(-e.size * 2, -e.size * 0.6, e.size * 4, e.size * 1.2)
-        break
-      case 'worm':
-        c.rotate(a)
-        c.fillStyle = e.color
-        for (let i = 0; i < 4; i++) {
-          c.beginPath()
-          c.arc(-i * 3, Math.sin(e.age * 0.4 + i) * 1.2, e.size - i * 0.5, 0, Math.PI * 2)
-          c.fill()
-        }
-        break
-      case 'roller':
-        c.rotate(e.x * 0.2)
-        c.fillStyle = e.color
-        c.beginPath()
-        c.arc(0, 0, e.size, 0, Math.PI * 2)
-        c.fill()
-        c.strokeStyle = '#111'
-        c.lineWidth = 1
-        c.beginPath()
-        c.moveTo(-e.size, 0)
-        c.lineTo(e.size, 0)
-        c.stroke()
-        break
-      case 'zap':
-        c.strokeStyle = '#bfdbfe'
-        c.lineWidth = 1.2
-        c.beginPath()
-        for (let i = 0; i < 6; i++) {
-          const t = Math.random() * Math.PI * 2
-          c.moveTo(0, 0)
-          c.lineTo(Math.cos(t) * 8, Math.sin(t) * 8)
-        }
-        c.stroke()
-        c.fillStyle = e.color
-        c.beginPath()
-        c.arc(0, 0, e.size, 0, Math.PI * 2)
-        c.fill()
-        break
-      case 'spider':
-        c.strokeStyle = '#111'
-        c.lineWidth = 1
-        c.beginPath()
-        for (let i = -1; i <= 1; i++) {
-          c.moveTo(-6, i * 3)
-          c.lineTo(6, i * 3)
-        }
-        c.stroke()
-        c.fillStyle = '#111'
-        c.beginPath()
-        c.arc(0, 0, e.size, 0, Math.PI * 2)
-        c.fill()
-        break
-      case 'shell':
-      case 'tracer':
-      case 'spark':
-      case 'dirt':
-      case 'bomb': {
-        c.globalAlpha = 0.3
-        c.fillStyle = e.color
-        c.beginPath()
-        c.arc(0, 0, e.size * 2.2, 0, Math.PI * 2)
-        c.fill()
-        c.globalAlpha = 1
-        c.fillStyle = e.look === 'bomb' ? '#1f2937' : e.color
-        c.strokeStyle = e.color
-        c.lineWidth = 1.5
-        c.beginPath()
-        c.arc(0, 0, e.size, 0, Math.PI * 2)
-        c.fill()
-        if (e.look === 'bomb') c.stroke()
-        break
-      }
-      default: {
-        const never: never = e.look
-        void never
-      }
-    }
-    c.restore()
-  }
-
-  private drawFx() {
-    const c = this.ctx
-    for (const w of this.webs) {
-      w.life--
-      c.globalAlpha = w.life / w.max
-      c.strokeStyle = '#fff'
-      c.lineWidth = 1
-      c.beginPath()
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2
-        c.moveTo(w.x, w.y)
-        c.lineTo(w.x + Math.cos(a) * w.r, w.y + Math.sin(a) * w.r)
-      }
-      for (let r = 10; r <= w.r; r += 10) {
-        c.moveTo(w.x + r, w.y)
-        c.arc(w.x, w.y, r, 0, Math.PI * 2)
-      }
-      c.stroke()
-    }
-    this.webs = this.webs.filter((w) => w.life > 0)
-    c.globalAlpha = 1
-
-    for (const b of this.beams) {
-      b.life--
-      c.globalAlpha = b.life / b.max
-      c.strokeStyle = b.color
-      c.lineCap = 'round'
-      if (b.style === 'zap') {
-        for (let k = 0; k < 2; k++) {
-          c.lineWidth = k ? 1.5 : 4
-          c.strokeStyle = k ? '#fff' : b.color
-          c.beginPath()
-          c.moveTo(b.x0, b.y0)
-          for (let i = 1; i < 8; i++) {
-            const f = i / 8
-            c.lineTo(b.x0 + (b.x1 - b.x0) * f + (Math.random() - 0.5) * 12, b.y0 + (b.y1 - b.y0) * f + (Math.random() - 0.5) * 12)
-          }
-          c.lineTo(b.x1, b.y1)
-          c.stroke()
-        }
-      } else {
-        c.lineWidth = b.style === 'dirt' ? 14 : 1.5
-        c.beginPath()
-        c.moveTo(b.x0, b.y0)
-        c.lineTo(b.x1, b.y1)
-        c.stroke()
-      }
-    }
-    this.beams = this.beams.filter((b) => b.life > 0)
-
-    for (const f of this.flashes) {
-      f.life--
-      const t = 1 - f.life / f.max
-      const r = f.r * (0.5 + t * 0.7)
-      c.globalAlpha = Math.max(0, 1 - t)
-      const g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, r)
-      g.addColorStop(0, '#ffffff')
-      g.addColorStop(0.45, f.color)
-      g.addColorStop(1, 'rgba(255,120,40,0)')
-      c.fillStyle = g
-      c.beginPath()
-      c.arc(f.x, f.y, r, 0, Math.PI * 2)
+      c.roundRect(-w / 2, ly - 7, w, 14, 7)
       c.fill()
-      if (f.r > 12) {
-        c.strokeStyle = 'rgba(255,255,255,0.6)'
-        c.lineWidth = 2
-        c.beginPath()
-        c.arc(f.x, f.y, f.r * (0.6 + t * 1.1), 0, Math.PI * 2)
-        c.stroke()
-      }
-    }
-    this.flashes = this.flashes.filter((f) => f.life > 0)
-
-    if (this.particles.length > 700) this.particles.splice(0, this.particles.length - 700)
-    for (const p of this.particles) {
-      p.life--
-      p.vy += p.g
-      p.x += p.vx
-      p.y += p.vy
-      c.globalAlpha = Math.max(0, p.life / p.max)
-      c.fillStyle = p.color
-      if (p.kind === 'smoke') {
-        p.size += 0.15
-        c.beginPath()
-        c.arc(p.x, p.y, p.size, 0, Math.PI * 2)
-        c.fill()
-      } else c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size)
-    }
-    this.particles = this.particles.filter((p) => p.life > 0)
-    c.globalAlpha = 1
-
-    c.textAlign = 'center'
-    c.font = '800 18px system-ui, sans-serif'
-    for (const p of this.popups) {
-      p.life--
-      p.y -= 0.5
-      c.globalAlpha = Math.min(1, p.life / 20)
-      const s = `${p.points > 0 ? '+' : ''}${p.points}`
-      c.lineWidth = 4
-      c.strokeStyle = 'rgba(15,23,42,0.85)'
-      c.strokeText(s, p.x, p.y)
-      c.fillStyle = p.points > 0 ? '#4ade80' : '#f87171'
-      c.fillText(s, p.x, p.y)
-    }
-    this.popups = this.popups.filter((p) => p.life > 0)
-    c.globalAlpha = 1
+      c.fillStyle = '#a5f3fc'
+      c.fillText(label, 0, ly + 0.5)
+      c.restore()
+    })
+    c.restore()
   }
 }

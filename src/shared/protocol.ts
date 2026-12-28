@@ -27,7 +27,7 @@ export type ClientMsg =
   | { t: 'aim'; angle: number; power: number; weapon: string }
   | { t: 'move'; dir: -1 | 1; shots: number }
   | { t: 'fire'; shot: ShotInput; shots: number }
-  | { t: 'rematch' }
+  | { t: 'rematch'; draft?: boolean }
   | { t: 'leave' }
   | { t: 'ping' }
 

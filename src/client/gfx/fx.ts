@@ -1,0 +1,1006 @@
+import type { GameState } from '../../shared/game'
+import { dirOf } from '../../shared/math'
+import type { BlastStyle, Entity, ShotSim, SimEvent } from '../../shared/sim'
+import { EMPTY, H, W } from '../../shared/terrain'
+import { weapon, type WeaponDef } from '../../shared/weapons'
+import { categoryOfKind, type Category } from '../armory'
+import { canvas, rgb, rgba, type Biome } from './biome'
+
+type PKind = 'spark' | 'smoke' | 'clod' | 'shard' | 'ember' | 'fire' | 'glint' | 'drop'
+
+interface P {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  max: number
+  size: number
+  grow: number
+  color: string
+  g: number
+  drag: number
+  kind: PKind
+  rot: number
+}
+
+interface Blast {
+  x: number
+  y: number
+  r: number
+  life: number
+  max: number
+  color: string
+  style: BlastStyle | 'muzzle' | 'ring'
+  angle: number
+}
+
+interface Beam {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  life: number
+  max: number
+  color: string
+  style: 'zap' | 'dirt' | 'sniper'
+  path: number[]
+}
+
+interface Popup {
+  x: number
+  y: number
+  points: number
+  life: number
+  tank: number
+}
+
+const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+const FIREWORKS = new Set(['chain', 'crazyivan', 'pineapple', 'spider', 'firecracker', 'scatter'])
+const BURROW = new Set(['groundhog', 'worm', 'homingworm', 'piledriver'])
+
+function glowSprite(color: string) {
+  const [img, c] = canvas(64, 64)
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, 'rgba(255,255,255,1)')
+  g.addColorStop(0.18, rgba(color, 0.9))
+  g.addColorStop(0.45, rgba(color, 0.3))
+  g.addColorStop(1, rgba(color, 0))
+  c.fillStyle = g
+  c.fillRect(0, 0, 64, 64)
+  return img
+}
+
+function smokeSprite() {
+  const [img, c] = canvas(64, 64)
+  const g = c.createRadialGradient(26, 24, 2, 32, 32, 31)
+  g.addColorStop(0, 'rgba(200,196,192,0.95)')
+  g.addColorStop(0.45, 'rgba(120,116,118,0.8)')
+  g.addColorStop(0.8, 'rgba(64,62,70,0.4)')
+  g.addColorStop(1, 'rgba(60,60,66,0)')
+  c.fillStyle = g
+  c.fillRect(0, 0, 64, 64)
+  return img
+}
+
+export class Fx {
+  private ps: P[] = []
+  private blasts: Blast[] = []
+  private beams: Beam[] = []
+  private popups: Popup[] = []
+  private webs: { x: number; y: number; r: number; life: number }[] = []
+  private embers: { x: number; y: number; life: number; max: number }[] = []
+  private glows = new Map<string, HTMLCanvasElement>()
+  private smoke = smokeSprite()
+  private def: WeaponDef | null = null
+  private cat: Category = 'Explosive'
+  private trails = new Map<Entity, number[]>()
+  private tracerPaths: number[][] = []
+  private tracerOwner = -1
+  private tracerMap = new Map<Entity, number[]>()
+  private seen = new WeakSet<Entity>()
+  private sniperPath: number[] = []
+  private state: GameState | null = null
+  private biome!: Biome
+  shake = 0
+  recoil = [0, 0]
+  hit = [0, 0]
+  time = 0
+  /** Visual muzzle offset applied to the muzzle flash. */
+  muzzleShift: (tank: number) => { x: number; y: number } = () => ({ x: 0, y: 0 })
+
+  reset(biome: Biome) {
+    this.biome = biome
+    this.ps = []
+    this.blasts = []
+    this.beams = []
+    this.popups = []
+    this.webs = []
+    this.embers = []
+    this.trails.clear()
+    this.tracerPaths = []
+    this.tracerOwner = -1
+  }
+
+  bind(state: GameState) {
+    this.state = state
+  }
+
+  glow(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, a = 1) {
+    let s = this.glows.get(color)
+    if (!s) {
+      s = glowSprite(color)
+      this.glows.set(color, s)
+    }
+    c.globalAlpha = Math.max(0, Math.min(1, a))
+    c.drawImage(s, x - r, y - r, r * 2, r * 2)
+  }
+
+  private add(kind: PKind, x: number, y: number, vx: number, vy: number, life: number, size: number, color: string, g = 0.1, drag = 0.98, grow = 0) {
+    if (this.ps.length > 1400) return
+    this.ps.push({ x, y, vx, vy, life, max: life, size, color, g, drag, kind, grow, rot: rnd(0, 6.28) })
+  }
+
+  puff(x: number, y: number, size = 6, life = 60, vx = rnd(-0.4, 0.4), vy = rnd(-0.7, -0.2)) {
+    this.add('smoke', x, y, vx, vy, life, size, '#888', -0.004, 0.96, size * 0.018)
+  }
+
+  clod(x: number, y: number, power = 2) {
+    const b = this.biome
+    const col = rgb(Math.random() < 0.5 ? b.soil[0] : b.dirt)
+    this.add('clod', x, y, rnd(-power, power), rnd(-power * 1.6, -0.5), rnd(30, 55), rnd(1, 2.6), col, 0.14, 0.99)
+  }
+
+  blast(x: number, y: number, r: number, color: string, style: Blast['style'], life = 26, angle = 0) {
+    this.blasts.push({ x, y, r, color, style, life, max: life, angle })
+  }
+
+  handle(events: SimEvent[]) {
+    for (const e of events) {
+      switch (e.type) {
+        case 'fire': {
+          this.def = weapon(e.weapon)
+          this.owner = e.tank
+          this.cat = categoryOfKind(this.def.kind)
+          this.recoil[e.tank] = 1
+          this.trails.clear()
+          this.sniperPath = []
+          if (this.def.kind === 'tracer') {
+            this.tracerPaths = []
+            this.tracerMap.clear()
+            this.tracerOwner = e.tank
+          } else if (this.tracerOwner === e.tank) this.tracerPaths = []
+          const t = this.state?.tanks[e.tank]
+          const ang = t ? t.angle : 45
+          const d = dirOf(ang)
+          const sh = this.muzzleShift(e.tank)
+          const x = e.x + sh.x
+          const y = e.y + sh.y
+          this.blast(x, y, 14, '#ffb347', 'muzzle', 10, Math.atan2(d.y, d.x))
+          this.blast(x + d.x * 4, y + d.y * 4, 10, '#e8e4dc', 'ring', 34, Math.atan2(d.y, d.x))
+          for (let i = 0; i < 7; i++) this.puff(x, y, rnd(3, 5), rnd(40, 70), d.x * rnd(0.5, 1.8) + rnd(-0.4, 0.4), d.y * rnd(0.5, 1.8) + rnd(-0.4, 0.4))
+          for (let i = 0; i < 8; i++) this.add('spark', x, y, d.x * rnd(2, 5) + rnd(-1, 1), d.y * rnd(2, 5) + rnd(-1, 1), rnd(8, 16), 1.2, '#ffd27a', 0.05, 0.9)
+          this.shake = Math.max(this.shake, 1.5)
+          break
+        }
+        case 'explode':
+          this.explode(e.x, e.y, e.r, e.color, e.style)
+          break
+        case 'score': {
+          this.hit[e.tank] = 1
+          const last = this.popups.find((p) => p.tank === e.tank && p.life > 55)
+          if (last) {
+            last.points += e.points
+            last.life = 80
+          } else this.popups.push({ x: e.x, y: e.y - 10, points: e.points, life: 80, tank: e.tank })
+          for (let i = 0; i < 6; i++) this.add('spark', e.x, e.y + 12, rnd(-3, 3), rnd(-3, 0), 16, 1.2, e.points > 0 ? '#ffe08a' : '#ff6b6b', 0.1)
+          break
+        }
+        case 'beam': {
+          const max = e.style === 'dirt' ? 36 : e.style === 'zap' ? 30 : 26
+          this.beams.push({ ...e, life: max, max, path: e.style === 'sniper' ? this.sniperPath.slice() : [] })
+          if (e.style === 'dirt') {
+            for (let i = 0; i < 50; i++) {
+              const f = Math.random()
+              this.clod(e.x0 + (e.x1 - e.x0) * f, e.y0 + (e.y1 - e.y0) * f, 2.5)
+            }
+            this.shake = Math.max(this.shake, 3)
+          }
+          if (e.style === 'zap') {
+            this.blast(e.x1, e.y1, 18, '#8fd0ff', 'electric', 20)
+            this.shake = Math.max(this.shake, 3)
+          }
+          break
+        }
+        case 'web':
+          this.webs.push({ x: e.x, y: e.y, r: e.r, life: 60 })
+          this.fireworks(e.x, e.y, 30, '#e2e8f0')
+          break
+        case 'dirt': {
+          const n = Math.min(30, 8 + e.r / 2)
+          for (let i = 0; i < n; i++) this.clod(e.x + rnd(-e.r, e.r) * 0.5, e.y, 2.4)
+          for (let i = 0; i < 4; i++) this.add('smoke', e.x + rnd(-e.r, e.r) * 0.4, e.y, rnd(-0.6, 0.6), rnd(-0.5, 0), 50, 7, rgb(this.biome.dirt), 0, 0.95, 0.15)
+          if (this.def?.kind === 'magicwall') for (let i = 0; i < 8; i++) this.add('glint', e.x + rnd(-8, 8), e.y + rnd(-4, 10), rnd(-0.5, 0.5), rnd(-1.2, -0.3), 30, 2, '#c4b5fd', 0)
+          break
+        }
+        case 'sound':
+          if (e.name === 'tommy') this.recoil[this.owner] = 0.6
+          if (e.name === 'rumble') this.shake = Math.max(this.shake, 2.5)
+          break
+        case 'tracer':
+          this.blast(e.x, e.y, 8, '#22d3ee', 'electric', 16)
+          break
+        default: {
+          const never: never = e
+          void never
+        }
+      }
+    }
+  }
+
+  private owner = 0
+
+  private fireworks(x: number, y: number, r: number, color: string) {
+    const n = Math.min(28, 10 + r)
+    const hue = [color, '#fff3c4', '#ffd166', color]
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd(-0.1, 0.1)
+      const s = rnd(1.5, 2.5) + r * 0.08
+      this.add('spark', x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(22, 40), 1.4, hue[i % 4], 0.05, 0.93)
+    }
+    for (let i = 0; i < 5; i++) this.add('glint', x + rnd(-r, r), y + rnd(-r, r), 0, 0, rnd(15, 30), 2.5, '#ffffff', 0)
+  }
+
+  explode(x: number, y: number, r: number, color: string, style: BlastStyle) {
+    const kind = this.def?.kind ?? 'shell'
+    const R = Math.max(6, r)
+    const main = style === 'ice' ? '#bfeaff' : style === 'electric' ? '#8fd0ff' : style === 'dirt' ? '#d6a46b' : style === 'plasma' ? color : style === 'tiny' ? color : '#ff9a3c'
+    this.blast(x, y, R, main, style, style === 'tiny' ? 16 : 30 + Math.min(20, r / 3))
+    if (FIREWORKS.has(kind) && style !== 'dirt') this.fireworks(x, y, R, this.def!.color)
+    if (style === 'ice') {
+      for (let i = 0; i < 8; i++) this.add('shard', x, y, rnd(-2.5, 2.5), rnd(-3, 0.5), rnd(20, 35), rnd(1.5, 3), '#dff6ff', 0.1)
+      this.add('glint', x, y, 0, 0, 18, 5, '#ffffff', 0)
+    } else if (style === 'electric') {
+      for (let i = 0; i < 16; i++) {
+        const a = rnd(0, 6.28)
+        this.add('spark', x, y, Math.cos(a) * 3.5, Math.sin(a) * 3.5, rnd(10, 20), 1.2, '#bfe4ff', 0.02, 0.9)
+      }
+    } else if (style === 'dirt') {
+      for (let i = 0; i < 70; i++) this.clod(x + rnd(-r, r) * 0.6, y + rnd(-r, r) * 0.3, 4)
+      for (let i = 0; i < 16; i++) this.add('smoke', x + rnd(-r, r) * 0.7, y + rnd(-r, r) * 0.4, rnd(-1, 1), rnd(-1, 0), rnd(70, 110), rnd(12, 22), rgb(this.biome.dirt), -0.003, 0.95, 0.25)
+    } else {
+      const n = Math.min(30, 4 + Math.floor(r / 2))
+      for (let i = 0; i < n; i++) {
+        const a = rnd(0, Math.PI * 2)
+        const s = rnd(0.5, 1.5 + r / 10)
+        this.add('spark', x, y, Math.cos(a) * s, Math.sin(a) * s - 1, rnd(15, 35), rnd(0.8, 1.6), style === 'plasma' ? color : '#ffc35a', 0.08, 0.95)
+      }
+      if (style !== 'tiny') {
+        const fires = Math.min(12, 3 + Math.floor(r / 5))
+        for (let i = 0; i < fires; i++) {
+          const a = rnd(0, 6.28)
+          const d = rnd(0, r * 0.5)
+          this.add('fire', x + Math.cos(a) * d, y + Math.sin(a) * d, Math.cos(a) * 0.6, Math.sin(a) * 0.6 - 0.4, rnd(18, 32), r * rnd(0.3, 0.5), style === 'plasma' ? color : '#ff7a2a', -0.01, 0.93, 0.2)
+        }
+        const smokes = Math.min(12, 3 + Math.floor(r / 5))
+        for (let i = 0; i < smokes; i++) this.puff(x + rnd(-r, r) * 0.5, y + rnd(-r, r) * 0.4, r * rnd(0.25, 0.45) + 3, rnd(70, 120), rnd(-0.8, 0.8), rnd(-1, -0.2))
+        for (let i = 0; i < Math.min(14, r / 3); i++) this.add('ember', x, y, rnd(-2.5, 2.5), rnd(-3.5, -0.5), rnd(50, 100), rnd(0.8, 1.5), '#ffb04a', 0.04, 0.97)
+      }
+      const clods = BURROW.has(kind) ? 26 : Math.min(18, 3 + r / 3)
+      for (let i = 0; i < clods; i++) this.clod(x + rnd(-r, r) * 0.4, y, 1.5 + r / 14)
+      if (style !== 'tiny') this.scorch(x, y, r)
+    }
+    this.shake = Math.min(9, this.shake + r / 12)
+  }
+
+  private scorch(x: number, y: number, r: number) {
+    const st = this.state
+    if (!st) return
+    const n = Math.min(16, 4 + r / 3)
+    for (let i = 0; i < n; i++) {
+      const a = rnd(0, Math.PI * 2)
+      const ex = x + Math.cos(a) * (r + 1.5)
+      const ey = y + Math.sin(a) * (r + 1.5)
+      if (ex < 0 || ex >= W || ey < 0 || ey >= H) continue
+      if (st.terrain.data[Math.floor(ey) * W + Math.floor(ex)] === EMPTY) continue
+      const life = rnd(120, 260)
+      this.embers.push({ x: ex, y: ey, life, max: life })
+    }
+    if (this.embers.length > 200) this.embers.splice(0, this.embers.length - 200)
+  }
+
+  /** Per-frame observation of live projectiles. */
+  observe(sim: ShotSim) {
+    this.owner = sim.owner
+    this.def = sim.def
+    this.cat = categoryOfKind(sim.def.kind)
+    const st = sim.state
+    const kind = sim.def.kind
+    for (const e of sim.entities) {
+      if (!this.seen.has(e)) {
+        this.seen.add(e)
+        if (e.look === 'ice' && sim.entities.indexOf(e) === sim.entities.findIndex((q) => q.look === 'ice')) {
+          this.blast(e.x, e.y, 26, '#bfeaff', 'ice', 30)
+          for (let i = 0; i < 24; i++) this.add('shard', e.x, e.y, rnd(-3, 3), rnd(-3, 1), rnd(25, 45), rnd(1.5, 3.5), '#dff6ff', 0.08)
+          for (let i = 0; i < 8; i++) this.add('glint', e.x + rnd(-20, 20), e.y + rnd(-20, 20), 0, 0, rnd(20, 40), 4, '#ffffff', 0)
+        }
+        if (kind === 'pineapple' && e.look === 'spark' && !this.trails.size) this.fireworks(e.x, e.y, 24, sim.def.color)
+      }
+      if (kind === 'tracer') {
+        let path = this.tracerMap.get(e)
+        if (!path) {
+          path = []
+          this.tracerMap.set(e, path)
+          this.tracerPaths.push(path)
+        }
+        if (e.age % 3 === 0) path.push(e.x, e.y)
+      }
+      if (kind === 'sniper') this.sniperPath.push(e.x, e.y)
+      let tr = this.trails.get(e)
+      if (!tr) {
+        tr = []
+        this.trails.set(e, tr)
+      }
+      tr.push(e.x, e.y)
+      const keep = this.cat === 'Precision' ? 60 : e.look === 'spark' || e.look === 'bullet' ? 16 : 44
+      if (tr.length > keep) tr.splice(0, tr.length - keep)
+
+      switch (e.look) {
+        case 'missile':
+          if (this.time % 2 === 0) this.puff(e.x - e.vx, e.y - e.vy, 2.5, 40, rnd(-0.2, 0.2), rnd(-0.2, 0.2))
+          break
+        case 'worm': {
+          const under = st.terrain.solid(e.x + e.vx * 2.5, e.y + e.vy * 2.5) || st.terrain.solid(e.x - e.vy * 2, e.y + e.vx * 2)
+          if (under && e.age > 5) {
+            if (this.time % 2 === 0) this.clod(e.x, e.y, 1.6)
+            const top = st.terrain.surface(e.x)
+            if (this.time % 3 === 0 && e.y - top < 120) {
+              this.clod(e.x + rnd(-6, 6), top - 1, 1.4)
+              if (this.time % 9 === 0) this.add('smoke', e.x, top - 2, rnd(-0.3, 0.3), -0.3, 40, 5, rgb(this.biome.dirt), 0, 0.95, 0.12)
+            }
+            this.shake = Math.max(this.shake, 0.8)
+          }
+          break
+        }
+        case 'fire':
+          if (Math.random() < 0.12) this.add('ember', e.x, e.y - 4, rnd(-0.4, 0.4), rnd(-1.2, -0.4), rnd(25, 45), 1, '#ffb04a', -0.01)
+          if (Math.random() < 0.05) this.add('drop', e.x, e.y, rnd(-0.5, 0.5), 0.2, 20, 1.6, '#ff8a2a', 0.12)
+          if (Math.random() < 0.03) this.puff(e.x, e.y - 8, 4, 60)
+          break
+        case 'ice':
+          if (Math.random() < 0.02) this.add('glint', e.x, e.y, 0, 0, 14, 3, '#ffffff', 0)
+          break
+        case 'roller':
+          if (e.vy === 0 && this.time % 4 === 0) this.add('smoke', e.x, e.y, -e.vx * 0.1, -0.2, 30, 3, rgb(this.biome.dirt), 0, 0.95, 0.1)
+          break
+        case 'bomb':
+          if (this.time % 3 === 0) this.puff(e.x, e.y, 2, 30, 0, 0)
+          break
+        case 'shell':
+        case 'bullet':
+        case 'tracer':
+        case 'spark':
+        case 'dirt':
+        case 'spider':
+        case 'zap':
+          break
+        default: {
+          const never: never = e.look
+          void never
+        }
+      }
+    }
+    for (const e of this.trails.keys()) if (e.dead) this.trails.delete(e)
+  }
+
+  drawEmbers(c: CanvasRenderingContext2D, state: GameState) {
+    if (!this.embers.length) return
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    for (const m of this.embers) {
+      m.life--
+      if (!state.terrain.solid(m.x, m.y)) m.life = 0
+      const t = m.life / m.max
+      const fl = 0.7 + Math.sin(this.time * 0.2 + m.x) * 0.3
+      this.glow(c, m.x, m.y, 3 + t * 3, t > 0.5 ? '#ff8a2a' : '#ff4a1a', t * fl)
+    }
+    c.restore()
+    this.embers = this.embers.filter((m) => m.life > 0)
+  }
+
+  drawTracerPaths(c: CanvasRenderingContext2D, state: GameState, live: boolean) {
+    if (!this.tracerPaths.length) return
+    if (!live && (state.turn !== this.tracerOwner || !state.tanks[state.turn].hints.length)) return
+    c.save()
+    c.fillStyle = 'rgba(103,232,249,0.55)'
+    for (const p of this.tracerPaths) {
+      for (let i = 0; i < p.length; i += 2) {
+        c.beginPath()
+        c.arc(p[i], p[i + 1], 1.1, 0, Math.PI * 2)
+        c.fill()
+      }
+    }
+    c.restore()
+  }
+
+  drawEntities(c: CanvasRenderingContext2D, sim: ShotSim, zoom: number) {
+    const k = Math.max(1, Math.min(1.6, 0.9 / zoom))
+    c.save()
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    for (const e of sim.entities) {
+      if (e.hidden) continue
+      const tr = this.trails.get(e)
+      if (tr && tr.length > 4 && e.look !== 'fire' && e.look !== 'ice' && e.look !== 'worm') this.trail(c, e, tr, k)
+    }
+    for (const e of sim.entities) if (!e.hidden) this.entity(c, e, k)
+    c.restore()
+  }
+
+  private trail(c: CanvasRenderingContext2D, e: Entity, tr: number[], k: number) {
+    const n = tr.length / 2
+    const color = e.color
+    const width = (e.size * 1.1 + 1) * k
+    const cat = this.cat
+    c.globalCompositeOperation = cat === 'Terrain' ? 'source-over' : 'lighter'
+    for (let i = 1; i < n; i++) {
+      const t = i / n
+      if (cat === 'Precision' && e.look === 'tracer' && i % 2) continue
+      c.strokeStyle = rgba(color, (cat === 'Terrain' ? 0.5 : 0.7) * t)
+      c.lineWidth = Math.max(0.3, width * t * (cat === 'Precision' ? 0.6 : 1))
+      c.beginPath()
+      c.moveTo(tr[i * 2 - 2], tr[i * 2 - 1])
+      c.lineTo(tr[i * 2], tr[i * 2 + 1])
+      c.stroke()
+      if (cat === 'Explosive' || cat === 'Homing') {
+        c.strokeStyle = `rgba(255,250,230,${0.6 * t * t})`
+        c.lineWidth = Math.max(0.2, width * 0.35 * t)
+        c.stroke()
+      }
+    }
+    if (cat === 'Spread' && this.time % 3 === 0) this.add('spark', e.x, e.y, rnd(-0.3, 0.3), rnd(-0.3, 0.3), 14, 0.9, color, 0.02)
+    if (cat === 'Burrowing' && this.time % 4 === 0) this.add('clod', e.x, e.y, 0, 0, 14, 1, color, 0.05)
+    c.globalCompositeOperation = 'source-over'
+  }
+
+  private entity(c: CanvasRenderingContext2D, e: Entity, k: number) {
+    const a = Math.atan2(e.vy, e.vx)
+    const s = e.size * k
+    c.save()
+    c.translate(e.x, e.y)
+    switch (e.look) {
+      case 'fire': {
+        const f = 0.8 + Math.sin(this.time * 0.4 + e.x) * 0.2 + Math.random() * 0.15
+        c.globalCompositeOperation = 'lighter'
+        this.glow(c, 0, -3, 14 * f * k, '#ff6a1a', 0.55)
+        c.globalAlpha = 1
+        c.fillStyle = 'rgba(255,120,30,0.75)'
+        c.beginPath()
+        c.ellipse(0, 0, 6 * k, 2 * k, 0, 0, Math.PI * 2)
+        c.fill()
+        const h = 9 * f * k
+        const g = c.createLinearGradient(0, 0, 0, -h)
+        g.addColorStop(0, 'rgba(255,240,170,0.95)')
+        g.addColorStop(0.5, 'rgba(255,140,40,0.8)')
+        g.addColorStop(1, 'rgba(255,60,20,0)')
+        c.fillStyle = g
+        c.beginPath()
+        c.moveTo(-3.5 * k, 0)
+        c.quadraticCurveTo(-3 * k, -h * 0.6, Math.sin(this.time * 0.3 + e.x) * 1.5, -h)
+        c.quadraticCurveTo(3 * k, -h * 0.6, 3.5 * k, 0)
+        c.fill()
+        break
+      }
+      case 'ice': {
+        c.rotate(e.age * 0.15 + e.x)
+        const r = 2.6 * k
+        c.fillStyle = '#e6f7ff'
+        c.beginPath()
+        c.moveTo(0, -r)
+        c.lineTo(r * 0.8, 0)
+        c.lineTo(0, r)
+        c.lineTo(-r * 0.8, 0)
+        c.closePath()
+        c.fill()
+        c.fillStyle = '#8ccff0'
+        c.beginPath()
+        c.moveTo(0, -r)
+        c.lineTo(r * 0.8, 0)
+        c.lineTo(0, r)
+        c.closePath()
+        c.fill()
+        break
+      }
+      case 'missile': {
+        c.rotate(a)
+        c.globalCompositeOperation = 'lighter'
+        this.glow(c, -s * 2.2, 0, s * 2.4, '#ffa040', 0.9)
+        c.globalCompositeOperation = 'source-over'
+        c.globalAlpha = 1
+        c.fillStyle = '#e8edf5'
+        c.beginPath()
+        c.moveTo(s * 2.4, 0)
+        c.lineTo(s * 1.2, -s * 0.6)
+        c.lineTo(-s * 1.8, -s * 0.6)
+        c.lineTo(-s * 1.8, s * 0.6)
+        c.lineTo(s * 1.2, s * 0.6)
+        c.closePath()
+        c.fill()
+        c.fillStyle = e.color
+        c.fillRect(s * 0.6, -s * 0.6, s * 0.8, s * 1.2)
+        c.beginPath()
+        c.moveTo(-s * 1.8, -s * 0.6)
+        c.lineTo(-s * 2.4, -s * 1.4)
+        c.lineTo(-s * 0.8, -s * 0.6)
+        c.moveTo(-s * 1.8, s * 0.6)
+        c.lineTo(-s * 2.4, s * 1.4)
+        c.lineTo(-s * 0.8, s * 0.6)
+        c.fill()
+        break
+      }
+      case 'bullet': {
+        c.rotate(a)
+        c.globalCompositeOperation = 'lighter'
+        this.glow(c, 0, 0, s * 4, e.color === '#f8fafc' ? '#bfe8ff' : e.color, 0.9)
+        c.globalAlpha = 1
+        c.fillStyle = '#ffffff'
+        const L = this.def?.kind === 'sniper' ? 14 : 5
+        c.fillRect(-L * k, -0.7 * k, L * k, 1.4 * k)
+        if (this.def?.kind === 'sniper') {
+          c.strokeStyle = 'rgba(200,235,255,0.5)'
+          c.lineWidth = 0.8
+          c.beginPath()
+          c.moveTo(2, 0)
+          c.lineTo(-8 * k, -5 * k)
+          c.moveTo(2, 0)
+          c.lineTo(-8 * k, 5 * k)
+          c.stroke()
+        }
+        break
+      }
+      case 'worm': {
+        c.rotate(a)
+        for (let i = 4; i >= 0; i--) {
+          const r = s - i * 0.45 * k
+          const oy = Math.sin(e.age * 0.4 + i) * 1.2
+          c.fillStyle = i % 2 ? e.color : '#3b2a20'
+          c.beginPath()
+          c.arc(-i * 3 * k, oy, Math.max(1, r), 0, Math.PI * 2)
+          c.fill()
+          c.fillStyle = e.color
+          c.beginPath()
+          c.arc(-i * 3 * k, oy, Math.max(0.8, r * 0.75), 0, Math.PI * 2)
+          c.fill()
+        }
+        if (this.def?.kind === 'groundhog') {
+          c.fillStyle = '#d6d3d1'
+          c.beginPath()
+          c.moveTo(s * 2.2, 0)
+          c.lineTo(s * 0.5, -s)
+          c.lineTo(s * 0.5, s)
+          c.fill()
+        }
+        break
+      }
+      case 'roller': {
+        c.rotate(e.x * 0.25)
+        c.fillStyle = '#1f2430'
+        c.beginPath()
+        c.arc(0, 0, s + 0.8, 0, Math.PI * 2)
+        c.fill()
+        c.fillStyle = e.color
+        c.beginPath()
+        c.arc(0, 0, s, 0, Math.PI * 2)
+        c.fill()
+        c.strokeStyle = 'rgba(20,20,30,0.6)'
+        c.lineWidth = 1
+        c.beginPath()
+        c.moveTo(-s, 0)
+        c.lineTo(s, 0)
+        c.moveTo(0, -s)
+        c.lineTo(0, s)
+        c.stroke()
+        break
+      }
+      case 'zap': {
+        c.globalCompositeOperation = 'lighter'
+        this.glow(c, 0, 0, s * 5, e.color, 0.9)
+        c.globalAlpha = 1
+        c.strokeStyle = '#d8eeff'
+        c.lineWidth = 0.9
+        c.beginPath()
+        for (let i = 0; i < 4; i++) {
+          const t = rnd(0, 6.28)
+          c.moveTo(0, 0)
+          c.lineTo(Math.cos(t) * s * 1.6 + rnd(-2, 2), Math.sin(t) * s * 1.6 + rnd(-2, 2))
+          c.lineTo(Math.cos(t) * s * 3, Math.sin(t) * s * 3)
+        }
+        c.stroke()
+        break
+      }
+      case 'spider': {
+        c.strokeStyle = '#1a1a24'
+        c.lineWidth = 1
+        c.beginPath()
+        for (let i = 0; i < 4; i++) {
+          const yy = (i - 1.5) * 1.6 * k
+          c.moveTo(0, 0)
+          c.quadraticCurveTo(-s * 1.5, yy - 2, -s * 2.2, yy + 1)
+          c.moveTo(0, 0)
+          c.quadraticCurveTo(s * 1.5, yy - 2, s * 2.2, yy + 1)
+        }
+        c.stroke()
+        c.fillStyle = '#1a1a24'
+        c.beginPath()
+        c.arc(0, 0, s, 0, Math.PI * 2)
+        c.fill()
+        c.fillStyle = '#ff5f7e'
+        c.beginPath()
+        c.arc(0, 0, s * 0.4, 0, Math.PI * 2)
+        c.fill()
+        break
+      }
+      case 'dirt': {
+        c.rotate(e.age * 0.2)
+        c.fillStyle = e.color
+        c.beginPath()
+        c.arc(0, 0, s, 0, Math.PI * 2)
+        c.fill()
+        c.fillStyle = 'rgba(255,255,255,0.3)'
+        c.beginPath()
+        c.arc(-s * 0.3, -s * 0.3, s * 0.4, 0, Math.PI * 2)
+        c.fill()
+        break
+      }
+      case 'bomb': {
+        c.rotate(a)
+        c.globalCompositeOperation = 'lighter'
+        this.glow(c, -s, 0, s * 3, e.color, 0.6)
+        c.globalCompositeOperation = 'source-over'
+        c.globalAlpha = 1
+        c.fillStyle = '#262b36'
+        c.beginPath()
+        c.ellipse(0, 0, s * 1.3, s, 0, 0, Math.PI * 2)
+        c.fill()
+        c.strokeStyle = e.color
+        c.lineWidth = 1.2
+        c.stroke()
+        c.fillStyle = 'rgba(255,255,255,0.35)'
+        c.beginPath()
+        c.ellipse(s * 0.3, -s * 0.4, s * 0.5, s * 0.25, 0, 0, Math.PI * 2)
+        c.fill()
+        break
+      }
+      case 'shell':
+      case 'tracer':
+      case 'spark': {
+        c.globalCompositeOperation = 'lighter'
+        this.glow(c, 0, 0, s * 4, e.color, 0.85)
+        c.globalCompositeOperation = 'source-over'
+        c.globalAlpha = 1
+        c.fillStyle = '#fffbea'
+        c.beginPath()
+        c.arc(0, 0, s * 0.75, 0, Math.PI * 2)
+        c.fill()
+        break
+      }
+      default: {
+        const never: never = e.look
+        void never
+      }
+    }
+    c.restore()
+  }
+
+  draw(c: CanvasRenderingContext2D, wind: number, zoom: number) {
+    this.time++
+    c.save()
+    for (const w of this.webs) {
+      w.life--
+      const grow = Math.min(1, (60 - w.life) / 10)
+      c.globalAlpha = Math.min(1, w.life / 30)
+      c.strokeStyle = 'rgba(255,255,255,0.85)'
+      c.lineWidth = 0.8
+      c.beginPath()
+      const R = w.r * grow
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2
+        c.moveTo(w.x, w.y)
+        c.lineTo(w.x + Math.cos(a) * R, w.y + Math.sin(a) * R)
+      }
+      for (let ring = 1; ring <= 4; ring++) {
+        const rr = (R * ring) / 4
+        for (let i = 0; i <= 10; i++) {
+          const a = (i / 10) * Math.PI * 2
+          const px = w.x + Math.cos(a) * rr
+          const py = w.y + Math.sin(a) * rr
+          if (i === 0) c.moveTo(px, py)
+          else {
+            const m = a - Math.PI / 10
+            c.quadraticCurveTo(w.x + Math.cos(m) * rr * 0.85, w.y + Math.sin(m) * rr * 0.85, px, py)
+          }
+        }
+      }
+      c.stroke()
+    }
+    this.webs = this.webs.filter((w) => w.life > 0)
+    c.globalAlpha = 1
+
+    // Smoke behind everything else.
+    for (const p of this.ps) {
+      p.life--
+      p.vx *= p.drag
+      p.vy = p.vy * p.drag + p.g
+      p.x += p.vx + (p.kind === 'smoke' || p.kind === 'ember' ? wind * 0.08 : 0)
+      p.y += p.vy
+      p.size += p.grow
+      p.rot += 0.15
+      if (p.kind === 'smoke') {
+        const t = p.life / p.max
+        c.globalAlpha = Math.min(1, t * 1.4) * 0.62
+        const r = p.size
+        c.drawImage(this.smoke, p.x - r, p.y - r, r * 2, r * 2)
+      }
+    }
+    c.globalAlpha = 1
+    for (const p of this.ps) {
+      const t = p.life / p.max
+      if (p.kind === 'clod') {
+        c.globalAlpha = Math.min(1, t * 2)
+        c.fillStyle = p.color
+        c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size)
+      } else if (p.kind === 'shard') {
+        c.globalAlpha = Math.min(1, t * 1.5)
+        c.save()
+        c.translate(p.x, p.y)
+        c.rotate(p.rot)
+        c.fillStyle = p.color
+        c.beginPath()
+        c.moveTo(0, -p.size * 1.4)
+        c.lineTo(p.size * 0.6, 0)
+        c.lineTo(0, p.size * 1.4)
+        c.lineTo(-p.size * 0.6, 0)
+        c.fill()
+        c.restore()
+      }
+    }
+    c.globalAlpha = 1
+
+    this.drawBeams(c)
+
+    c.globalCompositeOperation = 'lighter'
+    for (const b of this.blasts) {
+      b.life--
+      const t = 1 - b.life / b.max
+      const inv = 1 - t
+      switch (b.style) {
+        case 'muzzle': {
+          this.glow(c, b.x, b.y, b.r * 2.2, b.color, inv)
+          c.globalAlpha = inv
+          c.save()
+          c.translate(b.x, b.y)
+          c.rotate(b.angle)
+          c.fillStyle = '#fff4d0'
+          c.beginPath()
+          const L = b.r * (1.2 - t * 0.5)
+          c.moveTo(0, -3)
+          c.lineTo(L, 0)
+          c.lineTo(0, 3)
+          c.moveTo(2, 0)
+          c.lineTo(L * 0.5, -6)
+          c.lineTo(5, 0)
+          c.lineTo(L * 0.5, 6)
+          c.fill()
+          c.restore()
+          break
+        }
+        case 'ring': {
+          c.globalCompositeOperation = 'source-over'
+          c.globalAlpha = inv * 0.45
+          c.save()
+          c.translate(b.x + Math.cos(b.angle) * t * 14, b.y + Math.sin(b.angle) * t * 14)
+          c.rotate(b.angle)
+          c.strokeStyle = b.color
+          c.lineWidth = 2.5 * inv + 0.5
+          c.beginPath()
+          c.ellipse(0, 0, 2 + t * 3, 4 + t * b.r, 0, 0, Math.PI * 2)
+          c.stroke()
+          c.restore()
+          c.globalCompositeOperation = 'lighter'
+          break
+        }
+        case 'dirt':
+          break
+        case 'fire':
+        case 'ice':
+        case 'electric':
+        case 'plasma':
+        case 'tiny': {
+          const ease = 1 - (1 - t) ** 3
+          this.glow(c, b.x, b.y, b.r * (1.4 + ease * 0.8), b.color, inv * 0.9)
+          if (t < 0.35) this.glow(c, b.x, b.y, b.r * (1 - t), '#ffffff', 1 - t / 0.35)
+          if (b.r > 8) {
+            c.globalAlpha = inv * 0.7
+            c.strokeStyle = b.style === 'fire' ? '#ffe2b0' : b.color
+            c.lineWidth = Math.max(0.4, (b.r / 10) * inv)
+            c.beginPath()
+            c.arc(b.x, b.y, b.r * (0.5 + ease * 1.3), 0, Math.PI * 2)
+            c.stroke()
+          }
+          if (b.style === 'electric') {
+            c.globalAlpha = inv
+            c.strokeStyle = '#e0f2ff'
+            c.lineWidth = 1
+            c.beginPath()
+            for (let i = 0; i < 6; i++) {
+              const a = rnd(0, 6.28)
+              c.moveTo(b.x, b.y)
+              c.lineTo(b.x + Math.cos(a) * b.r * 0.6 + rnd(-3, 3), b.y + Math.sin(a) * b.r * 0.6 + rnd(-3, 3))
+              c.lineTo(b.x + Math.cos(a) * b.r * 1.2, b.y + Math.sin(a) * b.r * 1.2)
+            }
+            c.stroke()
+          }
+          break
+        }
+        default: {
+          const never: never = b.style
+          void never
+        }
+      }
+    }
+    this.blasts = this.blasts.filter((b) => b.life > 0)
+
+    c.lineCap = 'round'
+    for (const p of this.ps) {
+      const t = p.life / p.max
+      switch (p.kind) {
+        case 'fire':
+          this.glow(c, p.x, p.y, p.size * 1.4, t > 0.7 ? '#ffb050' : p.color, t * 0.5)
+          break
+        case 'spark':
+          c.globalAlpha = t
+          c.strokeStyle = p.color
+          c.lineWidth = p.size
+          c.beginPath()
+          c.moveTo(p.x, p.y)
+          c.lineTo(p.x - p.vx * 2, p.y - p.vy * 2)
+          c.stroke()
+          break
+        case 'ember':
+          this.glow(c, p.x, p.y, p.size * 3, p.color, t * (0.6 + Math.random() * 0.4))
+          break
+        case 'drop':
+          this.glow(c, p.x, p.y, p.size * 2.5, p.color, t)
+          break
+        case 'glint': {
+          c.globalAlpha = Math.sin(t * Math.PI)
+          c.strokeStyle = p.color
+          c.lineWidth = 0.8
+          const s = p.size
+          c.beginPath()
+          c.moveTo(p.x - s, p.y)
+          c.lineTo(p.x + s, p.y)
+          c.moveTo(p.x, p.y - s)
+          c.lineTo(p.x, p.y + s)
+          c.stroke()
+          break
+        }
+        case 'smoke':
+        case 'clod':
+        case 'shard':
+          break
+        default: {
+          const never: never = p.kind
+          void never
+        }
+      }
+    }
+    this.ps = this.ps.filter((p) => p.life > 0)
+    c.restore()
+
+    // Score callouts at a constant screen size.
+    const u = 1 / zoom
+    c.save()
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    for (const p of this.popups) {
+      p.life--
+      const age = 80 - p.life
+      p.y -= 0.45
+      const pop = age < 8 ? 0.6 + (age / 8) * 0.6 : age < 14 ? 1.2 - ((age - 8) / 6) * 0.2 : 1
+      const size = (16 + Math.min(10, Math.abs(p.points) / 8)) * u * pop
+      c.globalAlpha = Math.min(1, p.life / 20)
+      c.font = `700 ${size}px "JetBrains Mono", ui-monospace, monospace`
+      const s = `${p.points > 0 ? '+' : ''}${p.points}`
+      c.lineJoin = 'round'
+      c.lineWidth = 4 * u
+      c.strokeStyle = 'rgba(10,14,24,0.9)'
+      c.strokeText(s, p.x, p.y)
+      c.fillStyle = p.points > 0 ? '#7dffa8' : '#ff6b6b'
+      c.fillText(s, p.x, p.y)
+    }
+    this.popups = this.popups.filter((p) => p.life > 0)
+    c.restore()
+  }
+
+  private drawBeams(c: CanvasRenderingContext2D) {
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    for (const b of this.beams) {
+      b.life--
+      const t = b.life / b.max
+      c.globalAlpha = t
+      if (b.style === 'zap') {
+        c.globalCompositeOperation = 'lighter'
+        const pts = this.bolt(b.x0, b.y0, b.x1, b.y1, 10)
+        for (const [w, col] of [[7, rgba(b.color, 0.35)], [3, b.color], [1.2, '#ffffff']] as const) {
+          c.strokeStyle = col
+          c.lineWidth = w
+          c.beginPath()
+          c.moveTo(pts[0], pts[1])
+          for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1])
+          c.stroke()
+        }
+        c.strokeStyle = '#cfe8ff'
+        c.lineWidth = 0.9
+        for (let f = 0; f < 3; f++) {
+          const i = (2 + Math.floor(Math.random() * (pts.length / 2 - 4))) * 2
+          const fx = pts[i] + rnd(-25, 25)
+          const fy = pts[i + 1] + rnd(-25, 25)
+          const fp = this.bolt(pts[i], pts[i + 1], fx, fy, 5)
+          c.beginPath()
+          c.moveTo(fp[0], fp[1])
+          for (let j = 2; j < fp.length; j += 2) c.lineTo(fp[j], fp[j + 1])
+          c.stroke()
+        }
+        this.glow(c, b.x1, b.y1, 22, b.color, t)
+        c.globalCompositeOperation = 'source-over'
+      } else if (b.style === 'sniper') {
+        c.globalCompositeOperation = 'lighter'
+        const path = b.path.length > 2 ? [b.x0, b.y0, ...b.path, b.x1, b.y1] : [b.x0, b.y0, b.x1, b.y1]
+        for (const [w, col] of [[5, 'rgba(160,220,255,0.25)'], [1.4, '#ffffff']] as const) {
+          c.strokeStyle = col
+          c.lineWidth = w * (0.4 + t * 0.6)
+          c.beginPath()
+          c.moveTo(path[0], path[1])
+          for (let i = 2; i < path.length; i += 2) c.lineTo(path[i], path[i + 1])
+          c.stroke()
+        }
+        c.globalCompositeOperation = 'source-over'
+      } else {
+        const dx = b.x1 - b.x0
+        const dy = b.y1 - b.y0
+        const l = Math.hypot(dx, dy) || 1
+        const nx = -dy / l
+        const ny = dx / l
+        const g = c.createLinearGradient(b.x0, b.y0, b.x1, b.y1)
+        g.addColorStop(0, rgba(b.color, 0.5))
+        g.addColorStop(1, rgba(b.color, 0))
+        c.fillStyle = g
+        c.beginPath()
+        c.moveTo(b.x0 + nx * 8, b.y0 + ny * 8)
+        c.lineTo(b.x1 + nx * 34, b.y1 + ny * 34)
+        c.lineTo(b.x1 - nx * 34, b.y1 - ny * 34)
+        c.lineTo(b.x0 - nx * 8, b.y0 - ny * 8)
+        c.fill()
+      }
+    }
+    c.globalAlpha = 1
+    this.beams = this.beams.filter((b) => b.life > 0)
+  }
+
+  private bolt(x0: number, y0: number, x1: number, y1: number, amp: number) {
+    const n = 10
+    const out = [x0, y0]
+    const dx = x1 - x0
+    const dy = y1 - y0
+    const l = Math.hypot(dx, dy) || 1
+    for (let i = 1; i < n; i++) {
+      const f = i / n
+      const o = rnd(-amp, amp)
+      out.push(x0 + dx * f - (dy / l) * o, y0 + dy * f + (dx / l) * o)
+    }
+    out.push(x1, y1)
+    return out
+  }
+}

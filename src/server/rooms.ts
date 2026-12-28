@@ -20,6 +20,7 @@ interface Room {
   draft: Draft | null
   game: GameState | null
   quick: boolean
+  redraft: boolean
   touched: number
 }
 
@@ -129,6 +130,7 @@ export class RoomManager {
   private begin(r: Room, quick: boolean) {
     const seed = randomInt(1, 2 ** 31)
     r.quick = quick
+    r.redraft = false
     r.draft = createDraft(seed)
     r.game = null
     for (const s of r.seats) if (s) s.rematch = false
@@ -164,6 +166,7 @@ export class RoomManager {
         draft: null,
         game: null,
         quick: false,
+        redraft: false,
         touched: Date.now(),
       }
       this.rooms.set(code, r)
@@ -240,7 +243,8 @@ export class RoomManager {
       case 'rematch': {
         if (r.phase !== 'over') return err('Match is still running')
         me.rematch = true
-        if (r.seats.every((s) => s?.rematch)) return this.begin(r, r.quick)
+        if (m.draft === true) r.redraft = true
+        if (r.seats.every((s) => s?.rematch)) return this.begin(r, r.redraft ? false : r.quick)
         return this.broadcast(r, { t: 'room', room: this.info(r) })
       }
       case 'leave':

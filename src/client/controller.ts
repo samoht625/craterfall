@@ -11,6 +11,14 @@ export interface OnlineLink {
   aim(angle: number, power: number, weapon: string): void
 }
 
+export interface MatchStats {
+  best: { points: number; seat: number; weapon: string } | null
+  hits: [number, number]
+  self: [number, number]
+}
+
+const emptyStats = (): MatchStats => ({ best: null, hits: [0, 0], self: [0, 0] })
+
 type Queued =
   | { kind: 'shot'; shot: ShotInput; before: number; after: number; state: Snapshot }
   | { kind: 'state'; state: Snapshot }
@@ -31,6 +39,8 @@ export class MatchController {
   private rng = new Rng(Date.now() >>> 0)
   private aimTimer: number | null = null
   version = 0
+  stats = emptyStats()
+  private shotHits = { hit: false, self: 0 }
 
   constructor(state: GameState, readonly cpuLevel: number | null = null, readonly link: OnlineLink | null = null) {
     this.state = state
@@ -178,6 +188,7 @@ export class MatchController {
     this.power = shot.power
     this.weapon = shot.weapon
     this.sim = new ShotSim(this.state, shot)
+    this.shotHits = { hit: false, self: 0 }
     this.changed()
   }
 
@@ -186,7 +197,9 @@ export class MatchController {
     const sim = this.sim
     if (!sim) return null
     sim.step()
+    this.tally(sim)
     if (sim.done) {
+      this.closeStats(sim)
       this.sim = null
       if (this.after) {
         if (stateHash(this.state) !== this.after.hash) this.state = restore(this.after.state)
@@ -197,6 +210,21 @@ export class MatchController {
       this.drain()
     }
     return sim
+  }
+
+  private tally(sim: ShotSim) {
+    for (const e of sim.events) {
+      if (e.type !== 'score') continue
+      if (e.points > 0) this.shotHits.hit = true
+      else this.shotHits.self -= e.points
+    }
+  }
+
+  private closeStats(sim: ShotSim) {
+    const s = this.stats
+    if (this.shotHits.hit) s.hits[sim.owner]++
+    s.self[sim.owner] += this.shotHits.self
+    if (sim.total > 0 && (!s.best || sim.total > s.best.points)) s.best = { points: sim.total, seat: sim.owner, weapon: sim.def.id }
   }
 
   remoteShot(shot: ShotInput, before: number, after: number, state: Snapshot) {
@@ -239,6 +267,8 @@ export class MatchController {
   skip() {
     if (!this.sim) return
     this.sim.run()
+    this.tally(this.sim)
+    this.closeStats(this.sim)
     this.sim = null
     if (this.after) {
       this.state = restore(this.after.state)
@@ -255,6 +285,7 @@ export class MatchController {
     this.after = null
     this.pending = false
     this.state = state
+    this.stats = emptyStats()
     this.loadTurn()
   }
 
