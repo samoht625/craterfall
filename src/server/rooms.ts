@@ -131,7 +131,7 @@ export class RoomManager {
     const seed = randomInt(1, 2 ** 31)
     r.quick = quick
     r.redraft = false
-    r.draft = createDraft(seed)
+    r.draft = createDraft(seed, r.options.packs)
     r.game = null
     for (const s of r.seats) if (s) s.rematch = false
     if (quick) {

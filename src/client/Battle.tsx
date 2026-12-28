@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { MAX_MOVES, VOLLEYS, isBuried, pivot, winner } from '../shared/game'
 import { weapon } from '../shared/weapons'
-import { categoryColor } from './armory'
+import { ArsenalBrowser, WeaponRow } from './Arsenal'
+import { iconColor } from './armory'
 import type { MatchController } from './controller'
 import { Icon } from './icons'
-import { rangeStyle } from './Options'
 import { Renderer, TEAM } from './renderer'
-import { CategoryPill, Counter, MuteButton } from './ui'
-import { WeaponIcon } from './WeaponIcon'
+import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
+import { onViewport, viewport } from './viewport'
+import { WeaponGlyph, WeaponIcon } from './WeaponIcon'
 
 function Repeat({ onStep, disabled, label, children }: { onStep: () => void; disabled: boolean; label: string; children: ReactNode }) {
   const timer = useRef<number | null>(null)
@@ -52,17 +53,22 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
     const r = e.currentTarget.getBoundingClientRect()
     const dx = e.clientX - (r.left + r.width / 2)
     const dy = r.top + r.height / 2 - e.clientY
-    if (Math.hypot(dx, dy) > 3) onChange((Math.atan2(dy, dx) * 180) / Math.PI)
+    if (Math.hypot(dx, dy) > 4) onChange((Math.atan2(dy, dx) * 180) / Math.PI)
   }
   const a = (angle * Math.PI) / 180
-  const x = 20 + Math.cos(a) * 13
-  const y = 20 - Math.sin(a) * 13
+  const x = 50 + Math.cos(a) * 34
+  const y = 50 - Math.sin(a) * 34
+  // Arc sweeping up from the nearer horizon.
+  const from = Math.cos(a) >= 0 ? 0 : 180
+  const sweep = angle <= 180 ? angle - from : angle - (from === 0 ? 360 : 180)
+  const arcR = 26
+  const sx = 50 + Math.cos((from * Math.PI) / 180) * arcR
+  const ex = 50 + Math.cos(a) * arcR
+  const ey = 50 - Math.sin(a) * arcR
   return (
     <svg
-      width="40"
-      height="40"
-      viewBox="0 0 40 40"
-      className={`shrink-0 touch-none ${disabled ? 'opacity-50' : 'cursor-grab'}`}
+      viewBox="0 0 100 100"
+      className={`dial ${disabled ? 'off' : ''}`}
       aria-hidden
       onPointerDown={(e) => {
         if (disabled) return
@@ -74,37 +80,56 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
       onPointerUp={() => (drag.current = false)}
       onPointerCancel={() => (drag.current = false)}
     >
-      <circle cx="20" cy="20" r="18" fill="rgba(0,0,0,0.35)" stroke="rgba(255,255,255,0.12)" />
-      {Array.from({ length: 12 }, (_, i) => {
-        const t = (i / 12) * Math.PI * 2
-        return <line key={i} x1={20 + Math.cos(t) * 15} y1={20 + Math.sin(t) * 15} x2={20 + Math.cos(t) * 17} y2={20 + Math.sin(t) * 17} stroke="rgba(255,255,255,0.25)" />
+      <defs>
+        <linearGradient id="dial-rim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8a94a6" />
+          <stop offset="0.5" stopColor="#2a303b" />
+          <stop offset="1" stopColor="#5b6474" />
+        </linearGradient>
+        <radialGradient id="dial-face">
+          <stop offset="0" stopColor="#243043" />
+          <stop offset="1" stopColor="#0a0e15" />
+        </radialGradient>
+      </defs>
+      <circle cx="50" cy="50" r="49" fill="url(#dial-rim)" />
+      <circle cx="50" cy="50" r="45" fill="url(#dial-face)" />
+      <path d="M10 50a40 40 0 0 1 80 0z" fill="rgba(255,255,255,0.04)" />
+      <line x1="8" y1="50" x2="92" y2="50" stroke="rgba(255,255,255,0.2)" />
+      {Array.from({ length: 24 }, (_, i) => {
+        const t = (i / 24) * Math.PI * 2
+        const long = i % 3 === 0
+        const r0 = long ? 36 : 39
+        return <line key={i} x1={50 + Math.cos(t) * r0} y1={50 - Math.sin(t) * r0} x2={50 + Math.cos(t) * 42} y2={50 - Math.sin(t) * 42} stroke={t <= Math.PI + 0.01 ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.16)'} strokeWidth={long ? 2 : 1} />
       })}
-      <line x1="20" y1="20" x2={x} y2={y} stroke={color} strokeWidth="3" strokeLinecap="round" />
-      <circle cx={x} cy={y} r="3" fill="#fff" stroke={color} strokeWidth="1.5" />
-      <circle cx="20" cy="20" r="3" fill={color} />
+      {sweep !== 0 && <path d={`M50 50 L${sx} 50 A${arcR} ${arcR} 0 0 ${sweep > 0 ? 0 : 1} ${ex} ${ey} Z`} fill={color} opacity="0.28" />}
+      <line x1="50" y1="50" x2={x} y2={y} stroke="#0b0e14" strokeWidth="9" strokeLinecap="round" />
+      <line x1="50" y1="50" x2={x} y2={y} stroke={color} strokeWidth="5" strokeLinecap="round" />
+      <circle cx={x} cy={y} r="6" fill="#fff" stroke={color} strokeWidth="3" />
+      <circle cx="50" cy="50" r="9" fill="#3a4250" stroke="#0b0e14" strokeWidth="2" />
+      <circle cx="50" cy="50" r="4" fill={color} />
     </svg>
+  )
+}
+
+function PowerGauge({ power, color, disabled, onChange }: { power: number; color: string; disabled: boolean; onChange: (p: number) => void }) {
+  return (
+    <div className={`power-gauge ${disabled ? 'off' : ''}`} style={{ '--p': power / 100, '--c': color } as CSSProperties}>
+      <div className="power-track">
+        <div className="power-fill" />
+      </div>
+      <input aria-label="Power" type="range" min={0} max={100} value={power} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+    </div>
   )
 }
 
 function WindMeter({ wind, on }: { wind: number; on: boolean }) {
   const mag = Math.abs(wind)
   return (
-    <span className="hud-pill" data-testid="wind" title={on ? 'Wind' : 'Wind is off'}>
-      <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden className={wind < 0 ? '-scale-x-100' : ''}>
-        {mag === 0 ? (
-          <path d="M6 7h14" stroke="#7d889b" strokeWidth="2" strokeLinecap="round" />
-        ) : (
-          <>
-            <path d="M2 7h20M17 2.5L22.5 7 17 11.5" fill="none" stroke="#7dd3fc" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </>
-        )}
-      </svg>
-      <span className="flex items-end gap-[2px]" aria-hidden>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <span key={i} className="w-[3px] rounded-full" style={{ height: 4 + i * 2, background: mag > i * 2 ? '#7dd3fc' : 'rgba(255,255,255,0.14)' }} />
-        ))}
-      </span>
-      <span className="num font-bold text-white">{on ? mag : '—'}</span>
+    <span className="wind" data-testid="wind" title={on ? 'Wind' : 'Wind is off'}>
+      <Icon name="wind" size={13} />
+      {mag > 0 && wind < 0 && <Icon name="left" size={9} />}
+      <span className="num font-bold">{on ? mag : '0'}</span>
+      {mag > 0 && wind > 0 && <Icon name="right" size={9} />}
       <span className="sr-only">{on ? `Wind ${wind < 0 ? 'left' : 'right'} ${mag}` : 'No wind'}</span>
     </span>
   )
@@ -126,7 +151,6 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const hud = useRef<HTMLDivElement>(null)
-  const dock = useRef<HTMLDivElement>(null)
   const renderer = useRef<Renderer | null>(null)
   const dragging = useRef(false)
   const [picker, setPicker] = useState(false)
@@ -136,18 +160,18 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
   useEffect(() => {
     const cv = canvas.current!
-    const box = wrap.current!
     const r = new Renderer(cv)
     renderer.current = r
     const fit = () => {
+      const v = viewport()
       const top = hud.current ? hud.current.getBoundingClientRect().bottom : 0
-      const bottom = dock.current ? box.clientHeight - dock.current.getBoundingClientRect().top : 0
-      r.resize(box.clientWidth, box.clientHeight, top, bottom)
+      r.resize(cv.clientWidth, cv.clientHeight, top, 0, v.left, v.right)
       setPortrait(r.portrait)
     }
     const ro = new ResizeObserver(fit)
-    ro.observe(box)
-    if (dock.current) ro.observe(dock.current)
+    ro.observe(cv)
+    if (hud.current) ro.observe(hud.current)
+    const unfollow = onViewport(fit)
     fit()
     let raf = 0
     let last = performance.now()
@@ -164,7 +188,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
           if (evs.some((e) => e.type === 'score')) ctl.changed()
         }
       }
-      r.frame({ state: ctl.state, sim: ctl.sim, aim: { angle: ctl.angle, power: ctl.power }, showArc: ctl.canAct || dragging.current })
+      r.frame({ state: ctl.state, sim: ctl.sim, aim: { angle: ctl.angle, power: ctl.power }, showArc: ctl.canAct || dragging.current, weapon: ctl.weapon })
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
@@ -175,6 +199,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      unfollow()
       ctl.dispose()
       cv.removeEventListener('touchmove', prevent)
       cv.removeEventListener('gesturestart', prevent)
@@ -187,6 +212,10 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.modal-shade')) {
+        if (e.key === 'Escape') setPicker(false)
+        return
+      }
       if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
       const big = e.shiftKey ? 5 : 1
       switch (e.key) {
@@ -256,235 +285,266 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const firing = !!ctl.sim || ctl.pending
   const team = TEAM[s.turn]
 
-  const capsule = (i: number) => (
-    <div className={`capsule flex-1 sm:max-w-[240px] ${s.turn === i && !s.over ? 'active' : ''} ${i === 1 ? 'flex-row-reverse pr-2! pl-3.5!' : ''}`} style={{ ['--c' as string]: TEAM[i] }}>
-      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white sm:h-7 sm:w-7 sm:text-[11px]" style={{ background: `linear-gradient(180deg, ${TEAM[i]}, color-mix(in srgb, ${TEAM[i]} 55%, #000))`, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.4)' }}>
-        {i + 1}
-      </span>
-      <span className={`display min-w-0 flex-1 truncate text-sm font-semibold text-slate-100 ${i === 1 ? 'text-right' : ''}`}>{s.tanks[i].name}</span>
-      <span className="num text-lg font-bold" style={{ color: TEAM[i] }} data-testid={`score-${i}`}>
-        <Counter value={s.tanks[i].score} />
-      </span>
-    </div>
-  )
+  const corner = (i: number) => {
+    const t = s.tanks[i]
+    const on = s.turn === i && !s.over
+    return (
+      <div className={`corner ${i === 1 ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i] }}>
+        <div className="corner-score num" data-testid={`score-${i}`}>
+          <Counter value={t.score} />
+        </div>
+        <div className="min-w-0">
+          <div className="corner-name head">{t.name}</div>
+          {!s.practice && (
+            <div className="ammo" aria-label={`${t.weapons.length} weapons left`}>
+              {Array.from({ length: VOLLEYS }, (_, k) => (
+                <i key={k} className={k < t.weapons.length ? 'on' : ''} />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const side = (i: number) => {
+    const t = s.tanks[i]
+    const on = s.turn === i && !s.over
+    return (
+      <div className={`side ${i === 1 ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i], gridArea: i ? 'p2' : 'p1' }} aria-hidden>
+        <TankPortrait i={i} width={112} angle={on ? ctl.angle : t.angle} />
+        <div className="side-name head">{t.name}</div>
+      </div>
+    )
+  }
 
   return (
-    <div ref={wrap} className="relative h-full overflow-hidden bg-ink" data-testid="battle" style={{ ['--c' as string]: team }}>
-      <canvas
-        ref={canvas}
-        className="absolute inset-0 h-full w-full touch-none"
-        style={{ cursor: can ? 'crosshair' : 'default' }}
-        onPointerDown={(e) => {
-          if (!ctl.canAct) return
-          dragging.current = true
-          e.currentTarget.setPointerCapture(e.pointerId)
-          aimAt(e)
-        }}
-        onPointerMove={(e) => dragging.current && aimAt(e)}
-        onPointerUp={() => (dragging.current = false)}
-        onPointerCancel={() => (dragging.current = false)}
-      />
+    <div ref={wrap} className="battle relative flex h-full flex-col overflow-hidden bg-ink" data-testid="battle" style={{ ['--c' as string]: team }}>
+      <div className="field-view">
+        <canvas
+          ref={canvas}
+          className="absolute inset-0 h-full w-full touch-none"
+          style={{ cursor: can ? 'crosshair' : 'default' }}
+          onPointerDown={(e) => {
+            if (!ctl.canAct) return
+            dragging.current = true
+            e.currentTarget.setPointerCapture(e.pointerId)
+            aimAt(e)
+          }}
+          onPointerMove={(e) => dragging.current && aimAt(e)}
+          onPointerUp={() => (dragging.current = false)}
+          onPointerCancel={() => (dragging.current = false)}
+        />
 
-      <div ref={hud} className="pointer-events-none absolute inset-x-0 top-0 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4 sm:pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="mx-auto flex max-w-6xl items-center gap-1.5 sm:gap-2">
-          <div className="pointer-events-auto">
-            <button className="icon-btn" aria-label="Menu" onClick={() => setMenu(true)}>
-              <Icon name="menu" />
-            </button>
-          </div>
-          {capsule(0)}
-          <div className="hidden flex-1 items-center justify-center gap-2 md:flex">
-            <Volley s={s.practice} volley={volley} name={active.name} color={team} />
-            <WindMeter wind={s.wind} on={s.options.wind} />
-          </div>
-          {capsule(1)}
-          <div className="pointer-events-auto flex gap-1.5">
-            <MuteButton />
-          </div>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-          <div className="flex items-center gap-1.5 md:hidden">
-            <Volley s={s.practice} volley={volley} name={active.name} color={team} />
-            <WindMeter wind={s.wind} on={s.options.wind} />
-            {portrait && (
-              <button className="hud-pill pointer-events-auto w-8 justify-center px-0!" aria-label={overview ? 'Follow camera' : 'Overview camera'} onClick={() => setOverview(!overview)}>
-                <Icon name={overview ? 'zoom' : 'expand'} size={15} />
-              </button>
-            )}
+        <div ref={hud} className="hud">
+          <div className="hud-row">
+            {corner(0)}
+            <div className="roundel">
+              <div className="roundel-main">
+                {s.practice ? (
+                  <span className="head">Practice</span>
+                ) : (
+                  <>
+                    <span className="roundel-k">Volley</span>
+                    <span className="roundel-n num">{volley}</span>
+                    <span className="roundel-l">of {VOLLEYS}</span>
+                  </>
+                )}
+              </div>
+              <div className="roundel-sub">
+                <span key={s.turn} className="turn-tag fade" style={{ color: team }}>
+                  {active.name}
+                </span>
+                <WindMeter wind={s.wind} on={s.options.wind} />
+              </div>
+            </div>
+            {corner(1)}
           </div>
           <span className="sr-only" data-testid="turn">
             {s.practice ? 'Target Practice' : `${active.name}'s turn`}
           </span>
+        </div>
+        <div className="toasts">
           {status && (
-            <span className="hud-pill border-amber-400/40! text-amber-200!">
+            <span className="toast warn">
               <span className="pulse-dot h-2 w-2 rounded-full bg-amber-400" /> {status}
             </span>
           )}
-          {ctl.notice && <span className="hud-pill pop border-rose-400/40! text-rose-200!">{ctl.notice}</span>}
+          {ctl.notice && <span className="toast bad pop">{ctl.notice}</span>}
           {buried && (
-            <span className="hud-pill border-amber-400/40! text-amber-200!">
+            <span className="toast warn">
               <Icon name="alert" size={14} /> Buried! Dig out or blast free
             </span>
           )}
         </div>
-      </div>
-
-      <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {onReset && (
-          <div className="mx-auto mb-2 flex max-w-6xl justify-end">
-            <button className="btn btn-ghost btn-sm glass pointer-events-auto" onClick={onReset}>
+        <div className="field-tools">
+          {onReset && (
+            <button className="btn btn-ghost btn-sm" onClick={onReset}>
               <Icon name="refresh" size={14} /> Reset Terrain
             </button>
-          </div>
-        )}
-        <div className="deck glass pointer-events-auto mx-auto max-w-6xl">
-          <div className="instrument" style={{ gridArea: 'angle' }}>
-            <Repeat label="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
-              <Icon name="minus" size={15} stroke={2.5} />
-            </Repeat>
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
-              <span className="hidden min-[380px]:block">
-                <AngleDial angle={ctl.angle} color={team} disabled={!can} onChange={(a) => ctl.setAim(a, ctl.power)} />
-              </span>
-              <div className="min-w-[44px]">
-                <div className="eyebrow text-[9px]!">Angle</div>
-                <div className="num text-[17px] leading-tight font-bold" data-testid="angle">
-                  {ctl.angle}°
-                </div>
-              </div>
-            </div>
-            <Repeat label="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
-              <Icon name="plus" size={15} stroke={2.5} />
-            </Repeat>
-          </div>
-
-          <div className="instrument" style={{ gridArea: 'power' }}>
-            <Repeat label="Less power" disabled={!can} onStep={() => ctl.setAim(ctl.angle, ctl.power - 1)}>
-              <Icon name="minus" size={15} stroke={2.5} />
-            </Repeat>
-            <div className="min-w-0 flex-1 px-1">
-              <div className="flex items-baseline justify-between">
-                <span className="eyebrow text-[9px]!">Power</span>
-                <span className="num text-[15px] leading-none font-bold">{ctl.power}</span>
-              </div>
-              <input aria-label="Power" className="gauge block" type="range" min={0} max={100} value={ctl.power} disabled={!can} style={rangeStyle(ctl.power, 0, 100, '#ffd27a', team)} onChange={(e) => ctl.setAim(ctl.angle, Number(e.target.value))} />
-            </div>
-            <Repeat label="More power" disabled={!can} onStep={() => ctl.setAim(ctl.angle, ctl.power + 1)}>
-              <Icon name="plus" size={15} stroke={2.5} />
-            </Repeat>
-          </div>
-
-          <button className="instrument text-left transition hover:border-white/20 disabled:opacity-50" style={{ gridArea: 'weapon' }} disabled={!can || !cur} onClick={() => setPicker(true)} data-testid="weapon-button" title={cur?.desc}>
-            {cur && <WeaponIcon id={cur.id} size={36} />}
-            <span className="min-w-0 flex-1">
-              <span className="display block truncate text-sm font-semibold">{cur?.name ?? '—'}</span>
-              <span className="block truncate text-[11px] text-slate-400">
-                {s.practice ? 'All weapons' : <><span className="num text-slate-200">{active.weapons.length}</span> remaining</>}
-              </span>
-            </span>
-            <Icon name="up" size={15} className="shrink-0 text-slate-400" />
-          </button>
-
-          <div className="instrument justify-between" style={{ gridArea: 'move' }}>
-            <button className="step" aria-label="Move left" disabled={!can || active.moves === 0} onClick={() => ctl.move(-1)}>
-              <Icon name="left" size={12} />
+          )}
+          {portrait && (
+            <button className="icon-btn" aria-label={overview ? 'Follow camera' : 'Overview camera'} onClick={() => setOverview(!overview)}>
+              <Icon name={overview ? 'zoom' : 'expand'} size={16} />
             </button>
-            <div className="flex flex-col items-center gap-1.5 px-1" aria-label={`${active.moves} moves left`}>
-              <span className="eyebrow text-[9px]!">Move</span>
-              {s.practice ? (
-                <span className="num text-xs leading-none">∞</span>
-              ) : (
-                <span className="flex gap-1">
-                  {Array.from({ length: MAX_MOVES }, (_, i) => (
-                    <span key={i} className={`pip ${i < active.moves ? 'on' : ''}`} />
-                  ))}
-                </span>
-              )}
-            </div>
-            <button className="step" aria-label="Move right" disabled={!can || active.moves === 0} onClick={() => ctl.move(1)}>
-              <Icon name="right" size={12} />
-            </button>
-          </div>
-
-          <button className={`fire ${can ? 'ready' : ''} ${firing ? 'firing' : ''}`} style={{ gridArea: 'fire' }} disabled={!can} onClick={() => ctl.fire()} data-testid="fire">
-            {can && <Icon name="fire" size={18} />}
-            {firing ? 'FIRING' : can ? 'FIRE' : ctl.isCpuTurn ? 'CPU AIMING' : s.over ? 'MATCH OVER' : 'WAITING'}
-          </button>
+          )}
         </div>
       </div>
 
-      {picker && can && (
-        <div className="fade absolute inset-0 z-20 flex items-end justify-center bg-black/45 sm:p-4" onClick={() => setPicker(false)}>
-          <div className="glass glass-strong sheet flex max-h-[72%] w-full max-w-3xl flex-col rounded-b-none! sm:rounded-b-[20px]!" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Choose weapon">
-            <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/20 sm:hidden" />
-            <div className="flex items-center justify-between px-4 pt-3 pb-2">
-              <div>
-                <h2 className="display text-lg font-semibold">Loadout</h2>
-                <p className="text-xs text-slate-400">{s.practice ? 'Every weapon is available in practice.' : `${active.weapons.length} weapons remaining · each fires once`}</p>
+      <div className="console">
+        <div className="console-grid">
+          {side(0)}
+
+          <div className="inst inst-angle" style={{ gridArea: 'angle' }}>
+            <AngleDial angle={ctl.angle} color={team} disabled={!can} onChange={(a) => ctl.setAim(a, ctl.power)} />
+            <div className="inst-col">
+              <div className="readout">
+                <span className="lbl">Angle</span>
+                <span className="val num" data-testid="angle">
+                  {ctl.angle}°
+                </span>
               </div>
-              <button className="icon-btn" aria-label="Close" onClick={() => setPicker(false)}>
-                <Icon name="close" size={16} />
-              </button>
-            </div>
-            <div className="scroll-thin grid min-h-0 auto-rows-max content-start gap-2 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:grid-cols-2">
-              {active.weapons.map((id) => {
-                const w = weapon(id)
-                return (
-                  <button
-                    key={id}
-                    className="wcard"
-                    aria-pressed={id === ctl.weapon}
-                    style={{ ['--c' as string]: categoryColor(id) }}
-                    onClick={() => {
-                      ctl.selectWeapon(id)
-                      setPicker(false)
-                    }}
-                  >
-                    <WeaponIcon id={id} size={40} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="display truncate text-sm font-semibold">{w.name}</span>
-                        <CategoryPill id={id} />
-                      </span>
-                      <span className="mt-0.5 block text-xs leading-snug text-slate-400">{w.desc}</span>
-                    </span>
-                    {id === ctl.weapon && <Icon name="check" size={16} className="shrink-0" />}
-                  </button>
-                )
-              })}
+              <div className="pair">
+                <Repeat label="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
+                  <Icon name="left" size={11} />
+                </Repeat>
+                <Repeat label="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
+                  <Icon name="right" size={11} />
+                </Repeat>
+              </div>
             </div>
           </div>
+
+          <div className="inst inst-power" style={{ gridArea: 'power' }}>
+            <div className="readout">
+              <span className="lbl">Power</span>
+              <span className="val num">{ctl.power}</span>
+            </div>
+            <div className="power-row">
+              <Repeat label="Less power" disabled={!can} onStep={() => ctl.setAim(ctl.angle, ctl.power - 1)}>
+                <Icon name="minus" size={13} stroke={3} />
+              </Repeat>
+              <PowerGauge power={ctl.power} color={team} disabled={!can} onChange={(p) => ctl.setAim(ctl.angle, p)} />
+              <Repeat label="More power" disabled={!can} onStep={() => ctl.setAim(ctl.angle, ctl.power + 1)}>
+                <Icon name="plus" size={13} stroke={3} />
+              </Repeat>
+            </div>
+          </div>
+
+          <div className="fire-bay" style={{ gridArea: 'fire' }}>
+            <button className={`fire ${can ? 'ready' : ''} ${firing ? 'firing' : ''}`} disabled={!can} onClick={() => ctl.fire()} data-testid="fire">
+              <span>{firing ? 'FIRING' : can ? 'FIRE' : ctl.isCpuTurn ? 'CPU' : s.over ? 'OVER' : 'WAIT'}</span>
+            </button>
+          </div>
+
+          <div className="inst inst-move" style={{ gridArea: 'move' }}>
+            <div className="pair">
+              <button className="step" aria-label="Move left" disabled={!can || active.moves === 0} onClick={() => ctl.move(-1)}>
+                <Icon name="left" size={11} />
+              </button>
+              <div className="moves" aria-label={`${active.moves} moves left`}>
+                <span className="lbl">Move</span>
+                <span className="val num">{s.practice ? '∞' : active.moves}</span>
+              </div>
+              <button className="step" aria-label="Move right" disabled={!can || active.moves === 0} onClick={() => ctl.move(1)}>
+                <Icon name="right" size={11} />
+              </button>
+            </div>
+            {!s.practice && (
+              <span className="pips" aria-hidden>
+                {Array.from({ length: MAX_MOVES }, (_, i) => (
+                  <i key={i} className={i < active.moves ? 'on' : ''} />
+                ))}
+              </span>
+            )}
+          </div>
+
+          <div className="inst inst-weapon" style={{ gridArea: 'weapon' }}>
+            <div className="weapon-row">
+              <button className="step" aria-label="Previous weapon" disabled={!can || !cur} onClick={() => ctl.cycleWeapon(-1)}>
+                <Icon name="back" size={13} stroke={3} />
+              </button>
+              <button className="weapon-btn" disabled={!can || !cur} onClick={() => setPicker(true)} data-testid="weapon-button" title={cur?.desc} aria-expanded={picker}>
+                {cur && <WeaponIcon id={cur.id} size={32} />}
+                <span className="min-w-0 flex-1">
+                  <span key={cur?.id} className="weapon-name fade">
+                    {cur?.name ?? '—'}
+                  </span>
+                  <span className="weapon-sub">{s.practice ? 'Browse arsenal' : `${active.weapons.length} left`}</span>
+                </span>
+                <Icon name={s.practice ? 'list' : 'up'} size={14} className="shrink-0 text-slate-400" />
+              </button>
+              <button className="step" aria-label="Next weapon" disabled={!can || !cur} onClick={() => ctl.cycleWeapon(1)}>
+                <Icon name="next" size={13} stroke={3} />
+              </button>
+            </div>
+            {!s.practice && (
+              <div className="rack">
+                {active.weapons.map((id) => (
+                  <button key={id} className={id === ctl.weapon ? 'on' : ''} style={{ ['--w' as string]: iconColor(id) }} title={weapon(id).name} aria-label={weapon(id).name} disabled={!can} onClick={() => ctl.selectWeapon(id)}>
+                    <WeaponGlyph id={id} size={18} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="sys" style={{ gridArea: 'sys' }}>
+            <button className="icon-btn" aria-label="Menu" onClick={() => setMenu(true)}>
+              <Icon name="menu" size={16} />
+            </button>
+            <MuteButton />
+          </div>
+
+          {side(1)}
         </div>
+      </div>
+
+      {picker && can && s.practice && (
+        <ArsenalBrowser
+          ids={active.weapons}
+          current={ctl.weapon}
+          title="Choose weapon"
+          onClose={() => setPicker(false)}
+          onSelect={(id) => {
+            ctl.selectWeapon(id)
+            setPicker(false)
+          }}
+        />
       )}
 
+      {picker && can && !s.practice && <LoadoutPicker ctl={ctl} onClose={() => setPicker(false)} />}
+
       {menu && (
-        <div className="fade absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4" onClick={() => setMenu(false)}>
+        <div className="battle-modal pause-modal fade absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4" onClick={() => setMenu(false)}>
           <div className="glass glass-strong pop w-full max-w-xs space-y-2 p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Match menu">
-            <h2 className="display mb-3 text-center text-xl font-semibold">Paused</h2>
+            <h2 className="head mb-3 text-center text-xl">Paused</h2>
             <button className="btn btn-primary w-full" onClick={() => setMenu(false)}>
               Resume
             </button>
             <button className="btn btn-ghost w-full" onClick={onExit}>
               <Icon name="home" size={16} /> Leave match
             </button>
-            <p className="hidden pt-2 text-center text-[11px] leading-relaxed text-slate-500 sm:block">←/→ angle · ↑/↓ power · ,/. move · A/Z weapon · Space fire</p>
+            <p className="keys-help hidden pt-2 text-center text-[11px] leading-relaxed text-slate-500 sm:block">←/→ angle · ↑/↓ power · ,/. move · A/Z weapon · Space fire</p>
           </div>
         </div>
       )}
 
       {s.over && !ctl.sim && (
-        <div className="fade absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm" data-testid="game-over">
-          <div className="glass glass-strong pop my-auto w-full max-w-md overflow-hidden">
-            <div className="px-6 pt-6 pb-5 text-center" style={{ background: `radial-gradient(120% 100% at 50% 0%, ${win === null ? 'rgba(255,255,255,.12)' : TEAM[win] + '40'}, transparent 70%)` }}>
-              <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl" style={{ color: win === null ? '#fff' : TEAM[win], background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)' }}>
-                <Icon name="trophy" size={24} />
-              </div>
+        <div className="battle-modal over-modal fade absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm" data-testid="game-over">
+          <div className="results glass glass-strong pop my-auto w-full max-w-md overflow-hidden">
+            <div className="results-head px-6 pt-6 pb-5 text-center" style={{ background: `radial-gradient(120% 100% at 50% 0%, ${win === null ? 'rgba(255,255,255,.12)' : TEAM[win] + '40'}, transparent 70%)` }}>
+              {win === null ? (
+                <Icon name="trophy" size={32} className="mx-auto mb-3" />
+              ) : (
+                <TankPortrait i={win} width={130} angle={90} className="mx-auto mb-2" />
+              )}
               <div className="eyebrow">Match complete</div>
-              <h2 className="display mt-1 text-3xl font-bold" style={{ color: win === null ? '#fff' : TEAM[win] }}>
+              <h2 className="head mt-1 text-3xl" style={{ color: win === null ? '#fff' : TEAM[win] }}>
                 {win === null ? "It's a tie!" : `${s.tanks[win].name} wins!`}
               </h2>
             </div>
-            <div className="space-y-4 px-6 pb-6">
+            <div className="results-body space-y-4 px-6 pb-6">
               <div className="grid grid-cols-2 gap-2">
                 {[0, 1].map((i) => (
                   <div key={i} className="well p-3 text-center" style={win === i ? { borderColor: TEAM[i] + '80' } : undefined}>
@@ -548,22 +608,40 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   )
 }
 
-function Volley({ s, volley, name, color }: { s: boolean; volley: number; name: string; color: string }) {
+function LoadoutPicker({ ctl, onClose }: { ctl: MatchController; onClose: () => void }) {
+  const list = ctl.state.tanks[ctl.state.turn].weapons
+  const [focus, setFocus] = useState(ctl.weapon)
   return (
-    <span className="hud-pill">
-      <span className="h-2 w-2 rounded-full" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />
-      <span className="max-w-[72px] truncate font-semibold sm:max-w-[110px]" style={{ color }}>
-        {name}
-      </span>
-      <span className="h-3.5 w-px bg-white/15" />
-      {s ? (
-        <span>Practice</span>
-      ) : (
-        <span>
-          Volley <span className="num font-bold text-white">{volley}</span>
-          <span className="num text-slate-500"> / {VOLLEYS}</span>
-        </span>
-      )}
-    </span>
+    <div className="modal-shade bottom fade" onClick={onClose}>
+      <div className="panel picker sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Choose weapon">
+        <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
+          <h2 className="head text-base">Loadout</h2>
+          <span className="mr-auto pl-2 text-[11px] text-slate-400">{list.length} left · one shot each</span>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+        <div className="picker-list scroll-thin">
+          {list.map((id) => (
+            <WeaponRow
+              key={id}
+              id={id}
+              hint
+              selected={id === ctl.weapon}
+              onFocus={() => setFocus(id)}
+              onClick={() => {
+                ctl.selectWeapon(id)
+                onClose()
+              }}
+            />
+          ))}
+        </div>
+        {focus && (
+          <div className="picker-foot">
+            <WeaponDetail id={focus} compact />
+          </div>
+        )}
+      </div>
+    </div>
   )
 }

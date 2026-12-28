@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { aiDraftPick } from '../shared/ai'
-import { DEFAULT_OPTIONS, createDraft, createGame, draftDone, draftPick, draftRandom, type Draft, type MatchOptions } from '../shared/game'
+import { DEFAULT_OPTIONS, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, sanitizeOptions, type Draft, type MatchOptions } from '../shared/game'
 import { Rng } from '../shared/math'
 import { cleanCode, cleanName } from '../shared/protocol'
+import { WEAPONS } from '../shared/weapons'
+import { ArsenalBrowser } from './Arsenal'
+import { arsenalSize, packsLabel } from './armory'
 import { audio } from './audio'
 import { Backdrop } from './Backdrop'
 import { Battle } from './Battle'
@@ -10,9 +13,9 @@ import { MatchController } from './controller'
 import { DraftScreen } from './DraftScreen'
 import { Icon, type IconName } from './icons'
 import { OnlineSession } from './online'
-import { OptionsPanel, OptionsSummary, Slider } from './Options'
+import { OptionsPanel, OptionsSummary, PackPicker, Slider, themeName } from './Options'
 import { TEAM } from './renderer'
-import { MuteButton } from './ui'
+import { MuteButton, TankPortrait } from './ui'
 
 type Mode = 'cpu' | 'local' | 'practice'
 type Choice = Mode | 'online'
@@ -20,6 +23,17 @@ type Screen =
   | { kind: 'menu' }
   | { kind: 'local'; mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; loadouts?: [string[], string[]] }
   | { kind: 'online'; session: OnlineSession }
+
+const ALL_IDS = WEAPONS.map((w) => w.id)
+
+function savedPacks(): MatchOptions {
+  try {
+    const packs = sanitizeOptions({ packs: JSON.parse(localStorage.getItem('pt-packs') ?? 'null') }).packs
+    return packs ? { ...DEFAULT_OPTIONS, packs } : DEFAULT_OPTIONS
+  } catch {
+    return DEFAULT_OPTIONS
+  }
+}
 
 const newSeed = () => (Math.random() * 2 ** 31) >>> 0 || 1
 
@@ -32,15 +46,20 @@ function track(event: string, data?: Record<string, string | number | boolean>) 
 }
 
 const MODES: { id: Choice; title: string; desc: string; icon: IconName; color: string }[] = [
-  { id: 'online', title: 'Online Match', desc: 'Invite a friend with a code', icon: 'globe', color: '#3fb8ff' },
   { id: 'cpu', title: 'vs CPU', desc: 'Ten levels of challenge', icon: 'cpu', color: '#ff7a45' },
+  { id: 'online', title: 'Online Match', desc: 'Invite a friend with a code', icon: 'globe', color: '#3fb8ff' },
   { id: 'local', title: 'Pass & Play', desc: 'Two players, one device', icon: 'duo', color: '#f5c451' },
-  { id: 'practice', title: 'Target Practice', desc: 'All 30 weapons unlocked', icon: 'target', color: '#7fd18b' },
+  { id: 'practice', title: 'Target Practice', desc: `Test all ${WEAPONS.length} weapons`, icon: 'target', color: '#7fd18b' },
 ]
 
 export function App() {
   const [name, setName] = useState(() => localStorage.getItem('pt-name') ?? '')
-  const [options, setOptions] = useState<MatchOptions>(DEFAULT_OPTIONS)
+  const [options, setOptionsState] = useState<MatchOptions>(savedPacks)
+  const setOptions = (o: MatchOptions) => {
+    setOptionsState(o)
+    localStorage.setItem('pt-packs', JSON.stringify(o.packs ?? null))
+  }
+  const [catalog, setCatalog] = useState(false)
   const [level, setLevel] = useState(5)
   const [mode, setMode] = useState<Choice>('cpu')
   const [screen, setScreen] = useState<Screen>(() => {
@@ -76,48 +95,60 @@ export function App() {
   }
 
   switch (screen.kind) {
-    case 'menu':
+    case 'menu': {
+      const cur = MODES.find((m) => m.id === mode)!
       return (
         <div className="relative h-full overflow-hidden">
-          <Backdrop theme={options.theme ?? 'auto'} />
-          <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_50%_45%,rgba(8,11,18,.5),rgba(8,11,18,.05)_70%)]" />
+          <Backdrop theme={options.theme ?? 'auto'} hero />
+          <div className="title-shade pointer-events-none fixed inset-0" />
           <div className="safe scroll-thin relative h-full overflow-y-auto">
-            <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-10 sm:right-5">
-              <MuteButton />
-            </div>
-            <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-4 px-4 py-5 sm:gap-5">
-              <div className="rise text-center" data-testid="title">
-                <h1 className="wordmark text-[46px] sm:text-[68px]">
-                  Pocket <em>Tanks</em>
+            <div className="title-layout">
+              <div className="top-tools absolute z-10 flex gap-2">
+                <button className="icon-btn" aria-label="Browse arsenal" title="Browse arsenal" onClick={() => setCatalog(true)}>
+                  <Icon name="book" />
+                </button>
+                <MuteButton />
+              </div>
+              <div className="title-brand rise" data-testid="title">
+                <h1 className="wordmark">
+                  <span>Pocket</span>
+                  <em>Tanks</em>
                 </h1>
-                <p className="mx-auto mt-2 max-w-md text-[13px] text-white/85 [text-shadow:0_1px_8px_rgba(0,0,0,.5)] sm:text-[15px]">Classic artillery reimagined. 30 weapons, 10 volleys, highest score wins.</p>
+                <button className="brand-tag" onClick={() => setCatalog(true)}>
+                  <span><b className="num">{WEAPONS.length}</b> weapons</span> <i>·</i> <span><b className="num">{VOLLEYS}</b> volleys</span> <i>·</i> <span>Highest score wins</span>
+                </button>
               </div>
 
-              <div className="glass rise mx-auto w-full p-4 sm:p-5" style={{ animationDelay: '80ms' }}>
-                <div className="grid grid-cols-2 gap-2">
-                  {MODES.map((m) => (
-                    <button
-                      key={m.id}
-                      className="mode-card"
-                      aria-pressed={mode === m.id}
-                      style={{ ['--c' as string]: m.color }}
-                      onClick={() => {
-                        audio.play('click')
-                        setMode(m.id)
-                      }}
-                    >
-                      <span className="mode-icon">
-                        <Icon name={m.icon} size={20} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="display block text-[15px] leading-tight font-semibold">{m.title}</span>
-                        <span className="mt-0.5 hidden text-xs text-slate-400 sm:block">{m.desc}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
+              <nav className="mode-rail rise" style={{ animationDelay: '60ms' }} aria-label="Game mode">
+                {MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    className="mode-item"
+                    aria-pressed={mode === m.id}
+                    style={{ ['--c' as string]: m.color }}
+                    onClick={() => {
+                      audio.play('click')
+                      setMode(m.id)
+                    }}
+                  >
+                    <span className="mode-icon">
+                      <Icon name={m.icon} size={20} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="mode-title">{m.title}</span>
+                      <span className="mode-desc">{m.desc}</span>
+                    </span>
+                    <Icon name="next" size={16} className="mode-arrow" />
+                  </button>
+                ))}
+              </nav>
 
-                <div key={mode} className="fade mt-4 space-y-4 border-t border-white/8 pt-4">
+              <section key={mode} className="panel brief slide-in" style={{ ['--c' as string]: cur.color }}>
+                <div className="brief-head">
+                  <Icon name={cur.icon} size={15} />
+                  <span className="head">{mode === 'online' ? 'Lobby setup' : mode === 'practice' ? 'Firing range' : 'Battle setup'}</span>
+                </div>
+                <div className="brief-body space-y-4 p-4">
                   {mode === 'online' ? (
                     <OnlineSetup
                       name={name}
@@ -133,37 +164,44 @@ export function App() {
                   ) : (
                     <>
                       {mode !== 'practice' && (
-                        <div className={`grid items-end gap-3 ${mode === 'cpu' ? 'grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)]' : ''}`}>
-                          <label className="relative block">
-                            <Icon name="user" size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" />
-                            <input type="text" className="field py-2! pl-9!" placeholder="Nickname" aria-label="Nickname" maxLength={16} value={name} onChange={(e) => saveName(e.target.value)} />
-                          </label>
-                          {mode === 'cpu' && <Slider label="CPU difficulty" value={level} min={1} max={10} onChange={setLevel} />}
+                        <div className="versus">
+                          <div className="fighter" style={{ ['--c' as string]: TEAM[0] }}>
+                            <TankPortrait i={0} width={96} />
+                            <input type="text" className="callsign" placeholder="Player 1" aria-label="Nickname" maxLength={16} value={name} onChange={(e) => saveName(e.target.value)} />
+                          </div>
+                          <span className="vs head">VS</span>
+                          <div className="fighter" style={{ ['--c' as string]: TEAM[1] }}>
+                            <TankPortrait i={1} width={96} />
+                            <span className="callsign fixed-name">{mode === 'cpu' ? `CPU ${level}` : 'Player 2'}</span>
+                          </div>
                         </div>
                       )}
-                      <OptionsPanel value={options} onChange={setOptions} compact />
+                      {mode === 'cpu' && <Slider label="CPU difficulty" value={level} min={1} max={10} onChange={setLevel} />}
+                      <MatchSettings options={options} setOptions={setOptions} />
                       {mode === 'practice' ? (
-                        <button className="btn btn-primary w-full py-3.5!" onClick={() => startLocal(mode, true)}>
-                          <Icon name="target" size={17} /> Start Practice
+                        <button className="btn btn-primary btn-lg w-full" onClick={() => startLocal(mode, true)}>
+                          <Icon name="target" size={18} /> Start Practice
                         </button>
                       ) : (
-                        <div className="grid grid-cols-[1fr_auto] gap-2">
-                          <button className="btn btn-primary py-3.5!" onClick={() => startLocal(mode, false)}>
-                            <Icon name="grid" size={17} /> Weapon Shop Draft
+                        <div className="start-actions grid gap-2">
+                          <button className="btn btn-primary btn-lg w-full" onClick={() => startLocal(mode, false)}>
+                            Weapon Shop Draft <Icon name="next" size={18} stroke={2.6} />
                           </button>
-                          <button className="btn btn-ghost" title="Start with random weapons" onClick={() => startLocal(mode, true)}>
-                            <Icon name="bolt" size={15} /> Quick Start
+                          <button className="btn btn-ghost w-full" title="Start with random weapons" onClick={() => startLocal(mode, true)}>
+                            <Icon name="bolt" size={14} /> Quick Start
                           </button>
                         </div>
                       )}
                     </>
                   )}
                 </div>
-              </div>
+              </section>
             </div>
           </div>
+          {catalog && <ArsenalBrowser ids={ALL_IDS} onClose={() => setCatalog(false)} />}
         </div>
       )
+    }
     case 'local':
       return (
         <LocalMatch
@@ -184,16 +222,49 @@ export function App() {
   }
 }
 
+/** Collapsible battlefield and arsenal settings. */
+function MatchSettings({ options, setOptions }: { options: MatchOptions; setOptions: (o: MatchOptions) => void }) {
+  const [open, setOpen] = useState<'field' | 'packs' | null>(null)
+  const row = (id: 'field' | 'packs', icon: IconName, label: string, value: ReactNode) => (
+    <button type="button" className="setting-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
+      <Icon name={icon} size={16} className="shrink-0 text-slate-400" />
+      <span className="eyebrow text-[10.5px]! text-slate-300!">{label}</span>
+      <span className="ml-auto min-w-0 truncate text-[12.5px] font-medium text-white">{value}</span>
+      <Icon name={open === id ? 'up' : 'down'} size={14} className="shrink-0 text-slate-400" />
+    </button>
+  )
+  return (
+    <div className="well divide-y divide-white/6 overflow-hidden">
+      {row('field', 'mountain', 'Battlefield', <><span className="capitalize">{options.terrain}</span> · {themeName(options.theme)} · {options.wind ? `Wind ${options.windSpeed}` : 'No wind'}</>)}
+      {open === 'field' && (
+        <div className="setting-panel fade p-3">
+          <OptionsPanel value={options} onChange={setOptions} compact />
+        </div>
+      )}
+      {row('packs', 'crate', 'Weapons', <>{packsLabel(options.packs)} · <span className="num">{arsenalSize(options.packs)}</span></>)}
+      {open === 'packs' && (
+        <div className="setting-panel fade p-3">
+          <PackPicker value={options} onChange={setOptions} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className="relative h-full overflow-hidden">
       <Backdrop theme="twilight" />
       <div className="pointer-events-none fixed inset-0 bg-[rgba(8,11,18,.55)]" />
       <div className="safe scroll-thin relative h-full overflow-y-auto">
-        <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-10 sm:right-5">
-          <MuteButton />
+        <div className={`shell mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'shell-wide max-w-3xl' : 'max-w-md'}`}>
+          <div className="shell-body">
+            <div className="top-tools absolute z-10">
+              <MuteButton />
+            </div>
+            {children}
+          </div>
         </div>
-        <div className={`mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'max-w-3xl' : 'max-w-md'}`}>{children}</div>
       </div>
     </div>
   )
@@ -201,8 +272,8 @@ function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
 
 function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; name: string; loadouts?: [string[], string[]]; onExit: () => void; onRematch: (l: [string[], string[]]) => void; onNewDraft: () => void }) {
   const names: [string, string] = [name, mode === 'cpu' ? `CPU ${level}` : mode === 'practice' ? 'Target' : 'Player 2']
-  const [draft] = useState<Draft>(() => {
-    const d = createDraft(seed)
+  const [draft, setDraft] = useState<Draft>(() => {
+    const d = createDraft(seed, options.packs)
     if (loadouts) {
       d.pool = []
       d.picks = [loadouts[0].slice(), loadouts[1].slice()]
@@ -243,6 +314,8 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
           bump()
         }}
         onExit={onExit}
+        packs={options.packs}
+        onRestock={draft.picks[0].length + draft.picks[1].length === 0 ? () => setDraft({ ...createDraft(newSeed(), options.packs), seed }) : undefined}
       />
     )
   return (
@@ -288,8 +361,8 @@ function OnlineSetup({ name, saveName, options, setOptions, onCreate, onJoin }: 
       <div className="flex items-center gap-3 text-[11px] font-semibold tracking-[0.14em] text-slate-500 uppercase">
         <span className="h-px flex-1 bg-white/8" /> or host a room <span className="h-px flex-1 bg-white/8" />
       </div>
-      <OptionsPanel value={options} onChange={setOptions} compact />
-      <button className="btn btn-primary w-full py-3.5!" onClick={onCreate}>
+      <MatchSettings options={options} setOptions={setOptions} />
+      <button className="btn btn-primary btn-lg w-full" onClick={onCreate}>
         <Icon name="globe" size={17} /> Create Room
       </button>
     </>
@@ -340,6 +413,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
         onPick={(weapon) => session.send({ t: 'pick', weapon })}
         onRandom={() => session.send({ t: 'random' })}
         onExit={onExit}
+        packs={room.options.packs}
       />
     )
 
@@ -376,8 +450,8 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
   }
   return (
     <Shell wide>
-      <div className="glass glass-strong rise p-5 sm:p-7">
-        <div className="mb-5 flex items-center justify-between gap-2">
+      <div className="lobby glass glass-strong rise p-5 sm:p-7">
+        <div className="lobby-head mb-5 flex items-center justify-between gap-2">
           <div>
             <div className="eyebrow">Online Match</div>
             <h1 className="display text-2xl font-bold">Lobby</h1>
@@ -387,8 +461,8 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             {session.connected ? 'Connected' : 'Reconnecting…'}
           </span>
         </div>
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="well flex flex-col items-center p-5 text-center">
+        <div className="lobby-body grid gap-5 md:grid-cols-2">
+          <div className="lobby-code well flex flex-col items-center p-5 text-center">
             <div className="eyebrow mb-3">Room code</div>
             <div className="flex gap-2" data-testid="room-code">
               {room.code.split('').map((ch, i) => (
@@ -409,13 +483,13 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             </div>
             <p className="mt-3 text-xs break-all text-slate-500 select-all">{link}</p>
           </div>
-          <div className="flex flex-col gap-3">
+          <div className="lobby-seats flex flex-col gap-3">
             {[0, 1].map((i) => {
               const seat = room.seats[i]
               return (
                 <div key={i} className="well flex items-center gap-3 p-3" style={{ borderColor: seat ? TEAM[i] + '55' : undefined }}>
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl font-bold text-white" style={{ background: seat ? `linear-gradient(180deg, ${TEAM[i]}, color-mix(in srgb, ${TEAM[i]} 50%, #000))` : 'rgba(255,255,255,.06)', color: seat ? '#fff' : '#6f7b90' }}>
-                    {seat ? `P${i + 1}` : <Icon name="user" size={18} />}
+                  <span className={`shrink-0 ${seat ? '' : 'opacity-30 grayscale'}`}>
+                    <TankPortrait i={i} width={60} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="eyebrow">Player {i + 1}{i === session.seat ? ' · You' : ''}</div>
@@ -441,11 +515,11 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
                   </button>
                 )}
               </div>
-              {edit && host ? <OptionsPanel value={room.options} onChange={(options) => session.send({ t: 'options', options })} /> : <OptionsSummary value={room.options} />}
+              {edit && host ? <MatchSettings options={room.options} setOptions={(options) => session.send({ t: 'options', options })} /> : <OptionsSummary value={room.options} />}
             </div>
           </div>
         </div>
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+        <div className="lobby-actions mt-5 flex flex-col gap-2 sm:flex-row">
           {host ? (
             <>
               <button className="btn btn-primary flex-1 py-3.5!" disabled={!room.seats[1]} onClick={() => session.send({ t: 'start', quick: false })}>
@@ -464,7 +538,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             Leave room
           </button>
         </div>
-        {session.error && <p className="mt-3 text-center text-sm text-rose-400">{session.error}</p>}
+        {session.error && <p className="lobby-error mt-3 text-center text-sm text-rose-400">{session.error}</p>}
       </div>
     </Shell>
   )

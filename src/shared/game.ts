@@ -1,6 +1,6 @@
 import { Rng, clamp, normAngle } from './math'
 import { H, TERRAIN_PRESETS, Terrain, W, decodeTerrain, encodeTerrain, generateTerrain, type TerrainPreset } from './terrain'
-import { WEAPONS, isWeapon } from './weapons'
+import { WEAPONS, arsenal, isPack, isWeapon } from './weapons'
 
 export const VOLLEYS = 10
 export const MAX_MOVES = 4
@@ -25,6 +25,8 @@ export interface MatchOptions {
   windEvery: number
   /** Explosion kick multiplier in percent. */
   kick: number
+  /** Weapon packs in rotation. Absent means every pack. */
+  packs?: string[]
 }
 
 export const DEFAULT_OPTIONS: MatchOptions = {
@@ -42,6 +44,7 @@ export function sanitizeOptions(raw: unknown): MatchOptions {
     typeof v === 'number' && Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : d
   return {
     ...(THEMES.includes(o.theme as ThemeId) ? { theme: o.theme } : {}),
+    ...(Array.isArray(o.packs) && o.packs.some(isPack) ? { packs: [...new Set(o.packs.filter(isPack))] } : {}),
     terrain: TERRAIN_PRESETS.includes(o.terrain as TerrainPreset) ? (o.terrain as TerrainPreset) : 'hill',
     wind: o.wind === true,
     windSpeed: num(o.windSpeed, 1, 10, DEFAULT_OPTIONS.windSpeed),
@@ -108,7 +111,7 @@ export function createGame(seed: number, options: MatchOptions, names: [string, 
       power: 60,
       score: 0,
       moves: MAX_MOVES,
-      weapons: practice ? WEAPONS.map((d) => d.id) : loadouts[i].slice(),
+      weapons: practice ? arsenal(options.packs).map((d) => d.id) : loadouts[i].slice(),
       name: names[i],
       hints: [],
     }
@@ -242,9 +245,33 @@ export interface Draft {
   seed: number
 }
 
-export function createDraft(seed: number): Draft {
+export function createDraft(seed: number, packs?: readonly string[]): Draft {
   const rng = new Rng(seed ^ 0x5bd1e995)
-  return { pool: rng.shuffle(WEAPONS.map((d) => d.id)).slice(0, VOLLEYS * 2), picks: [[], []], turn: 0, seed }
+  const want = VOLLEYS * 2
+  // Round-robin over shuffled packs so each draft samples the whole arsenal.
+  const byPack = new Map<string, string[]>()
+  for (const d of rng.shuffle(arsenal(packs))) {
+    const l = byPack.get(d.pack) ?? []
+    l.push(d.id)
+    byPack.set(d.pack, l)
+  }
+  const groups = rng.shuffle([...byPack.values()])
+  const pool: string[] = []
+  while (pool.length < want && groups.some((g) => g.length)) {
+    for (const g of groups) {
+      const id = g.pop()
+      if (id) pool.push(id)
+      if (pool.length === want) break
+    }
+  }
+  if (pool.length < want) {
+    const have = new Set(pool)
+    for (const d of rng.shuffle(WEAPONS)) {
+      if (!have.has(d.id)) pool.push(d.id)
+      if (pool.length === want) break
+    }
+  }
+  return { pool: rng.shuffle(pool), picks: [[], []], turn: 0, seed }
 }
 
 export function draftDone(d: Draft): boolean {

@@ -1,3 +1,5 @@
+import { launchPack } from './arsenal/run'
+import type { Shape } from './arsenal/spec'
 import { BARREL, TANK_HALF, bodyBlocked, finishTurn, groundAt, pivot, tankCenter, type GameState, type ShotInput, type Tank } from './game'
 import { clamp, dirOf, len, rotate } from './math'
 import { H, W } from './terrain'
@@ -16,13 +18,18 @@ export type SimEvent =
   | { type: 'fire'; x: number; y: number; tank: number; weapon: string }
   | { type: 'explode'; x: number; y: number; r: number; color: string; style: BlastStyle }
   | { type: 'score'; tank: number; points: number; x: number; y: number }
-  | { type: 'beam'; x0: number; y0: number; x1: number; y1: number; color: string; style: 'zap' | 'dirt' | 'sniper' }
+  | { type: 'beam'; x0: number; y0: number; x1: number; y1: number; color: string; style: BeamStyle;
+        width?: number
+      }
+  | { type: 'field'; x: number; y: number; r: number; life: number; kind: FieldKind; color: string }
   | { type: 'web'; x: number; y: number; r: number }
   | { type: 'dirt'; x: number; y: number; r: number }
   | { type: 'sound'; name: SoundName }
   | { type: 'tracer'; x: number; y: number; offset: number }
 
-export type BlastStyle = 'fire' | 'ice' | 'electric' | 'dirt' | 'plasma' | 'tiny'
+export type BeamStyle = 'zap' | 'dirt' | 'sniper' | 'laser'
+export type FieldKind = 'cloud' | 'vortex' | 'tornado' | 'grind' | 'wave' | 'quake' | 'nova'
+export type BlastStyle = 'fire' | 'ice' | 'electric' | 'dirt' | 'plasma' | 'tiny' | 'nuke' | 'acid' | 'water' | 'firework'
 export type SoundName = 'cannon' | 'whistle' | 'tommy' | 'zap' | 'sizzle' | 'rumble' | 'bounce' | 'sniper' | 'dirt' | 'hail' | 'pop'
 
 export type Look = 'shell' | 'bullet' | 'missile' | 'tracer' | 'worm' | 'fire' | 'ice' | 'spark' | 'roller' | 'dirt' | 'spider' | 'zap' | 'bomb'
@@ -41,6 +48,8 @@ export interface Entity {
   /** Ignore collisions with the shooter until it has cleared. */
   cleared: boolean
   trail: number[]
+  /** Optional expanded-arsenal sprite. */
+  shape?: Shape
   update: (e: Entity) => void
 }
 
@@ -63,8 +72,8 @@ export class ShotSim {
   total = 0
   explosions = 0
   private readonly timers: { at: number; fn: () => void }[] = []
-  private readonly angle: number
-  private readonly speed: number
+  readonly angle: number
+  readonly speed: number
 
   constructor(readonly state: GameState, shot: ShotInput, private readonly record = true) {
     this.def = weapon(shot.weapon)
@@ -84,26 +93,26 @@ export class ShotSim {
 
   // ---------- infrastructure ----------
 
-  private emit(e: SimEvent) {
+  emit(e: SimEvent) {
     if (this.record) this.events.push(e)
   }
-  private sound(name: SoundName) {
+  sound(name: SoundName) {
     this.emit({ type: 'sound', name })
   }
-  private get rng() {
+  get rng() {
     return this.state.rng
   }
-  private get terrain() {
+  get terrain() {
     return this.state.terrain
   }
-  private tank(i: number): Tank {
+  tank(i: number): Tank {
     return this.state.tanks[i]
   }
-  private after(ticks: number, fn: () => void) {
+  after(ticks: number, fn: () => void) {
     this.timers.push({ at: this.tick + ticks, fn })
   }
 
-  private muzzle(angle = this.angle) {
+  muzzle(angle = this.angle) {
     const p = pivot(this.tank(this.owner))
     const d = dirOf(angle)
     // A buried barrel detonates where it meets the dirt.
@@ -115,13 +124,13 @@ export class ShotSim {
     return { x: p.x + d.x * BARREL, y: p.y + d.y * BARREL }
   }
 
-  private spawn(x: number, y: number, vx: number, vy: number, look: Look, update: (e: Entity) => void, size = 3, color = this.def.color): Entity {
+  spawn(x: number, y: number, vx: number, vy: number, look: Look, update: (e: Entity) => void, size = 3, color = this.def.color): Entity {
     const e: Entity = { x, y, vx, vy, age: 0, dead: false, look, color, size, hidden: false, cleared: false, trail: [], update }
     this.entities.push(e)
     return e
   }
 
-  private shell(look: Look, update: (e: Entity) => void, offset = 0, speedMul = 1, size = 3.2): Entity {
+  shell(look: Look, update: (e: Entity) => void, offset = 0, speedMul = 1, size = 3.2): Entity {
     const a = this.angle + offset
     const m = this.muzzle(a)
     const d = dirOf(a)
@@ -167,12 +176,12 @@ export class ShotSim {
 
   // ---------- physics helpers ----------
 
-  private gravity(e: Entity, g = 1) {
+  gravity(e: Entity, g = 1) {
     e.vy += GRAVITY * g
     e.vx += this.state.wind * WIND_ACCEL
   }
 
-  private tankAt(x: number, y: number, e?: Entity, pad = 0): number {
+  tankAt(x: number, y: number, e?: Entity, pad = 0): number {
     for (let i = 0; i < 2; i++) {
       const c = tankCenter(this.tank(i))
       const d = len(c.x - x, c.y - y)
@@ -186,7 +195,7 @@ export class ShotSim {
   }
 
   /** Advance an entity with substeps. Returns -2 on terrain, tank index on tank, -1 otherwise. */
-  private fly(e: Entity, tanks = true): number {
+  fly(e: Entity, tanks = true): number {
     const steps = Math.max(1, Math.ceil(len(e.vx, e.vy) / 2))
     const sx = e.vx / steps
     const sy = e.vy / steps
@@ -232,16 +241,16 @@ export class ShotSim {
     })
   }
 
-  private distTo(i: number, x: number, y: number) {
+  distTo(i: number, x: number, y: number) {
     const c = tankCenter(this.tank(i))
     return len(c.x - x, c.y - y)
   }
 
-  private closest(x: number, y: number): number {
+  closest(x: number, y: number): number {
     return this.distTo(0, x, y) <= this.distTo(1, x, y) ? 0 : 1
   }
 
-  private nearTank(e: Entity, r: number): number {
+  nearTank(e: Entity, r: number): number {
     for (const i of [this.enemy, this.owner]) {
       if (i === this.owner && (!e.cleared || e.age < 20)) continue
       if (this.distTo(i, e.x, e.y) < r) return i
@@ -275,7 +284,7 @@ export class ShotSim {
     this.emit({ type: 'explode', x, y, r, color: opts.color ?? this.def.color, style: opts.style ?? 'fire' })
   }
 
-  private kick(i: number, x: number, y: number, force: number) {
+  kick(i: number, x: number, y: number, force: number) {
     const k = (force * this.state.options.kick) / 100
     if (k <= 0) return
     const t = this.tank(i)
@@ -323,7 +332,7 @@ export class ShotSim {
     return moving
   }
 
-  private bounce(e: Entity, restitution: number) {
+  bounce(e: Entity, restitution: number) {
     const n = this.terrain.normal(e.x, e.y)
     const dot = e.vx * n.x + e.vy * n.y
     if (dot < 0) {
@@ -341,7 +350,7 @@ export class ShotSim {
   }
 
   /** Roll along the terrain contour. Returns false when blocked. */
-  private roll(e: Entity, climb: number): boolean {
+  roll(e: Entity, climb: number): boolean {
     const steps = Math.max(1, Math.ceil(Math.abs(e.vx)))
     const sx = e.vx / steps
     for (let s = 0; s < steps; s++) {
@@ -371,13 +380,13 @@ export class ShotSim {
     return true
   }
 
-  private slope(x: number, y: number): number {
+  slope(x: number, y: number): number {
     const l = this.terrain.floorBelow(x - 4, y - 8)
     const r = this.terrain.floorBelow(x + 4, y - 8)
     return clamp(r - l, -8, 8)
   }
 
-  private steer(e: Entity, tx: number, ty: number, amount: number) {
+  steer(e: Entity, tx: number, ty: number, amount: number) {
     const sp = len(e.vx, e.vy) || 1
     const dx = tx - e.x
     const dy = ty - e.y
@@ -389,7 +398,7 @@ export class ShotSim {
     e.vy = (ny / nl) * sp
   }
 
-  private tunnel(e: Entity, r: number) {
+  tunnel(e: Entity, r: number) {
     const steps = Math.max(1, Math.ceil(len(e.vx, e.vy) / 2))
     for (let i = 0; i < steps; i++) {
       e.x += e.vx / steps
@@ -398,7 +407,7 @@ export class ShotSim {
     }
   }
 
-  private ahead(e: Entity, dist: number): boolean {
+  ahead(e: Entity, dist: number): boolean {
     const sp = len(e.vx, e.vy) || 1
     return this.terrain.solid(e.x + (e.vx / sp) * dist, e.y + (e.vy / sp) * dist)
   }
@@ -410,6 +419,9 @@ export class ShotSim {
     const r = d.radius
     const dmg = d.damage
     switch (d.kind) {
+      case 'pack':
+        launchPack(this)
+        return
       case 'shell':
         this.sound('cannon')
         this.sound('whistle')

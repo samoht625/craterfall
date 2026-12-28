@@ -1,15 +1,22 @@
 # Pocket Tanks
 
-A modern web take on the 2001 artillery game Pocket Tanks, with the original 30-weapon pack.
+A modern web take on the 2001 artillery game Pocket Tanks, with 391 weapons across 39 packs.
 
 - **Online**: create a room and share the link (`/?room=ABCD`) or the 4-letter code. No login. Refreshing or switching tabs resumes your seat.
 - **1 Player vs CPU**: difficulty 1–10.
 - **2 Player Pass & Play** on one device.
-- **Target Practice**: all 30 weapons unlocked, with a Reset Terrain button.
+- **Target Practice**: every weapon in the selected packs, searchable by name, type, or pack, with a Reset Terrain button.
 
-Each match is 10 volleys. Draft 10 weapons each from a random pool of 20, or use Quick Start. Hits score points, self-hits cost points, and the highest score wins. Tanks get 4 moves per match.
+Each match is 10 volleys. Players take turns drafting 10 weapons each from a stock of 20 drawn from the selected packs, or use Quick Start. Hits score points, self-hits cost points, and the highest score wins. Tanks get 4 moves per match.
 
-Controls: drag on the battlefield to aim, or use the dock. Keyboard: `←`/`→` angle, `↑`/`↓` power (hold Shift for 5), `,`/`.` move, `A`/`Z` weapon, `Space` fire.
+Controls: drag on the battlefield to aim, or use the console: drag the angle dial and the power gauge. Keyboard: `←`/`→` angle, `↑`/`↓` power (hold Shift for 5), `,`/`.` move, `A`/`Z` weapon, `Space` fire.
+
+## Arsenal
+
+- **Classic (30 packs, 320 weapons)**: the full roster of the PC releases. The Original pack keeps this game's original 30, so some weapons trade places between Original and Deluxe.
+- **Mobile expansions (71 weapons)**: weapons from the later mobile-only packs, from Puzzle through Danger. Turbo's five are confirmed; most other pack assignments are inferred, and weapons with no known pack are grouped under Mobile Expansions.
+
+Expansion weapons are data in `src/shared/arsenal/classic.ts` and `mobile.ts`. Each row is `Name :: description :: spec`, and the spec language is documented in `src/shared/arsenal/parse.ts`. A trailing `~` on a name marks behavior reconstructed from partial documentation.
 
 ## Run
 

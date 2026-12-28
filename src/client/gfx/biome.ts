@@ -108,7 +108,7 @@ export const BIOMES: Record<BiomeId, Biome> = {
     crustLight: [150, 210, 200],
     crustDark: [50, 86, 104],
     dressing: 'moss',
-    soil: [[96, 84, 112], [84, 74, 102], [108, 94, 120], [76, 68, 96]],
+    soil: [[104, 78, 128], [80, 70, 112], [124, 90, 136], [70, 64, 108]],
     rock: [62, 60, 90],
     deep: [24, 24, 46],
     stone: [120, 116, 150],
@@ -201,6 +201,47 @@ export function fbm(x: number, y: number, s = 0, oct = 4): number {
   }
   return v / tot
 }
+
+/** Tileable 256x256 fbm for cheap per-pixel lookups. */
+const tiles = new Map<string, Float32Array>()
+export function fbmTile(seed: number, period: number, oct: number): Float32Array {
+  const key = `${seed}:${period}:${oct}`
+  const hit = tiles.get(key)
+  if (hit) return hit
+  const N = 256
+  const out = new Float32Array(N * N)
+  let amp = 0.5
+  let tot = 0
+  for (let o = 0; o < oct; o++) {
+    const per = Math.min(N, period << o)
+    const cell = N / per
+    for (let y = 0; y < N; y++) {
+      const gy = y / cell
+      const iy = gy | 0
+      let fy = gy - iy
+      fy = fy * fy * (3 - 2 * fy)
+      for (let x = 0; x < N; x++) {
+        const gx = x / cell
+        const ix = gx | 0
+        let fx = gx - ix
+        fx = fx * fx * (3 - 2 * fx)
+        const x1 = (ix + 1) % per
+        const y1 = (iy + 1) % per
+        const a = hash(ix, iy, seed + o)
+        const b = hash(x1, iy, seed + o)
+        const c = hash(ix, y1, seed + o)
+        const d = hash(x1, y1, seed + o)
+        out[y * N + x] += (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * amp
+      }
+    }
+    tot += amp
+    amp *= 0.5
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= tot
+  tiles.set(key, out)
+  return out
+}
+export const sample = (t: Float32Array, x: number, y: number) => t[((y & 255) << 8) | (x & 255)]
 
 export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas')

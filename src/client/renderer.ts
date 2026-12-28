@@ -2,8 +2,10 @@ import { BARREL, pivot, type GameState, type Tank } from '../shared/game'
 import { Rng, clamp, dirOf } from '../shared/math'
 import { GRAVITY, WIND_ACCEL, launchSpeed, type ShotSim, type SimEvent } from '../shared/sim'
 import { H, W } from '../shared/terrain'
+import { isWeapon, weapon } from '../shared/weapons'
+import { isTracer } from './armory'
 import { audio } from './audio'
-import { BIOMES, BIOME_IDS, TEAM, rgba, type Biome } from './gfx/biome'
+import { BIOMES, BIOME_IDS, TEAM, canvas, mix, rgba, type Biome } from './gfx/biome'
 import { Fx } from './gfx/fx'
 import { SkyLayer, type Cam } from './gfx/sky'
 import { drawTank, visualPivot, type TankPose } from './gfx/tank'
@@ -16,6 +18,8 @@ export interface View {
   sim: ShotSim | null
   aim: { angle: number; power: number } | null
   showArc: boolean
+  /** Selected weapon, so the aiming guide follows its flight. */
+  weapon?: string
 }
 
 export function biomeFor(state: GameState): Biome {
@@ -41,6 +45,8 @@ export class Renderer {
   private ch = 1
   private insetTop = 0
   private insetBottom = 0
+  private insetLeft = 0
+  private insetRight = 0
   private cam: Cam = { scale: 1, ox: 0, oy: 0, cw: 1, ch: 1 }
   private anchor: Cam = { scale: 1, ox: 0, oy: 0, cw: 1, ch: 1 }
   private focusX = W / 2
@@ -48,6 +54,9 @@ export class Renderer {
   private zoom = 1
   private snap = true
   private poses: TankPose[] = []
+  private lastBoom = -100
+  private lastSfx = -100
+  private grade: HTMLCanvasElement | null = null
   private lastImpact: { x: number; y: number; t: number } | null = null
   /** Portrait camera: follow the action up close, or show the whole field. */
   overview = false
@@ -67,18 +76,26 @@ export class Renderer {
   }
 
   get portrait() {
-    return this.cw < this.ch * 0.9
+    return this.cw - this.insetLeft - this.insetRight < this.ch * 0.9
   }
 
-  resize(cw: number, ch: number, top = 0, bottom = 0) {
+  resize(cw: number, ch: number, top = 0, bottom = 0, left = 0, right = 0) {
     this.cw = Math.max(1, cw)
     this.ch = Math.max(1, ch)
     this.insetTop = top
     this.insetBottom = bottom
+    this.insetLeft = left
+    this.insetRight = right
     this.dpr = Math.min(window.devicePixelRatio || 1, this.ambient ? 1.5 : 2)
-    this.canvas.width = Math.round(this.cw * this.dpr)
-    this.canvas.height = Math.round(this.ch * this.dpr)
+    const bw = Math.round(this.cw * this.dpr)
+    const bh = Math.round(this.ch * this.dpr)
+    if (this.canvas.width !== bw) this.canvas.width = bw
+    if (this.canvas.height !== bh) this.canvas.height = bh
     this.snap = true
+  }
+
+  private get midX() {
+    return (this.insetLeft + this.cw - this.insetRight) / 2
   }
 
   toWorld(cx: number, cy: number) {
@@ -89,9 +106,9 @@ export class Renderer {
     this.seed = state.seed
     this.theme = state.options.theme
     this.biome = biomeFor(state)
-    this.terrain.setup(state, this.biome)
-    state.terrain.dirty = null
     this.sky.setup(this.biome, state.seed)
+    this.terrain.setup(state, this.biome, this.sky.lightDir)
+    state.terrain.dirty = null
     this.fx.reset(this.biome)
     this.fx.bind(state)
     state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
@@ -103,9 +120,16 @@ export class Renderer {
     for (const e of events) {
       if (e.type === 'explode') {
         this.lastImpact = { x: e.x, y: e.y, t: this.time }
-        if (!this.ambient) audio.explode(e.r)
+        // Large barrages would otherwise stack dozens of overlapping booms.
+        if (!this.ambient && (this.time - this.lastBoom >= 5 || e.r >= 40)) {
+          audio.explode(e.r)
+          this.lastBoom = this.time
+        }
       } else if (e.type === 'score' && e.points > 0) audio.play('score')
-      else if (e.type === 'sound') audio.play(e.name)
+      else if (e.type === 'sound' && !this.ambient && (e.name === 'tommy' || this.time - this.lastSfx >= 2)) {
+        audio.play(e.name)
+        this.lastSfx = this.time
+      }
     }
   }
 
@@ -134,9 +158,10 @@ export class Renderer {
       return
     }
 
+    const uw = Math.max(100, cw - this.insetLeft - this.insetRight)
     if (!this.portrait) {
       // Fill the width where possible while keeping the action clear of the HUD.
-      const fitW = cw / W
+      const fitW = uw / W
       const need = Math.max(260, lowest - peak + 170)
       scale = Math.min(fitW, avail / need, (ch / H) * 1.35)
       scale = Math.max(scale, Math.min(fitW, ch / H))
@@ -150,16 +175,18 @@ export class Renderer {
       return
     }
 
-    const fit = cw / W
-    const base = this.overview ? fit : Math.max(fit, Math.min(cw / 540, avail / 460))
+    const fit = uw / W
+    // Wider upright screens frame both tanks instead of following one.
+    const span2 = Math.abs(state.tanks[0].x - state.tanks[1].x) + 150
+    const base = this.overview ? fit : Math.max(fit, uw >= 540 ? Math.min(uw / span2, avail / 460) : Math.min(uw / 540, avail / 460))
     const active = state.tanks[state.turn]
     const other = state.tanks[1 - state.turn]
     const dir = other.x >= active.x ? 1 : -1
     scale = base
-    const vw = cw / base
-    fx = active.x + dir * vw * 0.3
+    const vw = uw / base
+    fx = uw >= 540 ? (active.x + other.x) / 2 : active.x + dir * vw * 0.3
     // Sit the tanks in the lower third of the open area.
-    const restY = lowest - (avail * 0.22) / base
+    const restY = lowest - (avail * 0.3) / base
     fy = restY
 
     if (sim && !this.overview) {
@@ -191,14 +218,14 @@ export class Renderer {
         fy = this.focusY + (top + avail / 2 - ch / 2) / scale
       }
     }
-    const half = cw / 2 / scale
+    const half = uw / 2 / scale
     fx = half * 2 >= W ? W / 2 : clamp(fx, half - 20, W - half + 20)
     // Vertical: center the focus in the available area.
     const shift = (top + avail / 2 - ch / 2) / scale
     this.place(scale, fx, fy - shift, this.snap, sim ? 0.06 : 0.08)
     const aScale = base
     const aFy = restY - (top + avail / 2 - ch / 2) / aScale
-    this.anchor = { scale: aScale, ox: cw / 2 - (W / 2) * aScale, oy: ch / 2 - aFy * aScale, cw, ch }
+    this.anchor = { scale: aScale, ox: this.midX - (W / 2) * aScale, oy: ch / 2 - aFy * aScale, cw, ch }
   }
 
   private place(scale: number, fx: number, fy: number, snap: boolean, k = 0.1) {
@@ -212,7 +239,7 @@ export class Renderer {
       this.focusX += (fx - this.focusX) * k
       this.focusY += (fy - this.focusY) * k
     }
-    this.cam = { scale: this.zoom, ox: this.cw / 2 - this.focusX * this.zoom, oy: this.ch / 2 - this.focusY * this.zoom, cw: this.cw, ch: this.ch }
+    this.cam = { scale: this.zoom, ox: this.midX - this.focusX * this.zoom, oy: this.ch / 2 - this.focusY * this.zoom, cw: this.cw, ch: this.ch }
   }
 
   frame(view: View) {
@@ -246,6 +273,7 @@ export class Renderer {
     this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
     c.imageSmoothingEnabled = true
     c.imageSmoothingQuality = 'high'
+    this.terrain.drawBackProps(c, x0, x1, this.time, wind, state.tanks)
     this.terrain.draw(c, { x0, x1, y1 })
     this.terrain.drawDressing(c, x0, x1, this.time, wind)
     this.fx.drawEmbers(c, state)
@@ -253,8 +281,8 @@ export class Renderer {
     for (let i = 0; i < 2; i++) this.drawTank(state, i, view)
 
     if (!this.ambient) {
-      this.fx.drawTracerPaths(c, state, !!sim && sim.def.kind === 'tracer')
-      if (view.aim && view.showArc && !sim && !state.over) this.drawArc(state, view.aim)
+      this.fx.drawTracerPaths(c, state, !!sim && isTracer(sim.def))
+      if (view.aim && view.showArc && !sim && !state.over) this.drawArc(state, view.aim, view.weapon)
       if (!sim) this.drawHints(state)
     }
     if (sim) {
@@ -264,13 +292,29 @@ export class Renderer {
     this.fx.draw(c, wind, this.cam.scale)
 
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    this.sky.drawFlare(c, this.cam, this.anchor)
     if (!this.ambient) this.drawOffscreen(state, sim)
-    // Gentle vignette.
-    const v = c.createRadialGradient(this.cw / 2, this.ch / 2, Math.min(this.cw, this.ch) * 0.45, this.cw / 2, this.ch / 2, Math.max(this.cw, this.ch) * 0.8)
-    v.addColorStop(0, 'rgba(8,12,22,0)')
-    v.addColorStop(1, 'rgba(8,12,22,0.28)')
-    c.fillStyle = v
-    c.fillRect(0, 0, this.cw, this.ch)
+    if (this.fx.flash > 0) {
+      c.globalCompositeOperation = 'lighter'
+      c.fillStyle = rgba(this.fx.flashColor, this.fx.flash)
+      c.fillRect(0, 0, this.cw, this.ch)
+      c.globalCompositeOperation = 'source-over'
+    }
+    c.drawImage(this.vignette(), 0, 0, this.cw, this.ch)
+  }
+
+  private vignette() {
+    if (!this.grade) {
+      const [img, c] = canvas(256, 256)
+      const v = c.createRadialGradient(128, 118, 70, 128, 128, 190)
+      v.addColorStop(0, 'rgba(8,10,20,0)')
+      v.addColorStop(0.6, 'rgba(8,10,20,0.12)')
+      v.addColorStop(1, 'rgba(6,8,16,0.45)')
+      c.fillStyle = v
+      c.fillRect(0, 0, 256, 256)
+      this.grade = img
+    }
+    return this.grade
   }
 
   private drawOffscreen(state: GameState, sim: ShotSim | null) {
@@ -278,8 +322,8 @@ export class Renderer {
     const mark = (x: number, y: number, color: string) => {
       const px = x * this.cam.scale + this.cam.ox
       const py = y * this.cam.scale + this.cam.oy
-      if (px >= -4 && px <= this.cw + 4 && py >= this.insetTop - 20) return
-      const mx = clamp(px, 14, this.cw - 14)
+      if (px >= this.insetLeft - 4 && px <= this.cw - this.insetRight + 4 && py >= this.insetTop - 20) return
+      const mx = clamp(px, this.insetLeft + 14, this.cw - this.insetRight - 14)
       const my = clamp(py, this.insetTop + 14, this.ch - this.insetBottom - 14)
       const a = Math.atan2(py - my, px - mx)
       c.save()
@@ -337,6 +381,10 @@ export class Renderer {
       scale,
       time: this.time,
       facing: state.tanks[1 - i].x >= t.x ? 1 : -1,
+      wind: state.wind,
+      light: this.biome.sun,
+      shade: mix(this.biome.ridges[3], '#0a0d16', 0.4),
+      lamp: this.biome.moon || this.biome.stars ? 1 : 0.25,
     }
     this.poses[i] = pose
     drawTank(c, i, pose)
@@ -370,7 +418,10 @@ export class Renderer {
     }
   }
 
-  private drawArc(state: GameState, aim: { angle: number; power: number }) {
+  private drawArc(state: GameState, aim: { angle: number; power: number }, wid?: string) {
+    const f = wid && isWeapon(wid) ? weapon(wid).spec?.flight : undefined
+    if (f && f.kind !== 'arc' && f.kind !== 'line') return
+    const line = f?.kind === 'line' || (!!f && (weapon(wid!).spec!.effects[0]?.op === 'beam' || weapon(wid!).spec!.effects[0]?.op === 'trace'))
     const c = this.ctx
     const pose = this.poses[state.turn]
     const p = pivot(state.tanks[state.turn])
@@ -382,7 +433,8 @@ export class Renderer {
     const offY = my - (p.y + d.y * BARREL)
     let x = p.x + d.x * BARREL
     let y = p.y + d.y * BARREL
-    const s = launchSpeed(aim.power)
+    const s = (line ? Math.max(launchSpeed(aim.power), 6) : launchSpeed(aim.power)) * (f?.speed ?? 1)
+    const g = line ? 0 : GRAVITY * (f?.g ?? 1)
     let vx = d.x * s
     let vy = d.y * s
     const n = 12 + Math.round(aim.power / 5)
@@ -395,8 +447,8 @@ export class Renderer {
     c.globalAlpha = 1
     const phase = (this.time / 6) % 3
     for (let i = 0; i < n; i++) {
-      vy += GRAVITY
-      vx += state.wind * WIND_ACCEL
+      vy += g
+      if (!line) vx += state.wind * WIND_ACCEL
       x += vx
       y += vy
       if (Math.floor(i + phase) % 3) continue

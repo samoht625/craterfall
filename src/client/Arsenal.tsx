@@ -1,0 +1,175 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { PACKS, weapon } from '../shared/weapons'
+import { CATEGORIES, categoryColor, categoryOf, iconColor, matches, type Category } from './armory'
+import { Icon } from './icons'
+import { PackTag, WeaponDetail } from './ui'
+import { WeaponIcon } from './WeaponIcon'
+
+/** One compact, scannable line for a weapon. */
+export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, showPack = true, showDesc = false, hint = false }: { id: string; selected?: boolean; disabled?: boolean; onClick?: () => void; onFocus?: () => void; testId?: string; showPack?: boolean; showDesc?: boolean; hint?: boolean }) {
+  const w = weapon(id)
+  return (
+    <button
+      type="button"
+      className={`wrow ${selected ? 'on' : ''} ${showDesc ? 'tall' : ''}`}
+      data-testid={testId}
+      aria-disabled={disabled || undefined}
+      aria-pressed={selected || undefined}
+      style={{ ['--c' as string]: iconColor(id) }}
+      onClick={() => !disabled && onClick?.()}
+      onMouseEnter={onFocus}
+      onFocus={onFocus}
+    >
+      <WeaponIcon id={id} size={showDesc ? 34 : 28} />
+      <span className="min-w-0 flex-1">
+        <span className="wrow-name">{w.name}</span>
+        {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{w.desc}</span>}
+      </span>
+      <span className="wrow-cat" style={{ background: categoryColor(id) }} title={categoryOf(w)} />
+      {showPack && <PackTag id={id} />}
+    </button>
+  )
+}
+
+/**
+ * Browser for large weapon sets: a pack rail, search, and a single list.
+ * Without `onSelect` it is a read-only catalog.
+ */
+export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsenal' }: { ids: readonly string[]; current?: string; onSelect?: (id: string) => void; onClose: () => void; title?: string }) {
+  const defs = useMemo(() => ids.map(weapon), [ids])
+  const packs = useMemo(() => {
+    const n = new Map<string, number>()
+    for (const d of defs) n.set(d.pack, (n.get(d.pack) ?? 0) + 1)
+    return PACKS.filter((p) => n.has(p.id)).map((p) => ({ ...p, n: n.get(p.id)! }))
+  }, [defs])
+  const [pack, setPack] = useState(() => (current && ids.includes(current) ? weapon(current).pack : (packs[0]?.id ?? '')))
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState<Category | null>(null)
+  const [focus, setFocus] = useState(current && ids.includes(current) ? current : '')
+  const listRef = useRef<HTMLDivElement>(null)
+  const railRef = useRef<HTMLDivElement>(null)
+
+  const searching = q.trim().length > 0 || cat !== null
+  const list = useMemo(() => {
+    if (!searching) return defs.filter((d) => d.pack === pack)
+    return defs.filter((d) => (!cat || categoryOf(d) === cat) && matches(d, q.trim()))
+  }, [defs, pack, q, cat, searching])
+  const shown = list.slice(0, 120)
+  const detail = focus || shown[0]?.id
+  const packIdx = packs.findIndex((p) => p.id === pack)
+
+  useEffect(() => {
+    listRef.current?.scrollTo(0, 0)
+  }, [pack, q, cat])
+  useEffect(() => {
+    railRef.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [pack])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const choose = (id: string) => {
+    if (onSelect) onSelect(id)
+    else setFocus(id)
+  }
+
+  return (
+    <div className="modal-shade fade" onClick={onClose}>
+      <div className="panel arsenal pop" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} data-testid="arsenal">
+        <div className="arsenal-head">
+          <div className="min-w-0">
+            <h2 className="head text-lg">{title}</h2>
+            <div className="text-[11px] text-slate-400">
+              {ids.length} weapons · {packs.length} packs
+            </div>
+          </div>
+          <label className="search">
+            <Icon name="search" size={15} />
+            <input type="text" placeholder="Search weapons" aria-label="Search weapons" value={q} onChange={(e) => setQ(e.target.value)} />
+            {q && (
+              <button type="button" aria-label="Clear search" onClick={() => setQ('')}>
+                <Icon name="close" size={13} />
+              </button>
+            )}
+          </label>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        <div className="cat-strip scroll-none">
+          <button type="button" className="chip" aria-pressed={cat === null} onClick={() => setCat(null)}>
+            All types
+          </button>
+          {(Object.keys(CATEGORIES) as Category[]).map((c) => (
+            <button key={c} type="button" className="chip" aria-pressed={cat === c} style={{ ['--c' as string]: CATEGORIES[c] }} onClick={() => setCat(cat === c ? null : c)}>
+              <span className="dot" />
+              {c}
+            </button>
+          ))}
+        </div>
+        <div className="arsenal-body">
+          <nav ref={railRef} className={`pack-rail scroll-thin ${searching ? 'dim' : ''}`} aria-label="Weapon packs">
+            {packs.map((p, k) => (
+              <div key={p.id} className="contents">
+                {(k === 0 || packs[k - 1].era !== p.era) && <div className="rail-label">{p.era === 'classic' ? 'Classic' : 'Mobile'}</div>}
+                <button
+                  type="button"
+                  className="rail-item"
+                  aria-pressed={!searching && pack === p.id}
+                  style={{ ['--c' as string]: p.color }}
+                  onClick={() => {
+                    setPack(p.id)
+                    setQ('')
+                    setCat(null)
+                    setFocus('')
+                  }}
+                >
+                  <span className="dot" />
+                  <span className="truncate">{p.name}</span>
+                  <span className="num ml-auto text-[10px] opacity-60">{p.n}</span>
+                </button>
+              </div>
+            ))}
+          </nav>
+          <div className="arsenal-main">
+            <div className="arsenal-sub">
+              {searching ? (
+                <span>
+                  {list.length} match{list.length === 1 ? '' : 'es'}
+                  {list.length > shown.length ? ` · showing ${shown.length}` : ''}
+                </span>
+              ) : (
+                <>
+                  <button type="button" className="mini" aria-label="Previous pack" onClick={() => (setPack(packs[(packIdx - 1 + packs.length) % packs.length].id), setFocus(''))}>
+                    <Icon name="back" size={13} />
+                  </button>
+                  <span className="head text-slate-100" style={{ color: packs[packIdx]?.color }}>
+                    {packs[packIdx]?.mixed ? packs[packIdx].name : `${packs[packIdx]?.name} Pack`}
+                  </span>
+                  <button type="button" className="mini" aria-label="Next pack" onClick={() => (setPack(packs[(packIdx + 1) % packs.length].id), setFocus(''))}>
+                    <Icon name="next" size={13} />
+                  </button>
+                </>
+              )}
+            </div>
+            <div ref={listRef} className="arsenal-list scroll-thin">
+              {shown.map((d) => (
+                <WeaponRow key={d.id} id={d.id} showDesc showPack={searching} selected={onSelect ? d.id === current : d.id === detail} onClick={() => choose(d.id)} onFocus={() => setFocus(d.id)} />
+              ))}
+              {!shown.length && <p className="p-6 text-center text-sm text-slate-400">No weapons match that search.</p>}
+            </div>
+          </div>
+        </div>
+        {detail && (
+          <div className="arsenal-foot">
+            <WeaponDetail id={detail} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
