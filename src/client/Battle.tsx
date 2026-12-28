@@ -7,6 +7,7 @@ import type { MatchController } from './controller'
 import { Icon } from './icons'
 import { Renderer, TEAM } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
+import { onViewport, viewport } from './viewport'
 import { WeaponGlyph, WeaponIcon } from './WeaponIcon'
 
 function Repeat({ onStep, disabled, label, children }: { onStep: () => void; disabled: boolean; label: string; children: ReactNode }) {
@@ -162,12 +163,15 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     const r = new Renderer(cv)
     renderer.current = r
     const fit = () => {
+      const v = viewport()
       const top = hud.current ? hud.current.getBoundingClientRect().bottom : 0
-      r.resize(cv.clientWidth, cv.clientHeight, top, 0)
+      r.resize(cv.clientWidth, cv.clientHeight, top, 0, v.left, v.right)
       setPortrait(r.portrait)
     }
     const ro = new ResizeObserver(fit)
     ro.observe(cv)
+    if (hud.current) ro.observe(hud.current)
+    const unfollow = onViewport(fit)
     fit()
     let raf = 0
     let last = performance.now()
@@ -195,6 +199,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      unfollow()
       ctl.dispose()
       cv.removeEventListener('touchmove', prevent)
       cv.removeEventListener('gesturestart', prevent)
@@ -511,7 +516,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       {picker && can && !s.practice && <LoadoutPicker ctl={ctl} onClose={() => setPicker(false)} />}
 
       {menu && (
-        <div className="fade absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4" onClick={() => setMenu(false)}>
+        <div className="battle-modal pause-modal fade absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4" onClick={() => setMenu(false)}>
           <div className="glass glass-strong pop w-full max-w-xs space-y-2 p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Match menu">
             <h2 className="head mb-3 text-center text-xl">Paused</h2>
             <button className="btn btn-primary w-full" onClick={() => setMenu(false)}>
@@ -520,15 +525,15 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
             <button className="btn btn-ghost w-full" onClick={onExit}>
               <Icon name="home" size={16} /> Leave match
             </button>
-            <p className="hidden pt-2 text-center text-[11px] leading-relaxed text-slate-500 sm:block">←/→ angle · ↑/↓ power · ,/. move · A/Z weapon · Space fire</p>
+            <p className="keys-help hidden pt-2 text-center text-[11px] leading-relaxed text-slate-500 sm:block">←/→ angle · ↑/↓ power · ,/. move · A/Z weapon · Space fire</p>
           </div>
         </div>
       )}
 
       {s.over && !ctl.sim && (
-        <div className="fade absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm" data-testid="game-over">
-          <div className="glass glass-strong pop my-auto w-full max-w-md overflow-hidden">
-            <div className="px-6 pt-6 pb-5 text-center" style={{ background: `radial-gradient(120% 100% at 50% 0%, ${win === null ? 'rgba(255,255,255,.12)' : TEAM[win] + '40'}, transparent 70%)` }}>
+        <div className="battle-modal over-modal fade absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm" data-testid="game-over">
+          <div className="results glass glass-strong pop my-auto w-full max-w-md overflow-hidden">
+            <div className="results-head px-6 pt-6 pb-5 text-center" style={{ background: `radial-gradient(120% 100% at 50% 0%, ${win === null ? 'rgba(255,255,255,.12)' : TEAM[win] + '40'}, transparent 70%)` }}>
               {win === null ? (
                 <Icon name="trophy" size={32} className="mx-auto mb-3" />
               ) : (
@@ -539,7 +544,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                 {win === null ? "It's a tie!" : `${s.tanks[win].name} wins!`}
               </h2>
             </div>
-            <div className="space-y-4 px-6 pb-6">
+            <div className="results-body space-y-4 px-6 pb-6">
               <div className="grid grid-cols-2 gap-2">
                 {[0, 1].map((i) => (
                   <div key={i} className="well p-3 text-center" style={win === i ? { borderColor: TEAM[i] + '80' } : undefined}>

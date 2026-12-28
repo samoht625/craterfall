@@ -102,20 +102,20 @@ export function App() {
           <Backdrop theme={options.theme ?? 'auto'} hero />
           <div className="title-shade pointer-events-none fixed inset-0" />
           <div className="safe scroll-thin relative h-full overflow-y-auto">
-            <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-10 flex gap-2 sm:right-5">
-              <button className="icon-btn" aria-label="Browse arsenal" title="Browse arsenal" onClick={() => setCatalog(true)}>
-                <Icon name="book" />
-              </button>
-              <MuteButton />
-            </div>
             <div className="title-layout">
+              <div className="top-tools absolute z-10 flex gap-2">
+                <button className="icon-btn" aria-label="Browse arsenal" title="Browse arsenal" onClick={() => setCatalog(true)}>
+                  <Icon name="book" />
+                </button>
+                <MuteButton />
+              </div>
               <div className="title-brand rise" data-testid="title">
                 <h1 className="wordmark">
                   <span>Pocket</span>
                   <em>Tanks</em>
                 </h1>
                 <button className="brand-tag" onClick={() => setCatalog(true)}>
-                  <b className="num">{WEAPONS.length}</b> weapons <i>·</i> <b className="num">{VOLLEYS}</b> volleys <i>·</i> Highest score wins
+                  <span><b className="num">{WEAPONS.length}</b> weapons</span> <i>·</i> <span><b className="num">{VOLLEYS}</b> volleys</span> <i>·</i> <span>Highest score wins</span>
                 </button>
               </div>
 
@@ -148,7 +148,7 @@ export function App() {
                   <Icon name={cur.icon} size={15} />
                   <span className="head">{mode === 'online' ? 'Lobby setup' : mode === 'practice' ? 'Firing range' : 'Battle setup'}</span>
                 </div>
-                <div className="space-y-4 p-4">
+                <div className="brief-body space-y-4 p-4">
                   {mode === 'online' ? (
                     <OnlineSetup
                       name={name}
@@ -183,7 +183,7 @@ export function App() {
                           <Icon name="target" size={18} /> Start Practice
                         </button>
                       ) : (
-                        <div className="grid gap-2">
+                        <div className="start-actions grid gap-2">
                           <button className="btn btn-primary btn-lg w-full" onClick={() => startLocal(mode, false)}>
                             Weapon Shop Draft <Icon name="next" size={18} stroke={2.6} />
                           </button>
@@ -237,13 +237,13 @@ function MatchSettings({ options, setOptions }: { options: MatchOptions; setOpti
     <div className="well divide-y divide-white/6 overflow-hidden">
       {row('field', 'mountain', 'Battlefield', <><span className="capitalize">{options.terrain}</span> · {themeName(options.theme)} · {options.wind ? `Wind ${options.windSpeed}` : 'No wind'}</>)}
       {open === 'field' && (
-        <div className="fade p-3">
+        <div className="setting-panel fade p-3">
           <OptionsPanel value={options} onChange={setOptions} compact />
         </div>
       )}
       {row('packs', 'crate', 'Weapons', <>{packsLabel(options.packs)} · <span className="num">{arsenalSize(options.packs)}</span></>)}
       {open === 'packs' && (
-        <div className="fade p-3">
+        <div className="setting-panel fade p-3">
           <PackPicker value={options} onChange={setOptions} />
         </div>
       )}
@@ -257,10 +257,10 @@ function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
       <Backdrop theme="twilight" />
       <div className="pointer-events-none fixed inset-0 bg-[rgba(8,11,18,.55)]" />
       <div className="safe scroll-thin relative h-full overflow-y-auto">
-        <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-10 sm:right-5">
+        <div className="top-tools absolute z-10">
           <MuteButton />
         </div>
-        <div className={`mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'max-w-3xl' : 'max-w-md'}`}>{children}</div>
+        <div className={`shell mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'shell-wide max-w-3xl' : 'max-w-md'}`}>{children}</div>
       </div>
     </div>
   )
@@ -446,8 +446,8 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
   }
   return (
     <Shell wide>
-      <div className="glass glass-strong rise p-5 sm:p-7">
-        <div className="mb-5 flex items-center justify-between gap-2">
+      <div className="lobby glass glass-strong rise p-5 sm:p-7">
+        <div className="lobby-head mb-5 flex items-center justify-between gap-2">
           <div>
             <div className="eyebrow">Online Match</div>
             <h1 className="display text-2xl font-bold">Lobby</h1>
@@ -457,8 +457,8 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             {session.connected ? 'Connected' : 'Reconnecting…'}
           </span>
         </div>
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="well flex flex-col items-center p-5 text-center">
+        <div className="lobby-body grid gap-5 md:grid-cols-2">
+          <div className="lobby-code well flex flex-col items-center p-5 text-center">
             <div className="eyebrow mb-3">Room code</div>
             <div className="flex gap-2" data-testid="room-code">
               {room.code.split('').map((ch, i) => (
@@ -479,7 +479,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             </div>
             <p className="mt-3 text-xs break-all text-slate-500 select-all">{link}</p>
           </div>
-          <div className="flex flex-col gap-3">
+          <div className="lobby-seats flex flex-col gap-3">
             {[0, 1].map((i) => {
               const seat = room.seats[i]
               return (
@@ -515,7 +515,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             </div>
           </div>
         </div>
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+        <div className="lobby-actions mt-5 flex flex-col gap-2 sm:flex-row">
           {host ? (
             <>
               <button className="btn btn-primary flex-1 py-3.5!" disabled={!room.seats[1]} onClick={() => session.send({ t: 'start', quick: false })}>
@@ -534,7 +534,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
             Leave room
           </button>
         </div>
-        {session.error && <p className="mt-3 text-center text-sm text-rose-400">{session.error}</p>}
+        {session.error && <p className="lobby-error mt-3 text-center text-sm text-rose-400">{session.error}</p>}
       </div>
     </Shell>
   )

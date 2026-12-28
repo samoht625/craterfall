@@ -83,15 +83,15 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
   }
 
   return (
-    <div className="shop safe" data-testid="draft" style={{ ['--turn' as string]: color }}>
+    <div className="shop" data-testid="draft" style={{ ['--turn' as string]: color }}>
       <header className="shop-head">
         <button className="icon-btn" aria-label="Menu" onClick={onExit}>
           <Icon name="back" />
         </button>
-        <div className="min-w-0 flex-1">
+        <div className="shop-heading min-w-0 flex-1">
           <h1 className="head shop-title">Weapon Shop</h1>
           <div className="shop-meta">
-            <span className="num">
+            <span className="num shrink-0 whitespace-nowrap">
               Round {round}/{VOLLEYS}
             </span>
             <span className="pick-track" aria-hidden>
@@ -143,7 +143,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
       </div>
 
       <footer className="shop-foot">
-        <div className="min-w-0 flex-1">{detail && <WeaponDetail id={detail} />}</div>
+        <div className="shop-detail min-w-0 flex-1">{detail && <WeaponDetail id={detail} />}</div>
         <div className="shop-actions">
           <button className="btn btn-ghost" disabled={!canPick} onClick={() => pick(draft.pool[Math.floor(Math.random() * draft.pool.length)])}>
             <Icon name="dice" size={15} /> Random

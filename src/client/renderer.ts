@@ -45,6 +45,8 @@ export class Renderer {
   private ch = 1
   private insetTop = 0
   private insetBottom = 0
+  private insetLeft = 0
+  private insetRight = 0
   private cam: Cam = { scale: 1, ox: 0, oy: 0, cw: 1, ch: 1 }
   private anchor: Cam = { scale: 1, ox: 0, oy: 0, cw: 1, ch: 1 }
   private focusX = W / 2
@@ -74,18 +76,26 @@ export class Renderer {
   }
 
   get portrait() {
-    return this.cw < this.ch * 0.9
+    return this.cw - this.insetLeft - this.insetRight < this.ch * 0.9
   }
 
-  resize(cw: number, ch: number, top = 0, bottom = 0) {
+  resize(cw: number, ch: number, top = 0, bottom = 0, left = 0, right = 0) {
     this.cw = Math.max(1, cw)
     this.ch = Math.max(1, ch)
     this.insetTop = top
     this.insetBottom = bottom
+    this.insetLeft = left
+    this.insetRight = right
     this.dpr = Math.min(window.devicePixelRatio || 1, this.ambient ? 1.5 : 2)
-    this.canvas.width = Math.round(this.cw * this.dpr)
-    this.canvas.height = Math.round(this.ch * this.dpr)
+    const bw = Math.round(this.cw * this.dpr)
+    const bh = Math.round(this.ch * this.dpr)
+    if (this.canvas.width !== bw) this.canvas.width = bw
+    if (this.canvas.height !== bh) this.canvas.height = bh
     this.snap = true
+  }
+
+  private get midX() {
+    return (this.insetLeft + this.cw - this.insetRight) / 2
   }
 
   toWorld(cx: number, cy: number) {
@@ -148,9 +158,10 @@ export class Renderer {
       return
     }
 
+    const uw = Math.max(100, cw - this.insetLeft - this.insetRight)
     if (!this.portrait) {
       // Fill the width where possible while keeping the action clear of the HUD.
-      const fitW = cw / W
+      const fitW = uw / W
       const need = Math.max(260, lowest - peak + 170)
       scale = Math.min(fitW, avail / need, (ch / H) * 1.35)
       scale = Math.max(scale, Math.min(fitW, ch / H))
@@ -164,14 +175,16 @@ export class Renderer {
       return
     }
 
-    const fit = cw / W
-    const base = this.overview ? fit : Math.max(fit, Math.min(cw / 540, avail / 460))
+    const fit = uw / W
+    // Wider upright screens frame both tanks instead of following one.
+    const span2 = Math.abs(state.tanks[0].x - state.tanks[1].x) + 150
+    const base = this.overview ? fit : Math.max(fit, uw >= 540 ? Math.min(uw / span2, avail / 460) : Math.min(uw / 540, avail / 460))
     const active = state.tanks[state.turn]
     const other = state.tanks[1 - state.turn]
     const dir = other.x >= active.x ? 1 : -1
     scale = base
-    const vw = cw / base
-    fx = active.x + dir * vw * 0.3
+    const vw = uw / base
+    fx = uw >= 540 ? (active.x + other.x) / 2 : active.x + dir * vw * 0.3
     // Sit the tanks in the lower third of the open area.
     const restY = lowest - (avail * 0.3) / base
     fy = restY
@@ -205,14 +218,14 @@ export class Renderer {
         fy = this.focusY + (top + avail / 2 - ch / 2) / scale
       }
     }
-    const half = cw / 2 / scale
+    const half = uw / 2 / scale
     fx = half * 2 >= W ? W / 2 : clamp(fx, half - 20, W - half + 20)
     // Vertical: center the focus in the available area.
     const shift = (top + avail / 2 - ch / 2) / scale
     this.place(scale, fx, fy - shift, this.snap, sim ? 0.06 : 0.08)
     const aScale = base
     const aFy = restY - (top + avail / 2 - ch / 2) / aScale
-    this.anchor = { scale: aScale, ox: cw / 2 - (W / 2) * aScale, oy: ch / 2 - aFy * aScale, cw, ch }
+    this.anchor = { scale: aScale, ox: this.midX - (W / 2) * aScale, oy: ch / 2 - aFy * aScale, cw, ch }
   }
 
   private place(scale: number, fx: number, fy: number, snap: boolean, k = 0.1) {
@@ -226,7 +239,7 @@ export class Renderer {
       this.focusX += (fx - this.focusX) * k
       this.focusY += (fy - this.focusY) * k
     }
-    this.cam = { scale: this.zoom, ox: this.cw / 2 - this.focusX * this.zoom, oy: this.ch / 2 - this.focusY * this.zoom, cw: this.cw, ch: this.ch }
+    this.cam = { scale: this.zoom, ox: this.midX - this.focusX * this.zoom, oy: this.ch / 2 - this.focusY * this.zoom, cw: this.cw, ch: this.ch }
   }
 
   frame(view: View) {
@@ -309,8 +322,8 @@ export class Renderer {
     const mark = (x: number, y: number, color: string) => {
       const px = x * this.cam.scale + this.cam.ox
       const py = y * this.cam.scale + this.cam.oy
-      if (px >= -4 && px <= this.cw + 4 && py >= this.insetTop - 20) return
-      const mx = clamp(px, 14, this.cw - 14)
+      if (px >= this.insetLeft - 4 && px <= this.cw - this.insetRight + 4 && py >= this.insetTop - 20) return
+      const mx = clamp(px, this.insetLeft + 14, this.cw - this.insetRight - 14)
       const my = clamp(py, this.insetTop + 14, this.ch - this.insetBottom - 14)
       const a = Math.atan2(py - my, px - mx)
       c.save()

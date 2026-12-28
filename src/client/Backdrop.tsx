@@ -3,6 +3,7 @@ import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot, type ThemeId } fr
 import { dirOf } from '../shared/math'
 import { GRAVITY, launchSpeed } from '../shared/sim'
 import { Renderer, TEAM } from './renderer'
+import { onViewport } from './viewport'
 
 /** Live scenic battlefield behind the menus. */
 export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
@@ -32,6 +33,7 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
     }
     const ro = new ResizeObserver(fit)
     ro.observe(cv)
+    const unfollow = onViewport(fit)
     fit()
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     let shell: { x: number; y: number; vx: number; vy: number; i: number; trail: number[] } | null = null
@@ -99,6 +101,7 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      unfollow()
     }
   }, [])
 
