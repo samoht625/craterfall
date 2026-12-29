@@ -35,6 +35,7 @@ export class MatchController {
   private queue: Queued[] = []
   private after: { hash: number; state: Snapshot } | null = null
   private listeners = new Set<() => void>()
+  private aimListeners = new Set<() => void>()
   private aiTimer: number | null = null
   private rng = new Rng(Date.now() >>> 0)
   private aimTimer: number | null = null
@@ -56,6 +57,17 @@ export class MatchController {
   changed() {
     this.version++
     for (const l of this.listeners) l()
+    this.aimChanged()
+  }
+  /** Aim changes only notify the controls that show the aim. */
+  subscribeAim = (fn: () => void) => {
+    this.aimListeners.add(fn)
+    return () => this.aimListeners.delete(fn)
+  }
+  getAngle = () => this.angle
+  getPower = () => this.power
+  private aimChanged() {
+    for (const l of this.aimListeners) l()
   }
 
   get isCpuTurn() {
@@ -128,7 +140,7 @@ export class MatchController {
     if (!this.canAct) return
     this.angle = normAngle(angle)
     this.power = clamp(Math.round(power), 0, 100)
-    this.changed()
+    this.aimChanged()
     this.syncAim()
   }
 
@@ -159,8 +171,11 @@ export class MatchController {
     if (this.sim || seat !== this.state.turn) return
     this.angle = angle
     this.power = power
-    this.weapon = weapon
-    this.changed()
+    if (weapon === this.weapon) this.aimChanged()
+    else {
+      this.weapon = weapon
+      this.changed()
+    }
   }
 
   move(dir: -1 | 1) {

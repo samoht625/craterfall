@@ -7,7 +7,7 @@ import type { MatchController } from './controller'
 import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
 import { PowerControl } from './PowerControl'
-import { Renderer, TEAM } from './renderer'
+import { Renderer, TEAM, type View } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { onViewport, viewport } from './viewport'
 import { useTouch, WeaponInfoButton, weaponCard } from './WeaponCard'
@@ -130,6 +130,43 @@ function WindMeter({ wind, on }: { wind: number; on: boolean }) {
   )
 }
 
+const useAngle = (ctl: MatchController) => useSyncExternalStore(ctl.subscribeAim, ctl.getAngle)
+
+function AimDial({ ctl, color, disabled }: { ctl: MatchController; color: string; disabled: boolean }) {
+  const angle = useAngle(ctl)
+  return (
+    <>
+      <AngleDial angle={angle} color={color} disabled={disabled} onChange={(a) => ctl.setAim(a, ctl.power)} />
+      <div className="inst-col">
+        <div className="angle-readout">
+          <span className="lbl">Angle</span>
+          <span className="angle-val num" data-testid="angle">
+            {angle}°
+          </span>
+        </div>
+        <div className="turn-pair">
+          <Repeat label="Increase angle" title="Increase angle" disabled={disabled} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
+            <Icon name="turnLeft" size={22} />
+          </Repeat>
+          <Repeat label="Decrease angle" title="Decrease angle" disabled={disabled} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
+            <Icon name="turnRight" size={22} />
+          </Repeat>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function AimPower({ ctl, disabled }: { ctl: MatchController; disabled: boolean }) {
+  const power = useSyncExternalStore(ctl.subscribeAim, ctl.getPower)
+  return <PowerControl power={power} disabled={disabled} onStep={(d) => ctl.setAim(ctl.angle, ctl.power + d)} onChange={(p) => ctl.setAim(ctl.angle, p)} />
+}
+
+function AimPortrait({ ctl, i, right, rest }: { ctl: MatchController; i: number; right: boolean; rest: number | null }) {
+  const angle = useSyncExternalStore(ctl.subscribeAim, () => rest ?? ctl.angle)
+  return <TankPortrait i={i} right={right} width={112} angle={angle} />
+}
+
 interface Props {
   ctl: MatchController
   onExit: () => void
@@ -179,6 +216,8 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
         if (errors++ < 5) console.error(err)
       }
     }
+    const aim = { angle: 0, power: 0 }
+    const view: View = { state: ctl.state, sim: null, aim, showArc: false }
     const loop = (now: number) => {
       // Queue the next frame first so one failed frame cannot freeze the match.
       raf = requestAnimationFrame(loop)
@@ -199,7 +238,13 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
           if (evs.some((e) => e.type === 'score')) ctl.changed()
         }
       }
-      guard(() => r.frame({ state: ctl.state, sim: ctl.sim, aim: { angle: ctl.angle, power: ctl.power }, showArc: ctl.canAct || dragging.current, weapon: ctl.weapon }, dt / step))
+      aim.angle = ctl.angle
+      aim.power = ctl.power
+      view.state = ctl.state
+      view.sim = ctl.sim
+      view.showArc = ctl.canAct || dragging.current
+      view.weapon = ctl.weapon
+      guard(() => r.frame(view, dt / step))
     }
     raf = requestAnimationFrame(loop)
     ctl.resume()
@@ -325,7 +370,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     const on = s.turn === i && !s.over
     return (
       <div className={`side ${i !== left ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i], gridArea: i !== left ? 'p2' : 'p1' }} aria-hidden>
-        <TankPortrait i={i} right={i !== left} width={112} angle={on ? ctl.angle : t.angle} />
+        <AimPortrait ctl={ctl} i={i} right={i !== left} rest={on ? null : t.angle} />
         <div className="side-name head">{t.name}</div>
       </div>
     )
@@ -410,26 +455,10 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
           {side(0)}
 
           <div className={`inst inst-angle ${can ? '' : 'off'}`} style={{ gridArea: 'angle' }} role="group" aria-label="Angle">
-            <AngleDial angle={ctl.angle} color={team} disabled={!can} onChange={(a) => ctl.setAim(a, ctl.power)} />
-            <div className="inst-col">
-              <div className="angle-readout">
-                <span className="lbl">Angle</span>
-                <span className="angle-val num" data-testid="angle">
-                  {ctl.angle}°
-                </span>
-              </div>
-              <div className="turn-pair">
-                <Repeat label="Increase angle" title="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
-                  <Icon name="turnLeft" size={22} />
-                </Repeat>
-                <Repeat label="Decrease angle" title="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
-                  <Icon name="turnRight" size={22} />
-                </Repeat>
-              </div>
-            </div>
+            <AimDial ctl={ctl} color={team} disabled={!can} />
           </div>
 
-          <PowerControl power={ctl.power} disabled={!can} onStep={(d) => ctl.setAim(ctl.angle, ctl.power + d)} onChange={(p) => ctl.setAim(ctl.angle, p)} />
+          <AimPower ctl={ctl} disabled={!can} />
 
           <div className="fire-bay" style={{ gridArea: 'fire' }}>
             <button className={`fire ${can ? 'ready' : ''} ${firing ? 'firing' : ''}`} disabled={!can} onClick={() => ctl.fire()} data-testid="fire">

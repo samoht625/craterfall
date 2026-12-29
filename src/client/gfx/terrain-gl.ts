@@ -169,6 +169,12 @@ export class GpuTerrain {
   private scale = 1
   private disposed = false
   private size = ''
+  /** World rectangles whose shading changed since the buffer was last drawn. */
+  private dirty: [number, number, number, number][] = []
+  private full = true
+  private view = ''
+  private colSnap = new Float32Array(0)
+  private shadedTop = 0
 
   private constructor(cv: HTMLCanvasElement, gl: WebGL2RenderingContext) {
     this.canvas = cv
@@ -352,6 +358,8 @@ export class GpuTerrain {
       this.check()
     }
     this.rev++
+    this.full = true
+    this.fieldFull = true
   }
 
   private uploadStatic() {
@@ -380,9 +388,143 @@ export class GpuTerrain {
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[2])
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.cols.count, 1, 0, gl.RGBA, gl.FLOAT, this.cols.data)
+    this.colSnap = this.cols.data.slice()
+    this.full = true
+    this.fieldFull = true
+  }
+
+  /** Marks a world rectangle for re-shading, padded by how far the shader samples. */
+  private mark(x0: number, y0: number, x1: number, y1: number) {
+    if (this.field2d && !this.fieldFull) {
+      if (this.fieldDirty.length >= 8) {
+        const q = this.fieldDirty[0]
+        q[0] = Math.min(q[0], x0)
+        q[1] = Math.min(q[1], y0)
+        q[2] = Math.max(q[2], x1)
+        q[3] = Math.max(q[3], y1)
+      } else this.fieldDirty.push([x0, y0, x1, y1])
+    }
+    if (this.full) return
+    // Past the edges the shader repeats the border texels.
+    const r: [number, number, number, number] = [x0 <= 0 ? -1e5 : x0, y0 <= 0 ? -1e5 : y0, x1 >= W - 1 ? 1e5 : x1, y1 >= H - 1 ? 1e5 : y1]
+    for (const q of this.dirty) {
+      if (r[0] <= q[2] + 8 && r[2] >= q[0] - 8 && r[1] <= q[3] + 8 && r[3] >= q[1] - 8) {
+        q[0] = Math.min(q[0], r[0])
+        q[1] = Math.min(q[1], r[1])
+        q[2] = Math.max(q[2], r[2])
+        q[3] = Math.max(q[3], r[3])
+        return
+      }
+    }
+    if (this.dirty.length >= 6) {
+      const q = this.dirty[0]
+      q[0] = Math.min(q[0], r[0])
+      q[1] = Math.min(q[1], r[1])
+      q[2] = Math.max(q[2], r[2])
+      q[3] = Math.max(q[3], r[3])
+      return
+    }
+    this.dirty.push(r)
   }
 
   uploadCols() {
+    const d = this.cols.data
+    const snap = this.colSnap
+    if (snap.length !== d.length) this.full = true
+    // The world image needs the same column changes even when the screen image is due a full redraw.
+    const screenFull = this.full
+    if (screenFull && this.field2d && !this.fieldFull && snap.length === d.length) this.full = false
+    if (!this.full) {
+      let any = false
+      const count = this.cols.count
+      const ox = this.cols.x0
+      // Columns are grouped into runs so a change re-shades only the rows it can reach.
+      let i = 0
+      while (i < count) {
+        const o = i * 4
+        if (d[o] === snap[o] && d[o + 1] === snap[o + 1] && d[o + 2] === snap[o + 2] && d[o + 3] === snap[o + 3]) {
+          i++
+          continue
+        }
+        any = true
+        const a = i
+        let crust = false
+        let wall = false
+        let top = Infinity
+        let low = -Infinity
+        let wallTop = Infinity
+        let gap = 0
+        let b = i
+        while (i < count && gap < 12) {
+          const q = i * 4
+          if (d[q] !== snap[q] || d[q + 1] !== snap[q + 1]) {
+            this.full = true
+            break
+          }
+          const cb = d[q + 2] !== snap[q + 2]
+          const ca = d[q + 3] !== snap[q + 3]
+          if (cb || ca) {
+            gap = 0
+            b = i
+            if (cb) crust = true
+            if (ca) {
+              wall = true
+              wallTop = Math.min(wallTop, d[q + 3], snap[q + 3])
+            }
+            snap[q + 2] = d[q + 2]
+            snap[q + 3] = d[q + 3]
+          } else gap++
+          i++
+        }
+        if (this.full) break
+        const l = Math.max(0, a - 11)
+        const r = Math.min(count - 1, b + 11)
+        let steep = 1
+        for (let j = l; j <= r; j++) {
+          const t = d[j * 4]
+          if (t < top) top = t
+          if (t > low) low = t
+          const sl = Math.abs(d[Math.min(count - 1, j + 2) * 4] - d[Math.max(0, j - 2) * 4]) / 4
+          steep = Math.max(steep, Math.sqrt(1 + sl * sl))
+        }
+        let y0 = Infinity
+        let y1 = -Infinity
+        if (crust) {
+          y0 = top - 6 * steep - 2
+          y1 = low + 36 * steep + 2
+        }
+        if (wall) {
+          // The back wall only shows where the ground in front of it is open.
+          const wa = Math.max(0, l + ox)
+          const wb = Math.min(W - 1, r + ox)
+          let deep = -1
+          for (let y = H - 1; y >= 0 && deep < 0; y--) {
+            const row = y * W
+            for (let x = wa; x <= wb; x++) {
+              if (this.field[(row + x) * 4] < 200) {
+                deep = y
+                break
+              }
+            }
+          }
+          if (deep >= 0) {
+            y0 = Math.min(y0, Math.max(top, wallTop) - 3)
+            y1 = Math.max(y1, deep + 3)
+          }
+        }
+        if (y1 > y0) {
+          this.mark(l + ox, y0, r + ox, y1)
+        }
+      }
+      if (this.full) {
+        snap.set(d)
+        this.fieldFull = true
+      } else if (!any) {
+        this.full = screenFull
+        return
+      }
+      if (screenFull) this.full = true
+    } else if (snap.length === d.length) snap.set(d)
     this.rev++
     if (this.lost) return
     const gl = this.gl
@@ -540,6 +682,11 @@ export class GpuTerrain {
     const field = this.field
     const corr = this.corr
     const corrC = this.corrC
+    let cx0 = W
+    let cy0 = H
+    let cx1 = -1
+    let cy1 = -1
+    const mat = this.mat
     for (let wy = oy0; wy <= oy1; wy++) {
       const row = (wy - sy0) * sw - sx0
       const srow = wy * W
@@ -552,15 +699,27 @@ export class GpuTerrain {
           if (keep < 0) keep = 0
         }
         const q = o << 2
-        field[q] = byte((fine[i] + corr[o] * keep) / (FINE * 2) + 0.5)
-        field[q + 1] = byte((sd[i] + corrC[o] * keep) / (COARSE * 2) + 0.5)
-        field[q + 2] = anyScorch ? byte(scorch[i] * 3.2) : 0
-        field[q + 3] = anyLoose ? byte(loose[i]) : 0
-        this.mat[o] = src[o]
+        const f0 = byte((fine[i] + corr[o] * keep) / (FINE * 2) + 0.5) | 0
+        const f1 = byte((sd[i] + corrC[o] * keep) / (COARSE * 2) + 0.5) | 0
+        const f2 = anyScorch ? byte(scorch[i] * 3.2) | 0 : 0
+        const f3 = anyLoose ? byte(loose[i]) | 0 : 0
+        const m = src[o]
+        if (field[q] === f0 && field[q + 1] === f1 && field[q + 2] === f2 && field[q + 3] === f3 && mat[o] === m) continue
+        field[q] = f0
+        field[q + 1] = f1
+        field[q + 2] = f2
+        field[q + 3] = f3
+        mat[o] = m
+        if (wx < cx0) cx0 = wx
+        if (wx > cx1) cx1 = wx
+        if (wy < cy0) cy0 = wy
+        cy1 = wy
       }
     }
+    if (cx1 < 0) return
+    this.mark(cx0 - 5, cy0 - 5, cx1 + 5, cy1 + 5)
     this.rev++
-    if (!this.lost) this.uploadField(ox0, oy0, ox1, oy1)
+    if (!this.lost) this.uploadField(cx0, cy0, cx1, cy1)
   }
 
   /** Offset that turns the blocky generated hillside into a smooth curve. */
@@ -635,6 +794,167 @@ export class GpuTerrain {
     if (this.uploads++ === 0) this.check()
   }
 
+  /** Device rectangles re-shaded since they were last taken. */
+  shaded: [number, number, number, number][] = []
+  /** Whether the whole buffer was re-shaded since `shaded` was last taken. */
+  shadedAll = true
+
+  /** Terrain shaded once in world space, so a panning camera only shades what it uncovers. */
+  private field2d: HTMLCanvasElement | null = null
+  private fieldK = 0
+  private fieldPx = 0
+  private fieldPy = 0
+  /** Set by the caller while the zoom is changing. */
+  zooming = false
+  private fieldTop = 0
+  private fieldRev = -1
+  /** Which columns of tiles of the world image hold current shading. */
+  private held = new Uint8Array(0)
+  private heldN = 0
+  private fieldDirty: [number, number, number, number][] = []
+  private fieldFull = true
+
+  /** Whether the world image can serve a view at this scale. */
+  private fieldFits(k: number, cw: number) {
+    if (this.scenic) return false
+    const w = Math.ceil(W * k)
+    const h = Math.ceil((H - Math.max(0, this.topRow - 4)) * k)
+    return w <= 4096 && h <= 4096 && w * h <= 8_000_000 && w > cw + 1
+  }
+
+  /**
+   * Brings the world image up to date for the columns a view shows and returns it
+   * with the device position of its origin, or null when it cannot serve the view.
+   */
+  world(cw: number, ch: number, m: DOMMatrix): { cv: HTMLCanvasElement; x: number; y: number } | null {
+    if (this.lost) return null
+    if (this.gl.isContextLost()) {
+      this.markLost()
+      return null
+    }
+    const k = m.a
+    if (!(k > 0) || !Number.isFinite(k + m.e + m.f)) return null
+    const T = 64
+    const scale = k
+    if (this.zooming) return null
+    if (!this.fieldFits(scale, cw)) {
+      if (this.field2d) {
+        this.field2d.width = this.field2d.height = 0
+        this.field2d = null
+        this.fieldDirty.length = 0
+      }
+      return null
+    }
+    const top = Math.max(0, Math.floor((this.topRow - 4) * scale))
+    const w = Math.ceil(W * scale) + 1
+    const h = Math.ceil(H * scale) + 1 - top
+    if (h <= 0) return null
+    const px = m.e - Math.floor(m.e)
+    const py = m.f - Math.floor(m.f)
+    if (!this.field2d || scale !== this.fieldK || px !== this.fieldPx || py !== this.fieldPy || top < this.fieldTop || this.fieldFull) {
+      this.fieldPx = px
+      this.fieldPy = py
+      const cv = (this.field2d ??= document.createElement('canvas'))
+      if (cv.width !== w) cv.width = w
+      if (cv.height !== h) cv.height = h
+      this.fieldK = scale
+      this.fieldTop = top
+      this.heldN = Math.ceil(w / T)
+      this.held = new Uint8Array(this.heldN)
+      this.fieldFull = false
+      this.fieldDirty.length = 0
+      this.fieldRev = this.rev
+    }
+    const cv = this.field2d
+    const g = cv.getContext('2d')!
+    const x = Math.floor(m.e)
+    const y = Math.floor(m.f) + this.fieldTop
+    // Columns of the world image the view shows, with a margin for screen shake.
+    const c0 = clamp(Math.floor((-x - 48) / T), 0, this.heldN)
+    const c1 = clamp(Math.ceil((cw - x + 48) / T), 0, this.heldN)
+    if (this.fieldRev !== this.rev) {
+      this.fieldRev = this.rev
+      for (const [x0, y0, x1, y1] of this.fieldDirty) {
+        const l = clamp(Math.floor(x0 * scale) - 2, 0, w)
+        const r = clamp(Math.ceil((x1 + 1) * scale) + 2, 0, w)
+        const t = clamp(Math.floor(y0 * scale) - 2 - this.fieldTop, 0, cv.height)
+        const b = clamp(Math.ceil((y1 + 1) * scale) + 2 - this.fieldTop, 0, cv.height)
+        if (r <= l || b <= t) continue
+        const ta = Math.floor(l / T)
+        const tb = Math.ceil(r / T)
+        for (let i = ta; i < tb; i++) if (i < c0 || i >= c1) this.held[i] = 0
+        const va = Math.max(l, c0 * T)
+        const vb = Math.min(r, c1 * T)
+        if (vb > va) {
+          this.fillField(g, va, t, vb, b)
+          this.changed(va + x, t + y, vb + x, b + y, cw, ch)
+        }
+      }
+      this.fieldDirty.length = 0
+    }
+    for (let i = c0; i < c1; ) {
+      if (this.held[i]) {
+        i++
+        continue
+      }
+      let j = i
+      // Shade a little past the view so a pan does not refill every few frames.
+      if (i === c0) while (i > 0 && i > c0 - 3 && !this.held[i - 1]) this.held[--i] = 1
+      while (j < this.heldN && !this.held[j] && (j < c1 || j < c1 + 3)) this.held[j++] = 1
+      const l = i * T
+      const r = Math.min(w, j * T)
+      this.fillField(g, l, 0, r, cv.height)
+      this.changed(l + x, y, r + x, y + cv.height, cw, ch)
+      i = j
+    }
+    return { cv, x, y }
+  }
+
+  private changed(x0: number, y0: number, x1: number, y1: number, cw: number, ch: number) {
+    if (this.shadedAll) return
+    if (this.shaded.length > 16) this.shadedAll = true
+    else this.shaded.push([clamp(Math.floor(x0), 0, cw), clamp(Math.floor(y0), 0, ch), clamp(Math.ceil(x1), 0, cw), clamp(Math.ceil(y1), 0, ch)])
+  }
+
+  /** Shades a rectangle of the world image through the drawing buffer. */
+  private fillField(g: CanvasRenderingContext2D, l: number, t: number, r: number, b: number) {
+    const gl = this.gl
+    const cv = this.canvas
+    // A drawing buffer near the size of the patch keeps the copy out of it cheap.
+    const bw = Math.min(this.maxSide, Math.max(256, Math.ceil((r - l) / 256) * 256))
+    const bh = Math.min(this.maxSide, Math.max(256, Math.ceil((b - t) / 256) * 256))
+    if (cv.width < bw || cv.height < bh || cv.width * cv.height > bw * bh * 4) {
+      cv.width = bw
+      cv.height = bh
+      if (gl.drawingBufferWidth !== bw || gl.drawingBufferHeight !== bh) throw new Error('WebGL drawing buffer too small')
+    }
+    // The screen-sized image is gone now.
+    this.last = ''
+    this.view = ''
+    this.size = ''
+    this.full = true
+    this.dirty.length = 0
+    const W0 = cv.width
+    const H0 = cv.height
+    gl.viewport(0, 0, W0, H0)
+    gl.useProgram(this.prog)
+    gl.uniform2f(this.u('uRes'), W0, H0)
+    gl.enable(gl.SCISSOR_TEST)
+    gl.clearColor(0, 0, 0, 0)
+    for (let y = t; y < b; y += H0) {
+      for (let x = l; x < r; x += W0) {
+        const w = Math.min(W0, r - x)
+        const h = Math.min(H0, b - y)
+        gl.uniform3f(this.u('uView'), this.fieldPx - x, this.fieldPy - (y + this.fieldTop), this.fieldK)
+        gl.scissor(0, H0 - h, w, h)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        g.clearRect(x, y, w, h)
+        g.drawImage(cv, 0, 0, w, h, x, y, w, h)
+      }
+    }
+  }
+
   /** `rest` is the unshaken view: during a screen shake the image shaded for it is only shifted. */
   draw(c: CanvasRenderingContext2D, rest?: DOMMatrix) {
     if (this.lost) return
@@ -647,12 +967,112 @@ export class GpuTerrain {
     const ch = target.height
     const now = c.getTransform()
     const m = rest ?? now
-    if (cw <= 0 || ch <= 0 || !(m.a > 0) || !Number.isFinite(m.a + m.e + m.f)) return
-    const key = `${cw},${ch},${m.a.toFixed(4)},${m.e.toFixed(1)},${m.f.toFixed(1)},${this.rev}`
+    const img = this.world(cw, ch, m)
+    if (img) {
+      c.save()
+      try {
+        c.setTransform(1, 0, 0, 1, 0, 0)
+        if (rest && now.a !== m.a) {
+          const f = now.a / m.a
+          c.imageSmoothingQuality = 'low'
+          c.drawImage(img.cv, now.e - this.fieldPx * f, now.f + (this.fieldTop - this.fieldPy) * f, img.cv.width * f, img.cv.height * f)
+        } else {
+          c.imageSmoothingEnabled = false
+          const ix = Math.round(now.e - this.fieldPx)
+          const iy = Math.round(now.f - this.fieldPy) + this.fieldTop
+          const l = clamp(-ix, 0, img.cv.width)
+          const r = clamp(cw - ix, 0, img.cv.width)
+          const t = clamp(-iy, 0, img.cv.height)
+          const b = clamp(ch - iy, 0, img.cv.height)
+          if (r > l && b > t) c.drawImage(img.cv, l, t, r - l, b - t, ix + l, iy + t, r - l, b - t)
+        }
+      } finally {
+        c.restore()
+      }
+      return
+    }
+    const top = this.shade(cw, ch, m)
+    if (top < 0) return
+    const w = this.canvas.width
+    const h = this.canvas.height
+    c.save()
+    try {
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      if (rest) {
+        const f = now.a / m.a
+        const dx = now.e - m.e * f
+        const dy = now.f - m.f * f
+        const ky = ch / h
+        const st = Math.floor(top / ky)
+        const x = dx
+        const y = dy + st * ky * f
+        const dw = cw * f
+        const dh = (h - st) * ky * f
+        c.imageSmoothingQuality = 'low'
+        c.drawImage(this.canvas, 0, st, w, h - st, x, y, dw, dh)
+        // Extend the outermost pixels over any edge the shake uncovers.
+        if (x > 0) c.drawImage(this.canvas, 0, st, 1, h - st, 0, y, x + 1, dh)
+        if (x + dw < cw) c.drawImage(this.canvas, w - 1, st, 1, h - st, x + dw - 1, y, cw - x - dw + 1, dh)
+        if (y + dh < ch) c.drawImage(this.canvas, 0, h - 1, w, 1, Math.min(0, x), y + dh - 1, Math.max(cw, dw) + Math.abs(x), ch - y - dh + 1)
+      } else if (w === cw && h === ch) {
+        c.imageSmoothingEnabled = false
+        c.drawImage(this.canvas, 0, top, w, h - top, 0, top, w, h - top)
+      } else {
+        const st = Math.floor((top * h) / ch)
+        c.drawImage(this.canvas, 0, st, w, h - st, 0, (st * ch) / h, cw, ch - (st * ch) / h)
+      }
+    } finally {
+      c.restore()
+    }
+  }
+
+  /** Shades the buffer for a view and returns the first device row it covers, or -1. */
+  shade(cw: number, ch: number, m: DOMMatrix) {
+    if (this.lost) return -1
+    if (this.gl.isContextLost()) {
+      this.markLost()
+      return -1
+    }
+    if (cw <= 0 || ch <= 0 || !(m.a > 0) || !Number.isFinite(m.a + m.e + m.f)) return -1
+    const view = `${cw},${ch},${m.a.toFixed(4)},${m.e.toFixed(1)},${m.f.toFixed(1)}`
+    const key = `${view},${this.rev}`
     const top = clamp(Math.floor(m.f + (this.topRow - 4) * m.a), 0, ch)
-    if (top >= ch) return
-    if (key !== this.last) {
+    if (top >= ch) return -1
+    if (key !== this.last && this.last && view === this.view && !this.full && top >= this.shadedTop) {
       this.last = key
+      const gl = this.gl
+      const w = this.canvas.width
+      const h = this.canvas.height
+      const kx = w / cw
+      const ky = h / ch
+      const floorTop = h - clamp(h - Math.floor(top * ky) + 1, 1, h)
+      gl.viewport(0, 0, w, h)
+      gl.useProgram(this.prog)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.clearColor(0, 0, 0, 0)
+      const s = m.a * kx
+      const ex = m.e * kx
+      const ey = m.f * ky
+      for (const [x0, y0, x1, y1] of this.dirty) {
+        const l = clamp(Math.floor(ex + x0 * s) - 2, 0, w)
+        const r = clamp(Math.ceil(ex + (x1 + 1) * s) + 2, 0, w)
+        const t = clamp(Math.floor(ey + y0 * s) - 2, floorTop, h)
+        const b = clamp(Math.ceil(ey + (y1 + 1) * s) + 2, floorTop, h)
+        if (r <= l || b <= t) continue
+        gl.scissor(l, h - b, r - l, b - t)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        this.changed(l / kx, t / ky, r / kx, b / ky, cw, ch)
+      }
+      this.dirty.length = 0
+    } else if (key !== this.last) {
+      this.last = key
+      this.view = view
+      this.full = false
+      this.dirty.length = 0
+      this.shadedTop = top
+      this.shadedAll = true
+      this.shaded.length = 0
       const gl = this.gl
       if (this.size !== `${cw}x${ch}`) {
         this.size = `${cw}x${ch}`
@@ -688,37 +1108,7 @@ export class GpuTerrain {
       gl.scissor(0, 0, w, clamp(h - Math.floor(top * ky) + 1, 1, h))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
-    const w = this.canvas.width
-    const h = this.canvas.height
-    c.save()
-    try {
-      c.setTransform(1, 0, 0, 1, 0, 0)
-      if (rest) {
-        const f = now.a / m.a
-        const dx = now.e - m.e * f
-        const dy = now.f - m.f * f
-        const ky = ch / h
-        const st = Math.floor(top / ky)
-        const x = dx
-        const y = dy + st * ky * f
-        const dw = cw * f
-        const dh = (h - st) * ky * f
-        c.imageSmoothingQuality = 'low'
-        c.drawImage(this.canvas, 0, st, w, h - st, x, y, dw, dh)
-        // Extend the outermost pixels over any edge the shake uncovers.
-        if (x > 0) c.drawImage(this.canvas, 0, st, 1, h - st, 0, y, x + 1, dh)
-        if (x + dw < cw) c.drawImage(this.canvas, w - 1, st, 1, h - st, x + dw - 1, y, cw - x - dw + 1, dh)
-        if (y + dh < ch) c.drawImage(this.canvas, 0, h - 1, w, 1, Math.min(0, x), y + dh - 1, Math.max(cw, dw) + Math.abs(x), ch - y - dh + 1)
-      } else if (w === cw && h === ch) {
-        c.imageSmoothingEnabled = false
-        c.drawImage(this.canvas, 0, top, w, h - top, 0, top, w, h - top)
-      } else {
-        const st = Math.floor((top * h) / ch)
-        c.drawImage(this.canvas, 0, st, w, h - st, 0, (st * ch) / h, cw, ch - (st * ch) / h)
-      }
-    } finally {
-      c.restore()
-    }
+    return top
   }
 
   dispose() {
@@ -727,5 +1117,7 @@ export class GpuTerrain {
     // Release the backing store at once; iOS keeps a tight budget for canvas memory.
     this.canvas.width = 1
     this.canvas.height = 1
+    if (this.field2d) this.field2d.width = this.field2d.height = 0
+    this.field2d = null
   }
 }

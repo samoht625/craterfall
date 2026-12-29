@@ -7,9 +7,11 @@ import { isTracer } from './armory'
 import { audio } from './audio'
 import { clampCam, coverScale, finite, safeScale, shakeCam } from './camera'
 import { BIOMES, TEAM, mix, rgba, type Biome } from './gfx/biome'
+import { Tiles, release, sized } from './gfx/cache'
 import { Fx } from './gfx/fx'
+import { Layers } from './gfx/layers'
 import { SkyLayer, type Cam } from './gfx/sky'
-import { drawTank, visualPivot, type TankPose } from './gfx/tank'
+import { TankCache, visualPivot, type TankPose } from './gfx/tank'
 import { TerrainLayer } from './gfx/terrain'
 
 export { TEAM }
@@ -84,9 +86,26 @@ export class Renderer {
   ambient = false
   /** Vertical fraction of the viewport where the ambient tanks sit. */
   ambientLine = 0.8
+  private tanks = [new TankCache(), new TankCache()]
+  private layers: Layers | null
+  private groundKey = ''
+  private lowDirty = new Tiles()
+  /** Props, terrain and dressing composited for a resting camera. */
+  private ground: HTMLCanvasElement | null = null
+  private lowTop = 0
+  private cssM = new DOMMatrix()
+  private touchLow = (x0: number, y0: number, x1: number, y1: number) => this.lowDirty.add(x0, y0, x1, y1)
+  private shadeCol = ''
+  private view2d: DOMMatrix = new DOMMatrix()
+  private restM: DOMMatrix = new DOMMatrix()
+  private lastK = 0
+  private snapped = false
+  private phase = { k: 0, x: 0, y: 0 }
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
+    this.layers = Layers.create(canvas)
+    this.fx.attach(this.layers)
     this.fx.muzzleShift = (i) => {
       const p = this.poses[i]
       if (!p) return { x: 0, y: 0 }
@@ -99,6 +118,11 @@ export class Renderer {
   dispose() {
     this.terrain.dispose()
     this.sky.dispose()
+    this.fx.dispose()
+    for (const t of this.tanks) t.dispose()
+    this.layers?.dispose()
+    release(this.ground)
+    this.ground = null
   }
 
   private publish() {
@@ -152,6 +176,8 @@ export class Renderer {
     this.terrain.scenic = this.ambient
     this.terrain.setup(state, this.biome, this.sky.lightDir)
     state.terrain.dirty = null
+    this.shadeCol = mix(this.biome.ridges[3], '#0a0d16', 0.4)
+    this.groundKey = ''
     this.fx.reset(this.biome)
     this.fx.bind(state)
     state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
@@ -335,6 +361,25 @@ export class Renderer {
     this.zoom = this.cam.scale
     this.focusX = (this.midX - this.cam.ox) / this.zoom
     this.focusY = (ch / 2 - this.cam.oy) / this.zoom
+    // A view that pans moves in whole device pixels, so cached images can follow it pixel for pixel.
+    const c = this.cam
+    const d = this.dpr
+    this.snapped = !this.ambient && W * c.scale > cw + 0.5
+    if (this.snapped) {
+      const ph = this.phase
+      if (ph.k !== c.scale * d) {
+        ph.k = c.scale * d
+        ph.x = Math.round((c.ox * d - Math.floor(c.ox * d)) * 256) / 256
+        ph.y = Math.round((c.oy * d - Math.floor(c.oy * d)) * 256) / 256
+      }
+      let x = Math.round(c.ox * d - ph.x) + ph.x
+      let y = Math.round(c.oy * d - ph.y) + ph.y
+      if (x > 0) x -= 1
+      if (x < (cw - W * c.scale) * d) x += 1
+      if (y < (ch - H * c.scale) * d) y += 1
+      c.ox = x / d
+      c.oy = y / d
+    }
   }
 
   private bound(scale: number, fx: number, fy: number): Cam {
@@ -375,28 +420,49 @@ export class Renderer {
     }
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     const wind = state.wind
-    this.sky.draw(c, this.cam, this.time, wind, this.anchor)
-
+    this.fx.dpr = dpr
+    this.layers?.begin(this.canvas.width, this.canvas.height, dpr)
     const sh = clamp(finite(this.fx.shake, 0), 0, 10)
     const sx = sh ? Math.sin(this.time * 1.7) * sh * 0.6 : 0
     const sy = sh ? Math.cos(this.time * 2.3) * sh * 0.6 : 0
     this.fx.shake = sh < 0.15 ? 0 : sh * 0.88
     const cam = this.ambient ? this.cam : shakeCam(this.cam, sx, sy, sh * 0.6)
     const k = dpr * cam.scale
-    c.setTransform(k, 0, 0, k, dpr * cam.ox, dpr * cam.oy)
     const x0 = -cam.ox / cam.scale
     const x1 = (this.cw - cam.ox) / cam.scale
     const y0 = -cam.oy / cam.scale
     const y1 = (this.ch - cam.oy) / cam.scale
-
-    this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
+    const quality: ImageSmoothingQuality = dpr > 2 ? 'medium' : 'high'
+    const world = this.view2d
+    const rest = this.restM
+    rest.a = rest.d = dpr * this.cam.scale
+    const ph = this.phase
+    const snap = this.snapped
+    rest.e = snap ? Math.round(dpr * this.cam.ox - ph.x) + ph.x : dpr * this.cam.ox
+    rest.f = snap ? Math.round(dpr * this.cam.oy - ph.y) + ph.y : dpr * this.cam.oy
+    const shaken = cam !== this.cam
+    const whole = snap && cam.scale === this.cam.scale
+    world.a = world.d = k
+    world.e = whole ? rest.e + Math.round(dpr * (cam.ox - this.cam.ox)) : dpr * cam.ox
+    world.f = whole ? rest.f + Math.round(dpr * (cam.oy - this.cam.oy)) : dpr * cam.oy
+    this.terrain.setZooming(rest.a !== this.lastK)
+    this.lastK = rest.a
+    if (!this.composeScenery(state, rest, world, x0, x1, y0, y1, quality, shaken)) {
+      this.groundKey = ''
+      c.setTransform(dpr, 0, 0, dpr, 0, 0)
+      this.sky.draw(c, this.cam, this.time, wind, this.anchor, this.sky.plated)
+      c.setTransform(world)
+      this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
+      c.imageSmoothingEnabled = true
+      c.imageSmoothingQuality = quality
+      this.terrain.drawBackProps(c, x0, x1, this.time, wind, state.tanks)
+      this.terrain.draw(c, { x0, x1, y1 }, shaken ? rest : undefined)
+      this.terrain.drawDressing(c, x0, x1, this.time, wind)
+    }
+    c.setTransform(world)
     c.imageSmoothingEnabled = true
-    c.imageSmoothingQuality = dpr > 2 ? 'medium' : 'high'
-    this.terrain.drawBackProps(c, x0, x1, this.time, wind, state.tanks)
-    const rest = cam === this.cam ? undefined : new DOMMatrix([dpr * this.cam.scale, 0, 0, dpr * this.cam.scale, dpr * this.cam.ox, dpr * this.cam.oy])
-    this.terrain.draw(c, { x0, x1, y1 }, rest)
+    c.imageSmoothingQuality = quality
     if (this.time % 30 === 0) this.publish()
-    this.terrain.drawDressing(c, x0, x1, this.time, wind)
     this.fx.drawEmbers(c, state)
 
     for (let i = 0; i < 2; i++) this.drawTank(state, i, view)
@@ -415,7 +481,10 @@ export class Renderer {
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     this.sky.drawFlare(c, this.cam, this.anchor)
     if (!this.ambient) this.drawOffscreen(state, sim)
-    if (this.fx.flash > 0) {
+    if (this.layers) {
+      this.layers.flash(this.fx.flashColor, this.fx.flash)
+      this.layers.end()
+    } else if (this.fx.flash > 0) {
       c.globalCompositeOperation = 'lighter'
       c.fillStyle = rgba(this.fx.flashColor, this.fx.flash)
       c.fillRect(0, 0, this.cw, this.ch)
@@ -423,8 +492,103 @@ export class Renderer {
     }
   }
 
-  private drawOffscreen(state: GameState, sim: ShotSim | null) {
+  /**
+   * While the camera rests, the sky and the ground are cached images, so a frame
+   * only stacks them with the clouds, birds and motes in between.
+   */
+  private composeScenery(state: GameState, m: DOMMatrix, now: DOMMatrix, x0: number, x1: number, y0: number, y1: number, quality: ImageSmoothingQuality, shaken: boolean) {
+    const cv = this.canvas
+    const W0 = cv.width
+    const H0 = cv.height
+    const dpr = this.dpr
+    const wind = state.wind
+    const css = this.cssM
+    css.a = css.d = dpr
+    const solid = this.terrain.solidRow(m, W0, H0)
+    if (!this.sky.preparePlates(cv, css, this.cam, this.time, this.anchor, Math.min(H0, solid + 64))) return false
+    if (this.lowDirty.w !== W0 || this.lowDirty.h !== H0) {
+      this.lowDirty.resize(W0, H0)
+      this.groundKey = ''
+    }
+    this.lowDirty.clear()
+    const terrain = this.terrain.image(W0, H0, m, this.touchLow)
+    if (!terrain) return false
+    const key = `${W0}x${H0}:${m.a},${m.e},${m.f}`
+    const fresh = key !== this.groundKey || !this.ground
+    if (fresh) {
+      this.groundKey = key
+      this.terrain.resetScenery()
+    }
+    const rx0 = -m.e / m.a
+    const rx1 = (W0 - m.e) / m.a
+    this.terrain.stepProps(m, rx0, rx1, this.time, wind, state.tanks, quality, this.touchLow)
+    this.terrain.stepDressing(m, W0, H0, rx0, rx1, this.time, wind, this.touchLow)
+    const lowTop = Math.max(0, Math.min(terrain.top, this.terrain.propsTop(), this.terrain.dressingTop()))
+    if (fresh || lowTop < this.lowTop) {
+      this.lowTop = lowTop
+      this.ground = sized(this.ground, W0, Math.max(1, H0 - lowTop))
+      this.lowDirty.all()
+    }
+    const lt = this.lowTop
+    const ground = this.ground!
+    const o = ground.getContext('2d')!
+    o.setTransform(1, 0, 0, 1, 0, 0)
+    o.imageSmoothingEnabled = false
+    for (const r of this.lowDirty.regions()) {
+      const box = r
+      if (box.y0 < lt) box.y0 = lt
+      if (box.y1 <= box.y0) continue
+      o.clearRect(box.x0, box.y0 - lt, box.x1 - box.x0, box.y1 - box.y0)
+      this.terrain.paintProps(o, box, lt)
+      const tc = terrain.cv
+      const gx0 = Math.max(box.x0, terrain.x)
+      const gx1 = Math.min(box.x1, terrain.x + tc.width)
+      const gy0 = Math.max(box.y0, terrain.top)
+      const gy1 = Math.min(box.y1, terrain.y + tc.height)
+      if (gx1 > gx0 && gy1 > gy0) o.drawImage(tc, gx0 - terrain.x, gy0 - terrain.y, gx1 - gx0, gy1 - gy0, gx0, gy0 - lt, gx1 - gx0, gy1 - gy0)
+      this.terrain.blitDressing(o, box, lt)
+    }
+
     const c = this.ctx
+    const f = now.a / m.a
+    const dx = now.e - m.e * f
+    const dy = now.f - m.f * f
+    const hidden = shaken ? Math.min(H0, Math.ceil(dy + solid * f) + 2) : solid
+    c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    this.sky.draw(c, this.cam, this.time, wind, this.anchor, true, hidden)
+    c.setTransform(now)
+    this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.globalAlpha = 1
+    c.globalCompositeOperation = 'source-over'
+    if (shaken && now.a === m.a && this.snapped) {
+      c.imageSmoothingEnabled = false
+      c.drawImage(ground, dx, lt + dy)
+      if (dx > 0) c.drawImage(ground, 0, 0, 1, ground.height, 0, lt + dy, dx, ground.height)
+      if (dx < 0) c.drawImage(ground, W0 - 1, 0, 1, ground.height, W0 + dx, lt + dy, -dx, ground.height)
+      if (dy < 0) c.drawImage(ground, 0, ground.height - 1, W0, 1, dx, H0 + dy, W0, -dy)
+    } else if (shaken) {
+      const gw = W0 * f
+      const gy = dy + lt * f
+      const gh = ground.height * f
+      c.imageSmoothingEnabled = true
+      c.imageSmoothingQuality = 'low'
+      c.drawImage(ground, dx, gy, gw, gh)
+      if (dx > 0) c.drawImage(ground, 0, 0, 1, ground.height, 0, gy, dx + 1, gh)
+      if (dx + gw < W0) c.drawImage(ground, W0 - 1, 0, 1, ground.height, dx + gw - 1, gy, W0 - dx - gw + 1, gh)
+      if (gy + gh < H0) c.drawImage(ground, 0, ground.height - 1, W0, 1, Math.min(0, dx), gy + gh - 1, Math.max(W0, gw) + Math.abs(dx), H0 - gy - gh + 1)
+    } else {
+      c.imageSmoothingEnabled = false
+      c.drawImage(ground, 0, lt)
+    }
+    c.restore()
+    return true
+  }
+
+  private drawOffscreen(state: GameState, sim: ShotSim | null) {
+    const over = this.layers?.active ? this.layers : null
+    const dpr = this.dpr
     const mark = (x: number, y: number, color: string) => {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return
       const px = x * this.cam.scale + this.cam.ox
@@ -433,6 +597,13 @@ export class Renderer {
       const mx = clamp(px, this.insetLeft + 14, this.cw - this.insetRight - 14)
       const my = clamp(py, this.insetTop + 14, this.ch - this.insetBottom - 14)
       const a = Math.atan2(py - my, px - mx)
+      let c = this.ctx
+      if (over) {
+        const patch = over.patch((mx - 12) * dpr, (my - 12) * dpr, (mx + 12) * dpr, (my + 12) * dpr)
+        if (!patch) return
+        c = patch.c
+        c.setTransform(dpr, 0, 0, dpr, -patch.x, -patch.y)
+      }
       c.save()
       c.translate(mx, my)
       c.fillStyle = 'rgba(12,16,26,0.75)'
@@ -474,6 +645,8 @@ export class Renderer {
     const r = state.terrain.floorBelow(s.x + 10, s.y - 10)
     const target = t.vy !== 0 ? 0 : clamp(Math.atan2(r - l, 20), -0.55, 0.55)
     this.tilt[i] += (target - this.tilt[i]) * 0.15
+    if (Math.abs(target - this.tilt[i]) < 1e-4) this.tilt[i] = target
+    if (Math.abs(t.y - s.y) < 1e-3) s.y = t.y
     const active = state.turn === i && !state.over
     const angle = active && view.aim && !view.sim ? view.aim.angle : t.angle
     const scale = this.ambient ? 1.5 : clamp(44 / (32 * this.cam.scale), 1.2, 1.9)
@@ -490,14 +663,14 @@ export class Renderer {
       facing: state.tanks[1 - i].x >= t.x ? 1 : -1,
       wind: state.wind,
       light: this.biome.sun,
-      shade: mix(this.biome.ridges[3], '#0a0d16', 0.4),
+      shade: this.shadeCol,
       lamp: this.biome.moon || this.biome.stars ? 1 : 0.25,
     }
     this.poses[i] = pose
-    drawTank(c, i, pose)
+    this.tanks[i].draw(c, i, pose)
     if (this.time % 90 === i * 45) this.fx.puff(s.x - pose.facing * 12 * scale, s.y - 13 * scale, 1.8, 45, 0, -0.3)
-    this.fx.recoil[i] *= 0.86
-    this.fx.hit[i] *= 0.88
+    this.fx.recoil[i] = this.fx.recoil[i] < 1e-3 ? 0 : this.fx.recoil[i] * 0.86
+    this.fx.hit[i] = this.fx.hit[i] < 1e-3 ? 0 : this.fx.hit[i] * 0.88
 
     if (active && !view.sim && !this.ambient) {
       const u = 1 / this.cam.scale
@@ -564,15 +737,18 @@ export class Renderer {
       const px = x + offX * blend
       const py = y + offY * blend
       const r = (2.6 - f * 1.4) * u
-      c.fillStyle = `rgba(10,14,24,${0.35 * (1 - f)})`
+      c.fillStyle = '#0a0e18'
+      c.globalAlpha = 0.35 * (1 - f)
       c.beginPath()
       c.arc(px, py, r + 1.2 * u, 0, Math.PI * 2)
       c.fill()
-      c.fillStyle = `rgba(255,255,255,${0.95 - f * 0.85})`
+      c.fillStyle = '#ffffff'
+      c.globalAlpha = 0.95 - f * 0.85
       c.beginPath()
       c.arc(px, py, r, 0, Math.PI * 2)
       c.fill()
     }
+    c.globalAlpha = 1
     c.translate(x, y)
     c.scale(u, u)
     c.rotate(this.time * 0.03)
@@ -592,6 +768,7 @@ export class Renderer {
   private drawHints(state: GameState) {
     const c = this.ctx
     const hints = state.tanks[state.turn].hints
+    if (!hints.length) return
     const u = 1 / this.cam.scale
     c.save()
     c.textAlign = 'center'

@@ -52,8 +52,10 @@ export function TankPortrait({ i, width = 96, angle, className = '', right = i =
   useEffect(() => {
     const cv = ref.current!
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    cv.width = Math.round(width * dpr)
-    cv.height = Math.round(height * dpr)
+    const w = Math.round(width * dpr)
+    const h = Math.round(height * dpr)
+    if (cv.width !== w) cv.width = w
+    if (cv.height !== h) cv.height = h
     const c = cv.getContext('2d')!
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     c.clearRect(0, 0, width, height)
