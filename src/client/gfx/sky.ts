@@ -1,15 +1,19 @@
 import { Rng, clamp } from '../../shared/math'
 import { H, W } from '../../shared/terrain'
-import { canvas, fbm, fbmTile, hex, mix, noise, rgb, rgba, sample, type Biome, type RGB } from './biome'
+import { canvas, fbmTile, hash, hex, mix, rgba, sample, type Biome, type RGB } from './biome'
+import { SPAN, buildRidge, type Ridge } from './ridges'
 
-interface Ridge {
-  img: HTMLCanvasElement
-  x: number
-  y: number
-  w: number
-  h: number
-  depth: number
-  color: string
+interface RangeCache {
+  cv: HTMLCanvasElement
+  x0: number
+  x1: number
+  top: number
+  bottom: number
+  cover: number
+  s: number
+  k: number
+  cw: number
+  open?: boolean
 }
 
 interface Cloud {
@@ -38,7 +42,7 @@ export interface Cam {
   ch: number
 }
 
-const SPAN = 3200
+const MOTION: Record<Biome['moteKind'], number> = { snow: 0.45, leaf: 0.22, dust: 0.05, firefly: 0, ember: -0.5 }
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 
 /** Tint the sky of a randomized background. Mutates the per-match copy so the ground picks up the same light. */
@@ -46,14 +50,8 @@ function varyBiome(b: Biome, seed: number) {
   if (b.varied) return
   b.varied = true
   const r = new Rng(Math.imul(seed ^ 0x71a7, 0x9e3779b1))
-  const tints: Record<Biome['id'], readonly string[]> = {
-    highland: ['#ffffff', '#ffb36b', '#7fe0d0', '#c3a6ff', '#ffd27a'],
-    mesa: ['#ffffff', '#ff5f8f', '#ffb347', '#8a6cff', '#ff8a5c'],
-    twilight: ['#ffffff', '#3fd0c0', '#ff6fa8', '#5f8dff', '#b07cff'],
-    arctic: ['#ffffff', '#9fd0ff', '#ffb8a0', '#a6f0d8', '#c8b0ff'],
-  }
-  const tint = r.pick(tints[b.id])
-  const amount = tint === '#ffffff' ? 0 : r.range(0.16, 0.3)
+  const tint = r.pick(b.tints)
+  const amount = tint === '#ffffff' ? 0 : r.range(0.1, 0.2)
   if (amount) {
     b.sky = b.sky.map((c, i) => mix(c, tint, amount * (0.6 + i * 0.2))) as Biome['sky']
     b.cloud = [mix(b.cloud[0], tint, amount * 0.6), mix(b.cloud[1], tint, amount)]
@@ -62,7 +60,7 @@ function varyBiome(b: Biome, seed: number) {
     b.glow = mix(b.glow, tint, amount)
     b.sun = mix(b.sun, tint, amount * 0.5)
   }
-  b.cloudAlpha = clamp(r.range(0.55, 1.1), 0, 1)
+  b.cloudAlpha = clamp(b.cloudAlpha * r.range(0.8, 1.2), 0, 1)
 }
 
 export class SkyLayer {
@@ -79,30 +77,37 @@ export class SkyLayer {
   private biome!: Biome
   private rays: HTMLCanvasElement | null = null
   private upper: HTMLCanvasElement | null = null
-  private fog: HTMLCanvasElement | null = null
+  private layers: RangeCache[] = []
+  private lastView = ''
+  private sharedKey = ''
   private disc: HTMLCanvasElement | null = null
   private flare: HTMLCanvasElement | null = null
+  private twin: HTMLCanvasElement | null = null
+  private halo: HTMLCanvasElement | null = null
+  private corona: HTMLCanvasElement | null = null
+  private starfield: HTMLCanvasElement | null = null
   /** Horizontal direction toward the light: -1 left, 1 right. */
   get lightDir() {
     return this.sunX < 0.5 ? -1 : 1
   }
 
   setup(biome: Biome, seed: number) {
+    this.dispose()
     if (biome.vary) varyBiome(biome, seed)
     this.biome = biome
     const rng = new Rng(seed ^ 0x51ab)
     const right = rng.next() < (biome.vary ? 0.5 : 0.4)
     this.sunX = right ? rng.range(0.68, 0.8) : rng.range(0.2, 0.32)
-    this.sunY = biome.id === 'mesa' ? 0.5 : biome.id === 'arctic' ? 0.46 : rng.range(0.2, 0.3)
-    this.sunSize = 1
+    this.sunY = biome.sunY + rng.range(-0.04, 0.04)
+    this.sunSize = biome.sunSize
     this.skyline = 1
     let cover = 1
     let puffs = 1
     if (biome.vary) {
       this.sunX = right ? rng.range(0.58, 0.86) : rng.range(0.14, 0.42)
-      this.sunY = rng.range(0.14, 0.6)
-      this.sunSize = rng.range(0.65, 1.5)
-      this.skyline = rng.range(0.6, 1.25)
+      this.sunY = clamp(biome.sunY + rng.range(-0.12, 0.12), 0.14, 0.62)
+      this.sunSize = biome.sunSize * rng.range(0.8, 1.25)
+      this.skyline = rng.range(0.75, 1.15)
       cover = rng.pick([0.3, 0.6, 1, 1.5])
       puffs = rng.range(0.75, 1.4)
     }
@@ -110,10 +115,13 @@ export class SkyLayer {
     const farCount = Math.round(7 * cover)
     const sprites = [0, 1, 2].map((k) => this.cloudSprite(seed + k * 97))
     this.upper = this.upperSky(seed)
-    this.fog = this.fogSprite(seed)
     this.disc = this.discSprite()
     this.flare = this.flareSprite()
-    this.ridges = biome.ridges.map((color, i) => this.ridge(color, i, rng, seed))
+    this.twin = biome.focal === 'twinmoons' ? this.twinSprite() : null
+    this.halo = this.haloSprite(biome.glow)
+    this.corona = this.coronaSprite(seed)
+    this.starfield = biome.stars ? this.starSprite(seed) : null
+    this.ridges = biome.ridges.map((_, i) => buildRidge(biome, i, rng, seed, this.lightDir, this.skyline))
     this.clouds = Array.from({ length: cloudCount }, (_, i) => {
       const far = i < farCount
       return {
@@ -126,9 +134,9 @@ export class SkyLayer {
         a: far ? 0.6 : 0.95,
       }
     })
-    this.stars = biome.stars ? Array.from({ length: 220 }, () => ({ x: rng.next(), y: rng.next() ** 1.4 * 0.75, r: rng.range(0.4, 1.5), p: rng.range(0, 6.28) })) : []
-    const count = biome.moteKind === 'snow' ? 90 : biome.moteKind === 'firefly' ? 28 : 44
-    if (biome.moteKind === 'firefly') {
+    this.stars = biome.stars ? Array.from({ length: 70 }, () => ({ x: rng.next(), y: rng.next() ** 1.4 * 0.7, r: rng.range(0.7, 1.6), p: rng.range(0, 6.28) })) : []
+    const count = { snow: 90, firefly: biome.id === 'alien' ? 50 : 28, ember: 60, leaf: biome.id === 'sakura' || biome.id === 'autumn' ? 64 : 40, dust: 40 }[biome.moteKind]
+    if (biome.moteKind === 'firefly' || biome.moteKind === 'ember') {
       const [fc, f] = canvas(32, 32)
       const gr = f.createRadialGradient(16, 16, 0, 16, 16, 16)
       gr.addColorStop(0, rgba(biome.mote, 0.9))
@@ -139,26 +147,207 @@ export class SkyLayer {
       this.fly = fc
     }
     this.motes = Array.from({ length: count }, () => ({ x: rng.range(-200, W + 200), y: rng.range(-100, H), s: rng.range(0.5, 1.8), p: rng.range(0, 6.28) }))
-    this.birds = biome.id === 'highland' || biome.id === 'mesa' ? Array.from({ length: 5 }, (_, k) => ({ x: 0.1 + k * 0.018 + rng.range(0, 0.01), y: 0.3 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) })) : []
-    if (biome.vary && !biome.moon && rng.next() < 0.4) this.birds = this.birds.length ? [] : Array.from({ length: 4 }, (_, k) => ({ x: 0.55 + k * 0.018 + rng.range(0, 0.01), y: 0.26 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) }))
+    const birdy = !biome.moon && biome.id !== 'volcanic' && biome.id !== 'arctic'
+    this.birds = birdy ? Array.from({ length: 5 }, (_, k) => ({ x: 0.1 + k * 0.018 + rng.range(0, 0.01), y: 0.3 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) })) : []
+    if (biome.vary && birdy && rng.next() < 0.3) this.birds = this.birds.length ? [] : Array.from({ length: 4 }, (_, k) => ({ x: 0.55 + k * 0.018 + rng.range(0, 0.01), y: 0.26 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) }))
+    // Soft shafts built from nested wedges, since canvas filters are missing on many Safari versions.
     const [rc, r] = canvas(512, 512)
-    r.filter = 'blur(12px)'
     r.translate(256, 256)
+    r.globalCompositeOperation = 'lighter'
     for (let i = 0; i < 11; i++) {
       const a = Math.PI * 0.08 + (i / 10) * Math.PI * 0.84 + rng.range(-0.06, 0.06)
-      const w = rng.range(0.02, 0.07)
+      const w = rng.range(0.03, 0.08)
       const g = r.createRadialGradient(0, 0, 10, 0, 0, 240)
-      g.addColorStop(0, rgba(biome.glow, 0.5))
-      g.addColorStop(0.5, rgba(biome.glow, 0.16))
+      g.addColorStop(0, rgba(biome.glow, 0.1))
+      g.addColorStop(0.5, rgba(biome.glow, 0.032))
       g.addColorStop(1, rgba(biome.glow, 0))
       r.fillStyle = g
-      r.beginPath()
-      r.moveTo(0, 0)
-      r.arc(0, 0, 240, a - w, a + w)
-      r.closePath()
-      r.fill()
+      for (let k = 0; k < 6; k++) {
+        const ww = w * (0.3 + k * 0.22)
+        r.beginPath()
+        r.moveTo(0, 0)
+        r.arc(0, 0, 240, a - ww, a + ww)
+        r.closePath()
+        r.fill()
+      }
     }
     this.rays = rc
+  }
+
+  dispose() {
+    const imgs = [this.fly, this.rays, this.upper, ...this.layers.map((l) => l.cv), this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, ...this.clouds.map((c) => c.img)]
+    for (const img of new Set(imgs)) if (img) img.width = img.height = 0
+    this.layers = []
+    this.sharedKey = ''
+    this.fly = this.rays = this.upper = this.disc = this.flare = this.twin = this.halo = this.corona = this.starfield = null
+    this.ridges = []
+    this.clouds = []
+  }
+
+  private starSprite(seed: number) {
+    const b = this.biome
+    const [img, c] = canvas(1024, 512)
+    const rng = new Rng(seed + 5)
+    // A faint milky band, then a dusting of fixed stars.
+    for (let k = 0; k < 2200; k++) {
+      const t = rng.next()
+      const band = rng.next() < 0.5
+      const x = t * 1024
+      const y = band ? 60 + t * 260 + (rng.next() + rng.next() + rng.next() - 1.5) * 60 : rng.next() ** 1.3 * 460
+      if (y < 0 || y > 512) continue
+      const col = b.focal === 'twinmoons' ? (k % 3 ? '#c0fff8' : '#e0c0ff') : k % 5 ? '#ffffff' : '#bcd0ff'
+      c.fillStyle = rgba(col, rng.range(0.15, 0.7) * (1 - y / 560))
+      const s = rng.next() < 0.05 ? 1.8 : 1
+      c.fillRect(x, y, s, s)
+    }
+    return img
+  }
+
+  private haloSprite(col: string) {
+    const [img, c] = canvas(256, 256)
+    const g = c.createRadialGradient(128, 128, 0, 128, 128, 128)
+    g.addColorStop(0, rgba(col, this.biome.moon ? 0.45 : 0.65))
+    g.addColorStop(0.1, rgba(col, this.biome.moon ? 0.24 : 0.34))
+    g.addColorStop(0.3, rgba(col, 0.1))
+    g.addColorStop(1, rgba(col, 0))
+    c.fillStyle = g
+    c.fillRect(0, 0, 256, 256)
+    return img
+  }
+
+  /** The focal ring or flare that frames each biome's sun or moon. */
+  private coronaSprite(seed: number) {
+    const b = this.biome
+    const S = 384
+    const [img, c] = canvas(S, S)
+    const m = S / 2
+    const R = S / 6.4
+    const ring = (r: number, w: number, col: string, a: number) => {
+      c.strokeStyle = rgba(col, a)
+      c.lineWidth = w
+      c.beginPath()
+      c.arc(m, m, r, 0, Math.PI * 2)
+      c.stroke()
+    }
+    const flare = (col: string, a: number, len: number) => {
+      for (const sx of [1, -1]) {
+        const g = c.createLinearGradient(m, m, m + sx * len, m)
+        g.addColorStop(0, rgba(col, a))
+        g.addColorStop(1, rgba(col, 0))
+        c.fillStyle = g
+        c.beginPath()
+        c.moveTo(m, m - R * 0.18)
+        c.lineTo(m + sx * len, m)
+        c.lineTo(m, m + R * 0.18)
+        c.fill()
+      }
+    }
+    const rays = (n: number, col: string, a: number, len: number) => {
+      for (let k = 0; k < n; k++) {
+        const ang = (k / n) * Math.PI * 2 + hash(k, seed & 255) * 0.2
+        const L = R * (1.3 + hash(k, 3, seed & 255) * len)
+        const g = c.createLinearGradient(m + Math.cos(ang) * R, m + Math.sin(ang) * R, m + Math.cos(ang) * L, m + Math.sin(ang) * L)
+        g.addColorStop(0, rgba(col, a))
+        g.addColorStop(1, rgba(col, 0))
+        c.fillStyle = g
+        c.beginPath()
+        c.moveTo(m + Math.cos(ang - 0.05) * R * 0.95, m + Math.sin(ang - 0.05) * R * 0.95)
+        c.lineTo(m + Math.cos(ang) * L, m + Math.sin(ang) * L)
+        c.lineTo(m + Math.cos(ang + 0.05) * R * 0.95, m + Math.sin(ang + 0.05) * R * 0.95)
+        c.fill()
+      }
+    }
+    switch (b.focal) {
+      case 'sun':
+        rays(24, b.sun, 0.1, 1.2)
+        flare('#fff4d8', 0.25, m * 0.7)
+        break
+      case 'sunset':
+      case 'sunrise':
+        flare(b.glow, 0.5, m)
+        ring(R * 1.25, 3, b.sun, 0.18)
+        break
+      case 'dawn':
+        // Ice halo with sun dogs.
+        for (let k = 0; k < 6; k++) ring(R * 2.5 + k * 1.4, 2, ['#ffd0c0', '#fff0c0', '#c0fff0', '#c0e0ff', '#e0c0ff', '#ffffff'][k], 0.08)
+        for (const sx of [-1, 1]) {
+          const x = m + sx * R * 2.5
+          const g = c.createRadialGradient(x, m, 0, x, m, R * 0.35)
+          g.addColorStop(0, 'rgba(255,240,230,0.7)')
+          g.addColorStop(1, 'rgba(255,240,230,0)')
+          c.fillStyle = g
+          c.fillRect(x - R, m - R, R * 2, R * 2)
+        }
+        break
+      case 'aurora':
+        ring(R * 1.8, 2, '#7ff0e0', 0.15)
+        break
+      case 'ember':
+        rays(30, '#ff6a20', 0.1, 1.2)
+        flare('#ff8a30', 0.55, m)
+        for (let k = 0; k < 40; k++) {
+          const a = hash(k, 9) * Math.PI * 2
+          const d = R * (1.2 + hash(k, 10) * 1.8)
+          c.fillStyle = rgba('#ffb060', 0.6)
+          c.fillRect(m + Math.cos(a) * d, m + Math.sin(a) * d, 2, 2)
+        }
+        break
+      case 'tropical':
+        rays(20, '#ffffff', 0.08, 1.2)
+        rays(30, b.glow, 0.08, 0.8)
+        flare('#ffffff', 0.35, m * 0.8)
+        break
+      case 'fullmoon':
+        for (let k = 0; k < 10; k++) ring(R * 1.9 + k * 1.5, 3, b.glow, 0.035)
+        ring(R * 2.9, 1.5, '#d0e0ff', 0.12)
+        flare('#c0d8ff', 0.25, m * 0.9)
+        break
+      case 'amber':
+        rays(24, '#ffd080', 0.1, 1.2)
+        ring(R * 1.4, 4, '#ffc060', 0.15)
+        flare(b.glow, 0.4, m)
+        break
+      case 'twinmoons':
+        // A planetary ring.
+        c.save()
+        c.translate(m, m)
+        c.rotate(-0.32)
+        for (let k = 0; k < 9; k++) {
+          c.strokeStyle = rgba(k % 2 ? '#e0a0ff' : '#80fff0', 0.12 + (k % 3) * 0.06)
+          c.lineWidth = 2.4
+          c.beginPath()
+          c.ellipse(0, 0, R * (1.5 + k * 0.13), R * (0.34 + k * 0.03), 0, 0, Math.PI * 2)
+          c.stroke()
+        }
+        c.restore()
+        break
+      default: {
+        const never: never = b.focal
+        return never
+      }
+    }
+    return img
+  }
+
+  private twinSprite() {
+    const S = 192
+    const [img, c] = canvas(S, S)
+    const g = c.createRadialGradient(S * 0.38, S * 0.35, 4, S / 2, S / 2, S / 2 - 2)
+    g.addColorStop(0, '#f4d8ff')
+    g.addColorStop(0.6, '#b070f0')
+    g.addColorStop(1, '#4a2088')
+    c.fillStyle = g
+    c.beginPath()
+    c.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2)
+    c.fill()
+    c.clip()
+    c.fillStyle = 'rgba(60,20,110,0.22)'
+    for (let k = 0; k < 9; k++) {
+      c.beginPath()
+      c.arc(hash(k, 1) * S, hash(k, 2) * S, 6 + hash(k, 3) * 16, 0, Math.PI * 2)
+      c.fill()
+    }
+    return img
   }
 
   /** High cirrus for day skies, an aurora band for twilight. */
@@ -170,12 +359,43 @@ export class SkyLayer {
     const im = c.createImageData(w, h)
     const t = fbmTile(11, 4, 5)
     const o = seed & 255
-    if (b.stars) {
-      const a = hex('#4ff0c8')
-      const z = hex('#b07cff')
+    if (b.focal === 'twinmoons') {
+      // Nebula clouds.
+      const a = hex('#20e0c8')
+      const z = hex('#b04cff')
+      const pink = hex('#ff70c8')
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const n = sample(t, (x >> 1) + o, (y * 1.3) | 0)
+          const n2 = sample(t, (x * 1.5 + o + 90) | 0, ((y * 2) + 40) | 0)
+          const band = Math.exp(-((y - (h * 0.45 + Math.sin((x / w) * Math.PI * 2) * 30)) ** 2) / 3600)
+          const v = clamp((n * 0.65 + n2 * 0.35 - 0.34) * 2.6, 0, 1) * band * Math.min(1, y / 40, (h - y) / 40)
+          let cc = lerp3(a, z, clamp((n2 - 0.35) * 3, 0, 1))
+          cc = lerp3(cc, pink, clamp((n - 0.6) * 4, 0, 0.7))
+          const k = (y * w + x) * 4
+          im.data[k] = cc[0]
+          im.data[k + 1] = cc[1]
+          im.data[k + 2] = cc[2]
+          im.data[k + 3] = v * 210
+        }
+    } else if (b.focal === 'fullmoon') {
+      const cc = hex('#8aa0d0')
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const n = sample(t, (x >> 1) + o, (y * 2) | 0)
+          const band = Math.exp(-((y - (40 + (x / w) * 110)) ** 2) / 900)
+          const k = (y * w + x) * 4
+          im.data[k] = cc[0]
+          im.data[k + 1] = cc[1]
+          im.data[k + 2] = cc[2]
+          im.data[k + 3] = clamp((n - 0.35) * 2, 0, 1) * band * 70 * Math.sin((x / w) * Math.PI)
+        }
+    } else if (b.focal === 'aurora') {
+      const a = hex('#40ffc0')
+      const z = hex('#c070ff')
       for (let x = 0; x < w; x++) {
         const mid = 130 + (sample(t, x >> 1, o) - 0.5) * 60 + Math.sin((x / w) * Math.PI * 4) * 12
-        const curtain = (0.35 + sample(t, x * 2, o)) * 1.3 * clamp(sample(t, x >> 1, 40) * 2.6 - 0.7, 0, 1)
+        const curtain = (0.45 + sample(t, x * 2, o)) * 1.3 * (0.35 + 0.65 * clamp(sample(t, x >> 1, 40) * 2.6 - 0.7, 0, 1))
         for (let y = 0; y < h; y++) {
           const d = y - mid
           const v = d > 0 ? Math.exp(-d / 5) : Math.exp(d / 34)
@@ -184,12 +404,13 @@ export class SkyLayer {
           im.data[k] = col[0]
           im.data[k + 1] = col[1]
           im.data[k + 2] = col[2]
-          im.data[k + 3] = clamp(v * curtain, 0, 1) * 140 * Math.min(1, y / 40, (h - y) / 20)
+          im.data[k + 3] = clamp(v * curtain * 1.5, 0, 1) * 210 * Math.min(1, y / 40, (h - y) / 20)
         }
       }
     } else {
-      const col = hex(b.cloud[0])
+      const col = hex(b.focal === 'ember' ? '#2a1014' : b.cloud[0])
       const edge = hex(b.glow)
+      const op = b.focal === 'ember' ? 170 : 120
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
           const n = sample(t, (x >> 1) + o, (y * 2 + (x >> 2)) | 0)
@@ -201,41 +422,20 @@ export class SkyLayer {
           im.data[k] = cc[0]
           im.data[k + 1] = cc[1]
           im.data[k + 2] = cc[2]
-          im.data[k + 3] = v * 120
+          im.data[k + 3] = v * op * Math.min(1, x / 30, (w - x) / 30)
         }
     }
     c.putImageData(im, 0, 0)
     return img
   }
 
-  private fogSprite(seed: number) {
-    const w = 512
-    const h = 96
-    const [img, c] = canvas(w, h)
-    const im = c.createImageData(w, h)
-    const t = fbmTile(23, 4, 4)
-    const col = hex(this.biome.haze)
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const n = sample(t, (x >> 1) + seed, (y >> 0) + seed)
-        const v = Math.sin((y / h) * Math.PI) * clamp((n - 0.3) * 2, 0, 1)
-        const k = (y * w + x) * 4
-        im.data[k] = col[0]
-        im.data[k + 1] = col[1]
-        im.data[k + 2] = col[2]
-        im.data[k + 3] = v * 200
-      }
-    c.putImageData(im, 0, 0)
-    return img
-  }
-
   private discSprite() {
     const b = this.biome
-    const S = 128
+    const S = 256
     const [img, c] = canvas(S, S)
-    const R = 60
-    const g = c.createRadialGradient(S / 2 - 14, S / 2 - 14, 4, S / 2, S / 2, R)
-    g.addColorStop(0, '#ffffff')
+    const R = 120
+    const g = c.createRadialGradient(S / 2 - 28, S / 2 - 28, 8, S / 2, S / 2, R)
+    g.addColorStop(0, b.focal === 'ember' ? '#ffe0a0' : '#ffffff')
     g.addColorStop(0.7, b.sun)
     g.addColorStop(1, mix(b.sun, b.glow, 0.6))
     c.fillStyle = g
@@ -249,16 +449,46 @@ export class SkyLayer {
       for (let y = 0; y < S; y++)
         for (let x = 0; x < S; x++) {
           const k = (y * S + x) * 4
-          const n = sample(t, x * 2, y * 2)
+          const n = sample(t, x, y)
           const maria = n > 0.52 ? 0.18 : 0
           const dx = (x - S / 2) / R
           const dy = (y - S / 2) / R
-          const limb = clamp(0.55 + (-dx - dy * 0.6 + 0.6) * 0.45, 0.35, 1) - maria
+          const limb = (b.focal === 'fullmoon' ? 1 - (dx * dx + dy * dy) * 0.18 : clamp(0.55 + (-dx - dy * 0.6 + 0.6) * 0.45, 0.35, 1)) - maria
           im.data[k] *= limb
           im.data[k + 1] *= limb
           im.data[k + 2] *= limb + 0.05
         }
       c.putImageData(im, 0, 0)
+      if (b.focal === 'fullmoon') {
+        c.save()
+        c.beginPath()
+        c.arc(S / 2, S / 2, R, 0, Math.PI * 2)
+        c.clip()
+        for (let k = 0; k < 22; k++) {
+          const a = hash(k, 1) * Math.PI * 2
+          const d = Math.sqrt(hash(k, 2)) * R * 0.85
+          const x = S / 2 + Math.cos(a) * d
+          const y = S / 2 + Math.sin(a) * d
+          const rr = 3 + hash(k, 3) ** 2 * 14
+          c.fillStyle = 'rgba(90,100,140,0.16)'
+          c.beginPath()
+          c.arc(x, y, rr, 0, Math.PI * 2)
+          c.fill()
+          c.strokeStyle = 'rgba(255,255,255,0.3)'
+          c.lineWidth = 1.2
+          c.stroke()
+        }
+        c.restore()
+      }
+    } else if (b.focal === 'sunset' || b.focal === 'ember' || b.focal === 'amber') {
+      // Haze bands across a low sun.
+      c.save()
+      c.beginPath()
+      c.arc(S / 2, S / 2, R, 0, Math.PI * 2)
+      c.clip()
+      c.fillStyle = rgba(b.ridges[0], 0.35)
+      for (let k = 0; k < 5; k++) c.fillRect(0, S * 0.62 + k * 18, S, 3 + k * 2.5)
+      c.restore()
     }
     return img
   }
@@ -272,203 +502,6 @@ export class SkyLayer {
     c.fillStyle = g
     c.fillRect(0, 0, 64, 64)
     return img
-  }
-
-  private ridge(color: string, i: number, rng: Rng, seed: number): Ridge {
-    const b = this.biome
-    const h = 460
-    const res = 0.6
-    const iw = Math.round(SPAN * res)
-    const ih = Math.round(h * res)
-    const [img, c] = canvas(iw, ih)
-    const base = [300, 330, 360, 395][i]
-    const hills = b.ridgeStyle === 'hills'
-    const amp = Math.min(270, [210, 150, 100, 64][i] * (hills ? 0.62 : 1) * this.skyline)
-    const off = rng.range(0, 100)
-    const mesa = b.ridgeStyle === 'mesa'
-    const far = i < 2
-    const peaks: { x: number; h: number; w: number; flat: number }[] = []
-    for (let x = -200; x < SPAN + 200; x += rng.range(150, 300) * (1 - i * 0.12)) {
-      peaks.push({ x, h: rng.range(0.45, 1) * amp, w: rng.range(220, 380) * (1 - i * 0.12), flat: rng.range(0.35, 0.6) })
-    }
-    const height = (x: number) => {
-      let m = 0
-      for (const p of peaks) {
-        const d = Math.abs(x - p.x) / p.w
-        if (d >= 1) continue
-        let v: number
-        if (mesa) {
-          // Stepped buttes: a cliff band above a talus skirt.
-          const e = (d - p.flat) / (1 - p.flat)
-          v = e <= 0 ? 1 : e < 0.08 ? 1 - e * 5 : Math.max(0, 0.6 * (1 - (e - 0.08) / 0.92) ** 1.6)
-        } else if (!far || hills) v = Math.cos(d * Math.PI) * 0.5 + 0.5
-        else v = Math.pow(1 - d, 1.5)
-        m = Math.max(m, v * p.h)
-      }
-      const rolling = mesa ? 0 : (fbm(x * 0.004 + off, i * 1.7, seed & 255, 3) - 0.3) * amp * 0.7
-      const rough = (fbm(x * 0.03 + off, i * 3.1, seed & 255, 3) - 0.5) * (mesa ? 5 : far ? 26 : 12)
-      return base - Math.max(m, rolling) - rough - 20
-    }
-    const top = new Float32Array(iw)
-    for (let x = 0; x < iw; x += 2) top[x] = height(x / res) * res
-    top[iw - 1] = height((iw - 1) / res) * res
-    for (let x = 1; x < iw - 1; x += 2) top[x] = (top[x - 1] + top[x + 1]) / 2
-    const at = (x: number) => top[clamp((x * res) | 0, 0, iw - 1)] / res
-
-    // Heightfield relief for shading.
-    const t1 = fbmTile(41, 4, 5)
-    const t2 = fbmTile(77, 8, 4)
-    const im = c.createImageData(iw, ih)
-    const d = im.data
-    const body = hex(color)
-    const glow = hex(b.glow)
-    const haze = hex(b.haze)
-    const dark = lerp3(body, hex(b.sky[0]), 0.35).map((v) => v * 0.72) as RGB
-    const lit = lerp3(body, glow, b.moon ? 0.22 : 0.38)
-    const snow = b.snow ? hex(b.snow) : null
-    const snowDark = snow ? lerp3(snow, dark, 0.45) : null
-    const L = this.lightDir
-    const baseR = base * res
-    const topR = (base - amp - 20) * res
-    const so = (seed + i * 61) & 255
-    const smooth = new Float32Array(iw)
-    for (let x = 0; x < iw; x++) {
-      let acc = 0
-      for (let k = -8; k <= 8; k += 4) acc += top[clamp(x + k, 0, iw - 1)]
-      smooth[x] = acc / 5
-    }
-    const contrast = [0.75, 0.9, 0.8, 0.7][i]
-    for (let x = 0; x < iw; x++) {
-      const yt = top[x]
-      const xl = clamp(x - 10, 0, iw - 1)
-      const xr = clamp(x + 10, 0, iw - 1)
-      const slope = (smooth[xr] - smooth[xl]) / 20
-      // slope > 0 means the surface descends to the right.
-      for (let y = Math.max(0, Math.floor(yt)); y < ih; y++) {
-        const depth = y - yt
-        // Warp the relief downward along the slope to suggest gullies.
-        const gx = mesa ? (x * 1.5) | 0 : (x + depth * 0.25 * L) | 0
-        const gy = mesa ? (y * 3) | 0 : (y * 0.55) | 0
-        const n1 = sample(t1, gx + so, gy + so)
-        const n1r = sample(t1, gx + so + L * 2, gy + so - 1)
-        const n2 = sample(t2, x * 2 + so, y + so)
-        let facet = (n1 - n1r) * 9 + (slope * L) * 1.6 * Math.exp(-depth / 90)
-        if (mesa) facet = (n1 - n1r) * 5 + slope * L * 2.2
-        const f = clamp(0.5 + facet * contrast, 0, 1)
-        let r: number
-        let g: number
-        let bl: number
-        if (f < 0.5) {
-          const k = f * 2
-          r = dark[0] + (body[0] - dark[0]) * k
-          g = dark[1] + (body[1] - dark[1]) * k
-          bl = dark[2] + (body[2] - dark[2]) * k
-        } else {
-          const k = (f - 0.5) * 2
-          r = body[0] + (lit[0] - body[0]) * k
-          g = body[1] + (lit[1] - body[1]) * k
-          bl = body[2] + (lit[2] - body[2]) * k
-        }
-        if (mesa) {
-          const band = Math.sin(y * 0.35 + n1 * 4) > 0.7 ? 0.9 : Math.sin(y * 0.9) > 0.85 ? 1.05 : 1
-          r *= band
-          g *= band
-          bl *= band
-        }
-        if (snow && snowDark && (far || b.id === 'arctic')) {
-          const line = (y - topR) / (baseR - topR)
-          const cover = clamp((0.62 - line + (n1 - 0.5) * 0.8 + (n2 - 0.5) * 0.3) * 4, 0, 1) * (Math.abs(slope) > 1.6 ? 0.5 : 1) * (i === 0 ? 1 : 0.8)
-          if (cover > 0) {
-            const sr = snowDark[0] + (snow[0] - snowDark[0]) * f
-            const sg = snowDark[1] + (snow[1] - snowDark[1]) * f
-            const sb = snowDark[2] + (snow[2] - snowDark[2]) * f
-            r += (sr - r) * cover
-            g += (sg - g) * cover
-            bl += (sb - bl) * cover
-          }
-        }
-        if (!mesa && !far && b.dressing !== 'snow') {
-          // Patchy woodland on the mid hills.
-          const wood = clamp((sample(t1, x + 100 + so, (y * 1.4) | 0) - 0.5) * 6, 0, 1)
-          const leaf = b.id === 'highland' ? ([52, 92, 70] as RGB) : ([36, 60, 80] as RGB)
-          const k = wood * (0.25 + i * 0.08)
-          r += (leaf[0] - r) * k
-          g += (leaf[1] - g) * k
-          bl += (leaf[2] - bl) * k
-        }
-        // Atmospheric fade toward the foot of the range.
-        const hz = clamp((y - (baseR - 90 * res)) / (ih - baseR + 90 * res), 0, 1) * (0.62 - i * 0.1)
-        const rim = depth < 2 ? (2 - depth) * 0.12 : 0
-        r += (glow[0] - r) * rim
-        g += (glow[1] - g) * rim
-        bl += (glow[2] - bl) * rim
-        const o = (y * iw + x) * 4
-        d[o] = r + (haze[0] - r) * hz
-        d[o + 1] = g + (haze[1] - g) * hz
-        d[o + 2] = bl + (haze[2] - bl) * hz
-        d[o + 3] = depth < 1 ? 120 : 255
-      }
-    }
-    c.putImageData(im, 0, 0)
-    c.scale(res, res)
-    if (i >= 2 && !mesa) {
-      const tr = new Rng(seed + i)
-      const count = i === 3 ? 1400 : 700
-      for (let k = 0; k < count; k++) {
-        const x = tr.range(0, SPAN)
-        if (noise(x * 0.012, i * 5) < 0.47) continue
-        const y = at(x) + tr.range(2, i === 3 ? 40 : 22)
-        const th = tr.range(6, 13) * (i === 3 ? 1.1 : 0.7)
-        const sh = rgb(lerp3(dark, body, tr.range(0, 0.4)))
-        const li = rgb(lerp3(body, lit, 0.6))
-        if (b.id === 'highland' && tr.next() < 0.55) {
-          c.fillStyle = sh
-          c.beginPath()
-          c.arc(x, y - th * 0.45, th * 0.38, 0, Math.PI * 2)
-          c.arc(x + th * 0.25, y - th * 0.3, th * 0.28, 0, Math.PI * 2)
-          c.arc(x - th * 0.22, y - th * 0.28, th * 0.28, 0, Math.PI * 2)
-          c.fill()
-          c.fillStyle = li
-          c.beginPath()
-          c.arc(x + L * th * 0.12, y - th * 0.58, th * 0.2, 0, Math.PI * 2)
-          c.fill()
-        } else {
-          c.fillStyle = sh
-          c.beginPath()
-          for (let tier = 0; tier < 3; tier++) {
-            const ty = y - th + tier * th * 0.25
-            const tw = th * (0.18 + tier * 0.08)
-            c.moveTo(x, ty)
-            c.lineTo(x + tw, ty + th * 0.45)
-            c.lineTo(x - tw, ty + th * 0.45)
-          }
-          c.fill()
-          c.fillStyle = b.id === 'arctic' ? rgba('#f0f6fa', 0.5) : li
-          c.beginPath()
-          c.moveTo(x, y - th)
-          c.lineTo(x + L * th * 0.22, y - th * 0.4)
-          c.lineTo(x, y - th * 0.4)
-          c.fill()
-        }
-      }
-    }
-    if (i === 3 && mesa) {
-      c.fillStyle = rgb(lerp3(dark, body, 0.2))
-      for (let x = 0; x < SPAN; x += rng.range(30, 120)) {
-        const y = at(x) + 3
-        const hh = rng.range(6, 12)
-        c.fillRect(x, y - hh, 2, hh)
-        c.fillRect(x - 2.5, y - hh * 0.6, 7, 1.6)
-      }
-    }
-    // Blend the bottom edge into a flat foot color.
-    const foot = lerp3(body, haze, 0.62 - i * 0.1)
-    const fg = c.createLinearGradient(0, h - 60, 0, h)
-    fg.addColorStop(0, rgb(foot, 0))
-    fg.addColorStop(1, rgb(foot, 1))
-    c.fillStyle = fg
-    c.fillRect(0, h - 60, SPAN, 60)
-    return { img, x: W / 2 - SPAN / 2, y: [20, 40, 60, 80][i], w: SPAN, h, depth: [0.12, 0.28, 0.48, 0.7][i], color: rgb(foot) }
   }
 
   /** Cumulus built from a density field and lit toward the sun. */
@@ -525,7 +558,6 @@ export class SkyLayer {
     c.putImageData(im, 0, 0)
     const [out, o2] = canvas(360, 162)
     o2.imageSmoothingQuality = 'high'
-    o2.filter = 'blur(0.8px)'
     o2.drawImage(img, 0, 0, 360, 162)
     return out
   }
@@ -543,6 +575,7 @@ export class SkyLayer {
     c.fillStyle = g
     c.fillRect(0, 0, cw, ch)
 
+    if (this.starfield) c.drawImage(this.starfield, 0, 0, cw, horizon)
     for (const s of this.stars) {
       const tw = 0.45 + 0.55 * Math.sin(time * 0.03 + s.p)
       c.fillStyle = `rgba(255,255,255,${tw * (1 - s.y / 0.8)})`
@@ -568,7 +601,7 @@ export class SkyLayer {
     const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
     // Broad atmospheric scattering across the whole sky.
     const wide = c.createRadialGradient(sx, sy, 0, sx, sy, Math.max(cw, ch) * 0.9)
-    wide.addColorStop(0, rgba(b.glow, b.moon ? 0.18 : 0.32))
+    wide.addColorStop(0, rgba(b.glow, b.moon ? 0.2 : 0.34))
     wide.addColorStop(0.3, rgba(b.glow, 0.1))
     wide.addColorStop(1, rgba(b.glow, 0))
     c.fillStyle = wide
@@ -577,35 +610,62 @@ export class SkyLayer {
     if (this.upper) {
       const uw = Math.max(cw, 600) * 1.2
       const drift = (time * 0.05) % uw
-      c.globalAlpha = b.stars ? 0.8 + Math.sin(time * 0.01) * 0.2 : 0.8
+      const glowy = b.focal === 'aurora' || b.focal === 'twinmoons'
+      c.globalAlpha = glowy ? 0.85 + Math.sin(time * 0.012) * 0.15 : 0.8
       if (b.stars) c.globalCompositeOperation = 'screen'
-      for (let k = -1; k < 2; k++) c.drawImage(this.upper, k * uw + drift, horizon * 0.02, uw, Math.max(160, horizon * 0.5))
+      const uh = Math.max(160, horizon * (glowy ? 0.68 : 0.5))
+      for (let k = -1; k < 2; k++) c.drawImage(this.upper, k * uw + drift, horizon * 0.02, uw, uh)
+      if (b.focal === 'aurora') {
+        c.globalAlpha = 0.45
+        for (let k = -1; k < 3; k++) c.drawImage(this.upper, k * uw - drift + uw * 0.37, horizon * 0.1, uw, uh * 0.8)
+      }
       c.globalCompositeOperation = 'source-over'
       c.globalAlpha = 1
     }
 
-    const glowR = R * 10
+    if (this.twin) {
+      const tx = sx - this.lightDir * R * 3.4
+      const ty = sy + R * 1.3
+      const tr = R * 0.55
+      c.globalCompositeOperation = 'lighter'
+      const tg = c.createRadialGradient(tx, ty, 0, tx, ty, tr * 4)
+      tg.addColorStop(0, 'rgba(190,110,255,0.45)')
+      tg.addColorStop(1, 'rgba(190,110,255,0)')
+      c.fillStyle = tg
+      c.fillRect(tx - tr * 4, ty - tr * 4, tr * 8, tr * 8)
+      c.globalCompositeOperation = 'source-over'
+      c.drawImage(this.twin, tx - tr, ty - tr, tr * 2, tr * 2)
+    }
+    // Halo and bloom are pre-rendered sprites rather than per-frame gradients.
     c.globalCompositeOperation = 'lighter'
-    const glow = c.createRadialGradient(sx, sy, 0, sx, sy, glowR)
-    glow.addColorStop(0, rgba(b.glow, b.moon ? 0.35 : 0.6))
-    glow.addColorStop(0.1, rgba(b.glow, b.moon ? 0.18 : 0.3))
-    glow.addColorStop(0.35, rgba(b.glow, 0.08))
-    glow.addColorStop(1, rgba(b.glow, 0))
-    c.fillStyle = glow
-    c.fillRect(sx - glowR, sy - glowR, glowR * 2, glowR * 2)
+    if (this.halo) c.drawImage(this.halo, sx - R * 10, sy - R * 10, R * 20, R * 20)
+    const CR = R * 3.2
+    if (this.corona && b.focal === 'twinmoons') c.drawImage(this.corona, sx - CR, sy - CR, CR * 2, CR * 2)
     c.globalCompositeOperation = 'source-over'
     if (this.disc) c.drawImage(this.disc, sx - R, sy - R, R * 2, R * 2)
-    if (!b.moon) {
-      // Bloom bleeding over the disc edge.
-      c.globalCompositeOperation = 'lighter'
-      const bl = c.createRadialGradient(sx, sy, R * 0.6, sx, sy, R * 2.6)
-      bl.addColorStop(0, rgba(b.sun, 0.6))
-      bl.addColorStop(0.25, rgba(b.glow, 0.35))
-      bl.addColorStop(1, rgba(b.glow, 0))
-      c.fillStyle = bl
-      c.fillRect(sx - R * 3, sy - R * 3, R * 6, R * 6)
-      c.globalCompositeOperation = 'source-over'
+    c.globalCompositeOperation = 'lighter'
+    if (this.corona && b.focal === 'twinmoons') {
+      // The near half of the ring passes in front of the planet.
+      c.save()
+      c.translate(sx, sy)
+      c.rotate(-0.32)
+      c.beginPath()
+      c.rect(-CR, 0, CR * 2, CR)
+      c.clip()
+      c.rotate(0.32)
+      c.drawImage(this.corona, -CR, -CR, CR * 2, CR * 2)
+      c.restore()
+    } else if (this.corona) {
+      c.globalAlpha = 0.7 + Math.sin(time * 0.015) * 0.1
+      c.drawImage(this.corona, sx - CR, sy - CR, CR * 2, CR * 2)
+      c.globalAlpha = 1
     }
+    if (!b.moon && this.halo) {
+      c.globalAlpha = 0.7
+      c.drawImage(this.halo, sx - R * 4, sy - R * 4, R * 8, R * 8)
+      c.globalAlpha = 1
+    }
+    c.globalCompositeOperation = 'source-over'
 
     const cs = Math.max(anchor.scale, 0.55)
     const cox = anchor.ox + (cam.ox - anchor.ox) * 0.2
@@ -632,32 +692,7 @@ export class SkyLayer {
     }
     c.globalAlpha = 1
 
-    for (let i = 0; i < this.ridges.length; i++) {
-      const r = this.ridges[i]
-      const s = anchor.scale + (cam.scale - anchor.scale) * r.depth
-      const rs = Math.max(s, 0.6)
-      const cx = cw / 2 + (cam.ox + (W / 2) * cam.scale - cw / 2) * r.depth
-      const baseY = anchor.oy + r.y * anchor.scale + (cam.oy - anchor.oy) * r.depth * 0.5
-      const x = cx + (r.x - W / 2) * rs
-      const y = baseY - (rs - anchor.scale) * 300
-      const w = r.w * rs
-      const h = r.h * rs
-      c.drawImage(r.img, x, y, w, h)
-      if (x > 0) c.drawImage(r.img, x - w, y, w, h)
-      if (x + w < cw) c.drawImage(r.img, x + w, y, w, h)
-      c.fillStyle = r.color
-      c.fillRect(0, y + h - 1, cw, ch)
-      if (this.fog && i < 3) {
-        const fw = Math.max(cw, 700)
-        const fh = 90 * rs
-        const off = (((time * (0.12 + i * 0.06) + wind * 0.1 * time * 0.1 + i * 200) % fw) + fw) % fw
-        c.globalAlpha = 0.45 - i * 0.08
-        const fy = y + (250 + i * 34) * rs
-        c.drawImage(this.fog, off - fw, fy, fw, fh)
-        c.drawImage(this.fog, off, fy, fw, fh)
-        c.globalAlpha = 1
-      }
-    }
+    this.drawRanges(c, cam, anchor)
 
     if (this.birds.length) {
       c.strokeStyle = b.id === 'mesa' ? 'rgba(60,20,40,0.55)' : 'rgba(30,40,55,0.5)'
@@ -677,9 +712,9 @@ export class SkyLayer {
     }
 
     // Light shafts spill over the ranges.
-    if (this.rays && !b.moon) {
+    if (this.rays && b.focal !== 'twinmoons') {
       c.save()
-      c.globalAlpha = 0.22 + Math.sin(time * 0.01) * 0.05
+      c.globalAlpha = (b.moon ? 0.14 : 0.24) + Math.sin(time * 0.01) * 0.05
       c.globalCompositeOperation = 'screen'
       c.translate(sx, sy)
       c.rotate(Math.sin(time * 0.002) * 0.05)
@@ -690,10 +725,134 @@ export class SkyLayer {
 
     const hz = c.createLinearGradient(0, horizon - 160 * anchor.scale, 0, horizon + 40)
     hz.addColorStop(0, rgba(b.haze, 0))
-    hz.addColorStop(0.7, rgba(b.haze, 0.2))
+    hz.addColorStop(0.7, rgba(b.haze, Math.min(0.45, 0.22 * b.hazeAmt)))
     hz.addColorStop(1, rgba(b.haze, 0))
     c.fillStyle = hz
     c.fillRect(0, horizon - 160 * anchor.scale, cw, 160 * anchor.scale + 40)
+  }
+
+  /**
+   * Renders the skyline as vectors at the canvas's own pixel density.
+   * A fixed camera shares one cached image; a travelling camera keeps one image per range,
+   * padded past the view so panning only shifts it, and redraws once a new zoom settles.
+   */
+  private drawRanges(c: CanvasRenderingContext2D, cam: Cam, anchor: Cam) {
+    const { cw, ch } = cam
+    const target = c.canvas
+    const k = target.width / Math.max(1, cw)
+    const view = `${cam.scale},${cam.ox},${cam.oy}`
+    const moving = view !== this.lastView
+    this.lastView = view
+    const shared = cam.scale === anchor.scale && cam.ox === anchor.ox && cam.oy === anchor.oy && cw >= ch
+    const placed = this.ridges.map((r) => {
+      const rs = Math.max(anchor.scale + (cam.scale - anchor.scale) * r.depth, 0.6)
+      const cx = cw / 2 + (cam.ox + (W / 2) * cam.scale - cw / 2) * r.depth
+      const baseY = anchor.oy + r.y * anchor.scale + (cam.oy - anchor.oy) * r.depth * 0.5
+      return { r, rs, x: cx + (r.x - W / 2) * rs, y: baseY - (rs - anchor.scale) * 300 }
+    })
+    const paintRange = (g: CanvasRenderingContext2D, r: Ridge, s: number, x0: number, x1: number, top: number) => {
+      for (let t = Math.floor(x0 / r.w); t * r.w < x1; t++) {
+        const o = t * r.w
+        g.setTransform(s, 0, 0, s, (o - x0) * s, -top * s)
+        r.draw(g, x0 - o, x1 - o, 1 / s)
+      }
+    }
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    if (shared) {
+      const key = `${target.width}x${target.height}:${view}`
+      let L = this.layers[0]
+      if (!L || this.layers.length !== 1 || this.sharedKey !== key) {
+        for (const o of this.layers) o.cv.width = o.cv.height = 0
+        const spans = placed.map(({ r, rs, x, y }) => {
+          const [top] = r.bounds(-x / rs, (cw - x) / rs)
+          return y + top * rs
+        })
+        const last = placed[placed.length - 1]
+        const y0 = clamp(Math.floor(Math.min(...spans) * k), 0, target.height - 1)
+        const y1 = clamp(Math.ceil((last.y + last.r.h * last.rs) * k) + 1, y0 + 1, target.height)
+        const [cv, g] = canvas(target.width, y1 - y0)
+        for (const { r, rs, x, y } of placed) {
+          const s = rs * k
+          paintRange(g, r, s, -x / rs, (cw - x) / rs, (y0 / k - y) / rs)
+          const fy = (y + r.h * rs) * k - y0
+          g.setTransform(1, 0, 0, 1, 0, 0)
+          g.fillStyle = r.color
+          g.fillRect(0, fy - 1, cv.width, cv.height)
+        }
+        L = this.layers[0] = { cv, x0: 0, x1: 0, top: y0, bottom: y1, cover: 0, s: 0, k, cw }
+        this.layers.length = 1
+        this.sharedKey = key
+      }
+      c.drawImage(L.cv, 0, L.top)
+      if (L.bottom < target.height) {
+        c.fillStyle = this.ridges[this.ridges.length - 1].color
+        c.fillRect(0, L.bottom, target.width, target.height - L.bottom)
+      }
+      c.restore()
+      return
+    }
+    if (this.sharedKey) {
+      for (const o of this.layers) o.cv.width = o.cv.height = 0
+      this.layers = []
+      this.sharedKey = ''
+    }
+    const slack = clamp((4608 / k - cw) / 2, 8, 64)
+    placed.forEach(({ r, rs, x, y }, i) => {
+      // Left edge of the view in range units.
+      const left = -x / rs
+      const right = left + cw / rs
+      const s = rs * k
+      let L = this.layers[i]
+      const sameScale = L && Math.abs(L.s - s) < 1e-4
+      const ahead = placed[i + 1]
+      const covered = !L || L.bottom >= r.h || (ahead ? ahead.y + L.cover * ahead.rs <= y + L.bottom * rs : y + L.bottom * rs >= ch)
+      const fitsTop = !L || L.open || y + L.top * rs <= 0
+      const inside = L && left >= L.x0 && right <= L.x1 && covered && fitsTop
+      const reuse = inside && L.cw === cw && (sameScale || (moving && L.k === k && Math.abs(L.s / s - 1) < 0.35))
+      if (!reuse) {
+        const x0 = left - slack / rs
+        const x1 = right + slack / rs
+        const [peak, low] = r.bounds(x0, x1)
+        const viewTop = -y / rs - 80
+        const top = Math.max(peak, viewTop)
+        let bottom = Math.min(r.h, (ch - y) / rs + 80)
+        let cover = 0
+        if (ahead) {
+          // The next range hides everything below its lowest crest.
+          const nl = (x + x0 * rs - ahead.x) / ahead.rs
+          const nr = (x + x1 * rs - ahead.x) / ahead.rs
+          cover = ahead.r.bounds(nl - 400, nr + 400)[1]
+          const hidden = (ahead.y + cover * ahead.rs - y) / rs + 80
+          bottom = clamp(Math.max(hidden, low), top + 1, r.h)
+        }
+        bottom = clamp(bottom, top + 1, Math.max(top + 1, r.h))
+        const w = Math.ceil((x1 - x0) * s)
+        const h = Math.ceil((bottom - top) * s)
+        const cv = L?.cv ?? document.createElement('canvas')
+        if (cv.width !== w) cv.width = w
+        if (cv.height !== h) cv.height = h
+        const g = cv.getContext('2d')!
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.clearRect(0, 0, w, h)
+        paintRange(g, r, s, x0, x1, top)
+        L = this.layers[i] = { cv, x0, x1, top, bottom, cover, s, k, cw, open: top === peak }
+      }
+      const dx = (x + L.x0 * rs) * k
+      const dy = (y + L.top * rs) * k
+      if (Math.abs(L.s - s) < 1e-4) {
+        c.drawImage(L.cv, Math.round(dx), Math.round(dy))
+      } else {
+        const f = s / L.s
+        c.drawImage(L.cv, dx, dy, L.cv.width * f, L.cv.height * f)
+      }
+      const fy = Math.round((y + L.bottom * rs) * k)
+      if (fy < target.height) {
+        c.fillStyle = r.color
+        c.fillRect(0, fy - 1, target.width, target.height - fy + 1)
+      }
+    })
+    c.restore()
   }
 
   /** Subtle lens ghosts drawn over the finished scene. */
@@ -704,7 +863,7 @@ export class SkyLayer {
     const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
     const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
     const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
-    const R = Math.max(16, Math.min(44, Math.min(cw, ch) * 0.048))
+    const R = Math.max(16, Math.min(44, Math.min(cw, ch) * 0.048)) * this.sunSize
     const dx = cw / 2 - sx
     const dy = ch / 2 - sy
     c.save()
@@ -725,13 +884,14 @@ export class SkyLayer {
     c.save()
     for (const m of this.motes) {
       m.x += speed * m.s + (wind === 0 ? Math.sin(time * 0.01 + m.p) * 0.15 + 0.05 : 0)
-      const fall = b.moteKind === 'snow' ? 0.45 : b.moteKind === 'leaf' ? 0.22 : b.moteKind === 'firefly' ? 0 : 0.05
+      const fall = MOTION[b.moteKind]
       m.y += fall * m.s + Math.sin(time * 0.03 + m.p) * 0.2
       if (m.x > x1 + 20) m.x -= span + 40
       if (m.x < x0 - 20) m.x += span + 40
       if (m.y > y1) m.y = y0
       if (m.y < y0 - 20) m.y = y1
-      const a = b.moteKind === 'firefly' ? 0.3 + 0.6 * Math.abs(Math.sin(time * 0.04 + m.p)) : 0.5 * m.s
+      const glowing = b.moteKind === 'firefly' || b.moteKind === 'ember'
+      const a = glowing ? 0.3 + 0.6 * Math.abs(Math.sin(time * 0.04 + m.p)) : 0.55 * m.s
       c.fillStyle = rgba(b.mote, Math.min(1, a))
       if (b.moteKind === 'leaf') {
         c.beginPath()
@@ -741,7 +901,7 @@ export class SkyLayer {
         c.beginPath()
         c.arc(m.x, m.y, (b.moteKind === 'snow' ? 1.3 : 1) * m.s, 0, Math.PI * 2)
         c.fill()
-        if (b.moteKind === 'firefly') {
+        if (glowing) {
           c.globalCompositeOperation = 'lighter'
           const r = 4.5 * m.s
           c.globalAlpha = a * 0.5

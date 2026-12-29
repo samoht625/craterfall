@@ -29,9 +29,20 @@ export function biomeFor(state: GameState): Biome {
   if (t && t !== 'auto') return biome
   // Randomized backgrounds also vary the sky and the distant skyline.
   const r = new Rng(Math.imul(state.seed ^ 0x5c1e, 0x27d4eb2d))
-  const cover = r.pick([0.35, 0.7, 1, 1.25])
-  const hills = biome.ridgeStyle === 'peaks' && r.next() < 0.35
+  const cover = r.pick([0.6, 0.85, 1, 1.2])
+  const hills = biome.ridgeStyle === 'peaks' && biome.snow !== null && r.next() < 0.25
   return { ...biome, cloudAlpha: Math.min(1, biome.cloudAlpha * cover), ridgeStyle: hills ? 'hills' : biome.ridgeStyle, vary: true }
+}
+
+/** Largest backing store in device pixels; covers a Duo open at full 3x. */
+const MAX_PIXELS = 6_000_000
+const MAX_SIDE = 4096
+
+/** Pixel density for a canvas: the screen's own up to 3x, within a fixed pixel budget. */
+function densityFor(cw: number, ch: number, cap: number) {
+  const native = clamp(finite(window.devicePixelRatio || 1, 1), 0.5, cap)
+  const budget = Math.min(Math.sqrt(MAX_PIXELS / (cw * ch)), MAX_SIDE / cw, MAX_SIDE / ch)
+  return Math.max(0.5, Math.min(native, budget))
 }
 
 export class Renderer {
@@ -88,6 +99,19 @@ export class Renderer {
 
   dispose() {
     this.terrain.dispose()
+    this.sky.dispose()
+  }
+
+  private publish() {
+    const debug = {
+      ...this.terrain.status(),
+      biome: this.biome.id,
+      ambient: this.ambient,
+      dpr: this.dpr,
+      devicePixelRatio: window.devicePixelRatio,
+      canvas: [this.canvas.width, this.canvas.height],
+    }
+    ;(window as Window & { __ptDebug?: typeof debug }).__ptDebug = debug
   }
 
   get portrait() {
@@ -104,12 +128,13 @@ export class Renderer {
     this.insetBottom = clamp(finite(bottom, 0), 0, ch / 2)
     this.insetLeft = clamp(finite(left, 0), 0, cw / 4)
     this.insetRight = clamp(finite(right, 0), 0, cw / 4)
-    this.dpr = clamp(finite(window.devicePixelRatio || 1, 1), 0.5, this.ambient ? 1.5 : 2)
+    this.dpr = densityFor(this.cw, this.ch, this.ambient ? 2 : 3)
     const bw = Math.max(1, Math.round(this.cw * this.dpr))
     const bh = Math.max(1, Math.round(this.ch * this.dpr))
     if (this.canvas.width !== bw) this.canvas.width = bw
     if (this.canvas.height !== bh) this.canvas.height = bh
     if (moved || this.cam.cw !== cw || this.cam.ch !== ch) this.snap = true
+    if (this.ready) this.publish()
   }
 
   private get midX() {
@@ -133,6 +158,7 @@ export class Renderer {
     state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
     this.lastImpact = null
     this.snap = true
+    this.publish()
   }
 
   /** Makes sure the scene exists before events for this state arrive. */
@@ -299,6 +325,12 @@ export class Renderer {
       this.zoom += (scale - this.zoom) * e
       this.focusX += (fx - this.focusX) * e
       this.focusY += (fy - this.focusY) * e
+      // Settle exactly, so a resting camera stops re-shading the terrain.
+      if (Math.abs(fx - this.focusX) * scale < 0.2 && Math.abs(fy - this.focusY) * scale < 0.2 && Math.abs(scale - this.zoom) < 2e-4) {
+        this.zoom = scale
+        this.focusX = fx
+        this.focusY = fy
+      }
     }
     this.cam = this.bound(this.zoom, this.focusX, this.focusY)
     this.zoom = this.cam.scale
@@ -364,9 +396,10 @@ export class Renderer {
 
     this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
     c.imageSmoothingEnabled = true
-    c.imageSmoothingQuality = 'high'
+    c.imageSmoothingQuality = dpr > 2 ? 'medium' : 'high'
     this.terrain.drawBackProps(c, x0, x1, this.time, wind, state.tanks)
     this.terrain.draw(c, { x0, x1, y1 })
+    if (this.time % 30 === 0) this.publish()
     this.terrain.drawDressing(c, x0, x1, this.time, wind)
     this.fx.drawEmbers(c, state)
 
