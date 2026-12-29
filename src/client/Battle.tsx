@@ -9,7 +9,7 @@ import { Renderer, TEAM } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { onViewport, viewport } from './viewport'
 import { useTouch, WeaponInfoButton, weaponCard } from './WeaponCard'
-import { WeaponGlyph, WeaponIcon } from './WeaponIcon'
+import { WeaponIcon } from './WeaponIcon'
 
 function Repeat({ onStep, disabled, label, children }: { onStep: () => void; disabled: boolean; label: string; children: ReactNode }) {
   const timer = useRef<number | null>(null)
@@ -467,7 +467,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                 <Icon name="back" size={13} stroke={3} />
               </button>
               <button className="weapon-btn" aria-disabled={!can || !cur || undefined} onClick={() => can && cur && setPicker(true)} data-testid="weapon-button" aria-expanded={picker} {...weaponCard(cur?.id, true)}>
-                {cur && <WeaponIcon id={cur.id} size={32} />}
+                {cur && <WeaponIcon id={cur.id} size={34} />}
                 <span className="min-w-0 flex-1">
                   <span key={cur?.id} className="weapon-name fade">
                     {cur?.name ?? '—'}
@@ -485,7 +485,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
               <div className="rack">
                 {active.weapons.map((id) => (
                   <button key={id} className={id === ctl.weapon ? 'on' : ''} style={{ ['--w' as string]: iconColor(id) }} aria-label={weapon(id).name} aria-disabled={!can || undefined} onClick={() => can && ctl.selectWeapon(id)} {...weaponCard(id, true)}>
-                    <WeaponGlyph id={id} size={18} />
+                    <WeaponIcon id={id} size={22} />
                   </button>
                 ))}
               </div>

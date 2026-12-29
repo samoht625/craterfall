@@ -23,7 +23,7 @@ export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, sh
       onMouseEnter={onFocus}
       onFocus={onFocus}
     >
-      <WeaponIcon id={id} size={showDesc ? 34 : 28} />
+      <WeaponIcon id={id} size={showDesc ? 38 : 28} />
       <span className="min-w-0 flex-1">
         <span className="wrow-name">{w.name}</span>
         {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{weaponInfo(w).about}</span>}
