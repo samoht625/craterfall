@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { weaponInfo } from '../shared/weaponinfo'
 import { PACKS, weapon } from '../shared/weapons'
 import { CATEGORIES, categoryColor, categoryOf, iconColor, matches, type Category } from './armory'
 import { Icon } from './icons'
 import { PackTag, WeaponDetail } from './ui'
-import { WeaponInfoButton, weaponCard } from './WeaponCard'
+import { useTouch, WeaponCard, weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
 /** One compact, scannable line for a weapon. */
-export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, showPack = true, showDesc = false, hint = false }: { id: string; selected?: boolean; disabled?: boolean; onClick?: () => void; onFocus?: () => void; testId?: string; showPack?: boolean; showDesc?: boolean; hint?: boolean }) {
+export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, showPack = true, showDesc = false, hint = false, equipped = false }: { id: string; equipped?: boolean; selected?: boolean; disabled?: boolean; onClick?: (e: MouseEvent<HTMLButtonElement>) => void; onFocus?: () => void; testId?: string; showPack?: boolean; showDesc?: boolean; hint?: boolean }) {
   const w = weapon(id)
   return (
     <button
@@ -18,18 +19,18 @@ export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, sh
       aria-disabled={disabled || undefined}
       aria-pressed={selected || undefined}
       style={{ ['--c' as string]: iconColor(id) }}
-      onClick={() => !disabled && onClick?.()}
+      onClick={(e) => !disabled && onClick?.(e)}
       onMouseEnter={onFocus}
       onFocus={onFocus}
     >
       <WeaponIcon id={id} size={showDesc ? 34 : 28} />
       <span className="min-w-0 flex-1">
         <span className="wrow-name">{w.name}</span>
-        {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{w.desc}</span>}
+        {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{weaponInfo(w).about}</span>}
       </span>
+      {equipped && <span className="wrow-eq">Loaded</span>}
       <span className="wrow-cat" style={{ background: categoryColor(id) }} />
       {showPack && <PackTag id={id} />}
-      <WeaponInfoButton id={id} />
     </button>
   )
 }
@@ -75,13 +76,19 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  const touch = useTouch()
+  const [peek, setPeek] = useState(!!onSelect)
   const choose = (id: string) => {
-    if (onSelect) onSelect(id)
+    if (touch) {
+      if (onSelect && peek && focus === id) return onSelect(id)
+      setFocus(id)
+      setPeek(true)
+    } else if (onSelect) onSelect(id)
     else setFocus(id)
   }
 
   return (
-    <div className="modal-shade fade" onClick={onClose}>
+    <div className={`modal-shade fade ${touch && peek && detail ? 'with-card' : ''}`} onClick={onClose}>
       <div className="panel arsenal pop" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} data-testid="arsenal">
         <div className="arsenal-head">
           <div className="min-w-0">
@@ -161,18 +168,44 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
             </div>
             <div ref={listRef} className="arsenal-list scroll-thin">
               {shown.map((d) => (
-                <WeaponRow key={d.id} id={d.id} showDesc showPack={searching} selected={onSelect ? d.id === current : d.id === detail} onClick={() => choose(d.id)} onFocus={() => setFocus(d.id)} />
+                <WeaponRow key={d.id} id={d.id} showDesc showPack={searching} equipped={touch && !!onSelect && d.id === current} selected={touch ? peek && d.id === detail : onSelect ? d.id === current : d.id === detail} onClick={() => choose(d.id)} onFocus={touch ? undefined : () => setFocus(d.id)} />
               ))}
               {!shown.length && <p className="p-6 text-center text-sm text-slate-400">No weapons match that search.</p>}
             </div>
           </div>
         </div>
-        {detail && (
+        {detail && !touch && (
           <div className="arsenal-foot">
             <WeaponDetail id={detail} />
           </div>
         )}
       </div>
+      {touch && peek && detail && (
+        <div className="card-side" onClick={(e) => e.stopPropagation()}>
+          {onSelect ? (
+            <EquipCard id={detail} equipped={detail === current} onEquip={() => onSelect(detail)} />
+          ) : (
+            <WeaponCard id={detail} onClose={() => setPeek(false)} />
+          )}
+        </div>
+      )}
     </div>
+  )
+}
+
+/** Weapon card with an Equip action for battle pickers. */
+export function EquipCard({ id, equipped, onEquip }: { id: string; equipped: boolean; onEquip: () => void }) {
+  return (
+    <WeaponCard
+      id={id}
+      action={
+        <>
+          <button type="button" className="btn btn-primary wcard-go" data-testid="equip-weapon" onClick={onEquip}>
+            <Icon name="check" size={15} /> {equipped ? 'Keep' : 'Equip'}
+          </button>
+          <span className="wcard-tip">{equipped ? 'Currently equipped' : 'or tap it again'}</span>
+        </>
+      }
+    />
   )
 }

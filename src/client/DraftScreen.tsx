@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { VOLLEYS, type Draft } from '../shared/game'
 import { arsenal, weapon } from '../shared/weapons'
 import { ArsenalBrowser, WeaponRow } from './Arsenal'
@@ -7,12 +7,12 @@ import { audio } from './audio'
 import { Icon } from './icons'
 import { TEAM } from './renderer'
 import { MuteButton, TankPortrait, WeaponDetail } from './ui'
-import { weaponCard } from './WeaponCard'
+import { useTouch, WeaponCard, weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
 const ORDER = Object.keys(CATEGORIES)
 
-function Loadout({ draft, i, name, onFocus }: { draft: Draft; i: number; name: string; onFocus: (id: string) => void }) {
+function Loadout({ draft, i, name, onFocus }: { draft: Draft; i: number; name: string; onFocus: (id: string, el: Element) => void }) {
   const picks = draft.picks[i]
   const on = draft.turn === i
   return (
@@ -33,7 +33,7 @@ function Loadout({ draft, i, name, onFocus }: { draft: Draft; i: number; name: s
           const id = picks[k]
           const next = on && k === picks.length
           return (
-            <li key={k} className={`lslot ${id ? 'filled' : ''} ${next ? 'next' : ''} ${id && k === picks.length - 1 ? 'latest' : ''}`} style={id ? { ['--w' as string]: iconColor(id) } : undefined} onMouseEnter={id ? () => onFocus(id) : undefined} onClick={id ? () => onFocus(id) : undefined} {...weaponCard(id, { tap: true })}>
+            <li key={k} className={`lslot ${id ? 'filled' : ''} ${next ? 'next' : ''} ${id && k === picks.length - 1 ? 'latest' : ''}`} style={id ? { ['--w' as string]: iconColor(id) } : undefined} onMouseEnter={id ? (e) => onFocus(id, e.currentTarget) : undefined} onClick={id ? (e) => onFocus(id, e.currentTarget) : undefined} {...weaponCard(id)}>
               <span className="lslot-n num">{k + 1}</span>
               {id ? (
                 <span key={id} className="lslot-in">
@@ -77,14 +77,28 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
   const detail = focus && stock.includes(focus) ? focus : (stock.find((id) => !owner.has(id)) ?? stock[0])
   const all = useMemo(() => arsenal(packs).map((w) => w.id), [packs])
 
+  const touch = useTouch()
+  const [preview, setPreview] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  const shown = touch && stock.includes(preview) ? preview : ''
+
   const pick = (id: string) => {
     audio.play('click')
     setFocus(id)
+    setPreview('')
     onPick(id)
   }
+  const inspect = (id: string, el: Element) => {
+    setPreview(id)
+    requestAnimationFrame(() => {
+      const box = list.current
+      if (box && box.contains(el)) el.scrollIntoView({ block: 'nearest' })
+    })
+  }
+  const focusLoadout = (id: string, el: Element) => (touch ? inspect(id, el) : setFocus(id))
 
   return (
-    <div className="shop" data-testid="draft" style={{ ['--turn' as string]: color }}>
+    <div className={`shop ${touch ? 'touchy' : ''}`} data-testid="draft" style={{ ['--turn' as string]: color }}>
       <header className="shop-head">
         <button className="icon-btn" aria-label="Menu" onClick={onExit}>
           <Icon name="back" />
@@ -117,34 +131,79 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
       </header>
 
       <div className="shop-body">
-        <Loadout draft={draft} i={0} name={names[0]} onFocus={setFocus} />
+        <Loadout draft={draft} i={0} name={names[0]} onFocus={focusLoadout} />
         <main className="stock">
           <div key={`${draft.turn}-${taken}`} className={`cue fade ${draft.turn === 1 ? 'flip' : ''} ${canPick ? '' : 'wait'}`}>
             <span className="cue-arrow" aria-hidden />
             <span className="head truncate">{canPick ? `${names[draft.turn]}'s pick` : `${names[draft.turn]} is picking…`}</span>
-            <span className="num ml-auto shrink-0 text-[11px] opacity-80">{status ? <span className="sm:hidden">{status}</span> : `${draft.pool.length} left`}</span>
+            <span className="num ml-auto shrink-0 text-[11px] opacity-80">{status ? <span className="sm:hidden">{status}</span> : touch && canPick ? <span className="cue-hint">Tap to view · PICK to draft</span> : `${draft.pool.length} left`}</span>
           </div>
-          <div className="stock-list scroll-thin">
+          <div ref={list} className="stock-list scroll-thin">
             {stock.map((id) => {
               const o = owner.get(id)
               if (o !== undefined)
                 return (
-                  <div key={id} className="wrow taken" style={{ ['--c' as string]: TEAM[o] }} onMouseEnter={() => setFocus(id)} aria-hidden {...weaponCard(id, { tap: true })}>
+                  <div key={id} className={`wrow taken ${shown === id ? 'peek' : ''}`} style={{ ['--c' as string]: TEAM[o] }} onMouseEnter={() => touch || setFocus(id)} onClick={(e) => (touch ? inspect(id, e.currentTarget) : setFocus(id))} aria-hidden {...weaponCard(id)}>
                     <span className="taken-mark">
                       <Icon name={o === 0 ? 'left' : 'right'} size={10} />
                     </span>
                     <span className="wrow-name truncate">{weapon(id).name}</span>
                   </div>
                 )
+              if (touch)
+                return (
+                  <WeaponRow
+                    key={id}
+                    id={id}
+                    testId="draft-weapon"
+                    selected={shown === id}
+                    onClick={(e) => {
+                      if (shown === id) {
+                        if (canPick) pick(id)
+                      } else {
+                        audio.play('click')
+                        inspect(id, e.currentTarget)
+                      }
+                    }}
+                  />
+                )
               return <WeaponRow key={id} id={id} testId="draft-weapon" hint disabled={!canPick} selected={detail === id} onClick={() => pick(id)} onFocus={() => setFocus(id)} />
             })}
           </div>
         </main>
-        <Loadout draft={draft} i={1} name={names[1]} onFocus={setFocus} />
+        <Loadout draft={draft} i={1} name={names[1]} onFocus={focusLoadout} />
+        {touch && (
+          <section className={`shop-card ${shown ? 'open' : ''}`} data-testid="shop-card">
+            {shown ? (
+              <WeaponCard
+                id={shown}
+                onClose={() => setPreview('')}
+                action={
+                  owner.has(shown) ? (
+                    <span className="wcard-note">Already drafted by {names[owner.get(shown)!]}</span>
+                  ) : (
+                    <>
+                      <button type="button" className="btn btn-primary wcard-go" data-testid="pick-weapon" disabled={!canPick} onClick={() => pick(shown)}>
+                        <Icon name="check" size={15} /> {canPick ? 'Pick' : 'Waiting…'}
+                      </button>
+                      {canPick && <span className="wcard-tip">or tap it again</span>}
+                    </>
+                  )
+                }
+              />
+            ) : (
+              <div className="shop-card-empty">
+                <Icon name="book" size={26} />
+                <b className="head">Tap a weapon</b>
+                <span>Its full details show up here. Press PICK, or tap the weapon again, to draft it.</span>
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       <footer className="shop-foot">
-        <div className="shop-detail min-w-0 flex-1">{detail && <WeaponDetail id={detail} />}</div>
+        <div className="shop-detail min-w-0 flex-1">{!touch && detail && <WeaponDetail id={detail} />}</div>
         <div className="shop-actions">
           <button className="btn btn-ghost" disabled={!canPick} onClick={() => pick(draft.pool[Math.floor(Math.random() * draft.pool.length)])}>
             <Icon name="dice" size={15} /> Random

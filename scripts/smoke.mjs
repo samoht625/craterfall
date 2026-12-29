@@ -30,6 +30,7 @@ for (const [name, opts] of [
   await p.getByText('Weapon Shop Draft').click()
   await p.getByTestId('draft').waitFor()
   await p.getByTestId('draft-weapon').first().click()
+  if (opts.hasTouch) await p.getByTestId('pick-weapon').click()
   await p.waitForTimeout(600)
   await p.screenshot({ path: `${out}/${name}-draft.png` })
   await p.getByRole('button', { name: 'Quick Start' }).click()
