@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { weaponInfo } from '../shared/weaponinfo'
 import { weapon } from '../shared/weapons'
 import { audio } from './audio'
 import { category, categoryColor, iconColor, packOf } from './armory'
@@ -63,6 +64,7 @@ export function TankPortrait({ i, width = 96, angle, className = '' }: { i: numb
 /** Stats and description for one weapon. */
 export function WeaponDetail({ id, compact }: { id: string; compact?: boolean }) {
   const w = weapon(id)
+  const info = weaponInfo(w)
   return (
     <div key={id} className={`wdetail fade ${compact ? 'compact' : ''}`} style={{ ['--c' as string]: iconColor(id) }}>
       <WeaponIcon id={id} size={compact ? 40 : 56} />
@@ -72,28 +74,25 @@ export function WeaponDetail({ id, compact }: { id: string; compact?: boolean })
           <CategoryPill id={id} />
           <PackTag id={id} />
         </div>
-        <p className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-slate-300">{w.desc}</p>
+        <p className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-slate-300">{info.about}</p>
       </div>
       {!compact && (
         <div className="wstats">
           <span>
-            <b className="num">{w.damage || '—'}</b>
-            Power
+            <b className="num">{info.perHit}</b>
+            Per hit
+          </span>
+          <span title={info.totalNote}>
+            <b className="num">{info.total}</b>
+            Max total
           </span>
           <span>
-            <b className="num">{w.radius}</b>
-            Blast
-          </span>
-          <span className="rating" title={`Rating ${w.value}/10`}>
-            <span className="flex gap-[2px]">
-              {Array.from({ length: 10 }, (_, k) => (
-                <i key={k} className={k < w.value ? 'on' : ''} />
-              ))}
-            </span>
-            Rating
+            <b className="num">{info.radius}</b>
+            {info.radiusLabel}
           </span>
         </div>
       )}
+
     </div>
   )
 }

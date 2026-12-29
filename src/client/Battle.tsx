@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { MAX_MOVES, VOLLEYS, isBuried, pivot, winner } from '../shared/game'
 import { weapon } from '../shared/weapons'
-import { ArsenalBrowser, WeaponRow } from './Arsenal'
+import { ArsenalBrowser, EquipCard, WeaponRow } from './Arsenal'
 import { iconColor } from './armory'
 import type { MatchController } from './controller'
 import { Icon } from './icons'
 import { Renderer, TEAM } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { onViewport, viewport } from './viewport'
-import { WeaponInfoButton, weaponCard } from './WeaponCard'
+import { useTouch, WeaponInfoButton, weaponCard } from './WeaponCard'
 import { WeaponGlyph, WeaponIcon } from './WeaponIcon'
 
 function Repeat({ onStep, disabled, label, children }: { onStep: () => void; disabled: boolean; label: string; children: ReactNode }) {
@@ -466,7 +466,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
               <button className="step" aria-label="Previous weapon" disabled={!can || !cur} onClick={() => ctl.cycleWeapon(-1)}>
                 <Icon name="back" size={13} stroke={3} />
               </button>
-              <button className="weapon-btn" aria-disabled={!can || !cur || undefined} onClick={() => can && cur && setPicker(true)} data-testid="weapon-button" aria-expanded={picker} {...weaponCard(cur?.id, { above: true })}>
+              <button className="weapon-btn" aria-disabled={!can || !cur || undefined} onClick={() => can && cur && setPicker(true)} data-testid="weapon-button" aria-expanded={picker} {...weaponCard(cur?.id, true)}>
                 {cur && <WeaponIcon id={cur.id} size={32} />}
                 <span className="min-w-0 flex-1">
                   <span key={cur?.id} className="weapon-name fade">
@@ -476,7 +476,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                 </span>
                 <Icon name={s.practice ? 'list' : 'up'} size={14} className="shrink-0 text-slate-400" />
               </button>
-              {cur && <WeaponInfoButton id={cur.id} standalone />}
+              {cur && <WeaponInfoButton id={cur.id} />}
               <button className="step" aria-label="Next weapon" disabled={!can || !cur} onClick={() => ctl.cycleWeapon(1)}>
                 <Icon name="next" size={13} stroke={3} />
               </button>
@@ -484,7 +484,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
             {!s.practice && (
               <div className="rack">
                 {active.weapons.map((id) => (
-                  <button key={id} className={id === ctl.weapon ? 'on' : ''} style={{ ['--w' as string]: iconColor(id) }} aria-label={weapon(id).name} aria-disabled={!can || undefined} onClick={() => can && ctl.selectWeapon(id)} {...weaponCard(id, { above: true })}>
+                  <button key={id} className={id === ctl.weapon ? 'on' : ''} style={{ ['--w' as string]: iconColor(id) }} aria-label={weapon(id).name} aria-disabled={!can || undefined} onClick={() => can && ctl.selectWeapon(id)} {...weaponCard(id, true)}>
                     <WeaponGlyph id={id} size={18} />
                   </button>
                 ))}
@@ -613,38 +613,50 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
 function LoadoutPicker({ ctl, onClose }: { ctl: MatchController; onClose: () => void }) {
   const list = ctl.state.tanks[ctl.state.turn].weapons
-  const [focus, setFocus] = useState(ctl.weapon)
+  const touch = useTouch()
+  const [focus, setFocus] = useState(ctl.weapon && list.includes(ctl.weapon) ? ctl.weapon : list[0])
+  const rows = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    rows.current?.querySelector('.wrow.on')?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  const equip = (id: string) => {
+    ctl.selectWeapon(id)
+    onClose()
+  }
   return (
-    <div className="modal-shade bottom fade" onClick={onClose}>
+    <div className={`modal-shade bottom fade ${touch ? 'with-card' : ''}`} onClick={onClose}>
       <div className="panel picker sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Choose weapon">
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
           <h2 className="head text-base">Loadout</h2>
-          <span className="mr-auto pl-2 text-[11px] text-slate-400">{list.length} left · one shot each</span>
+          <span className="mr-auto pl-2 text-[11px] text-slate-400">{touch ? 'Tap to view · Equip to load' : `${list.length} left · one shot each`}</span>
           <button className="icon-btn" aria-label="Close" onClick={onClose}>
             <Icon name="close" size={15} />
           </button>
         </div>
-        <div className="picker-list scroll-thin">
+        <div ref={rows} className="picker-list scroll-thin">
           {list.map((id) => (
             <WeaponRow
               key={id}
               id={id}
-              hint
-              selected={id === ctl.weapon}
-              onFocus={() => setFocus(id)}
-              onClick={() => {
-                ctl.selectWeapon(id)
-                onClose()
-              }}
+              hint={!touch}
+              equipped={touch && id === ctl.weapon}
+              selected={id === (touch ? focus : ctl.weapon)}
+              onFocus={touch ? undefined : () => setFocus(id)}
+              onClick={() => (touch && id !== focus ? setFocus(id) : equip(id))}
             />
           ))}
         </div>
-        {focus && (
+        {focus && !touch && (
           <div className="picker-foot">
             <WeaponDetail id={focus} compact />
           </div>
         )}
       </div>
+      {touch && focus && (
+        <div className="card-side" onClick={(e) => e.stopPropagation()}>
+          <EquipCard id={focus} equipped={focus === ctl.weapon} onEquip={() => equip(focus)} />
+        </div>
+      )}
     </div>
   )
 }
