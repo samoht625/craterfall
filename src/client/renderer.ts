@@ -6,7 +6,7 @@ import { isWeapon, weapon } from '../shared/weapons'
 import { isTracer } from './armory'
 import { audio } from './audio'
 import { clampCam, coverScale, finite, safeScale, shakeCam } from './camera'
-import { BIOMES, TEAM, mix, rgba, type Biome } from './gfx/biome'
+import { BIOMES, TEAM, mix, rgba, type Biome, type BiomeId } from './gfx/biome'
 import { Tiles, release, sized } from './gfx/cache'
 import { Fx } from './gfx/fx'
 import { Layers } from './gfx/layers'
@@ -25,11 +25,17 @@ export interface View {
   weapon?: string
 }
 
-export function biomeFor(state: GameState): Biome {
-  const t = state.options.theme
-  const biome = BIOMES[themeFor(state.seed, t)]
-  if (t && t !== 'auto') return biome
-  // Randomized backgrounds also vary the sky and the distant skyline.
+/** Debugging and screenshot aid: `?biome=<id>` pins the battlefield look. Nothing in the game offers it. */
+const pinnedBiome = (() => {
+  const id = new URLSearchParams(location.search).get('biome')
+  return id && id in BIOMES ? (id as BiomeId) : null
+})()
+
+/** The look of a match, rolled from its seed. Menu backdrops pass their own fixed biome. */
+export function biomeFor(state: GameState, backdrop?: BiomeId): Biome {
+  if (backdrop && !pinnedBiome) return BIOMES[backdrop]
+  const biome = BIOMES[pinnedBiome ?? themeFor(state.seed)]
+  // Each match also varies the sky and the distant skyline.
   const r = new Rng(Math.imul(state.seed ^ 0x5c1e, 0x27d4eb2d))
   const cover = r.pick([0.6, 0.85, 1, 1.2])
   const hills = biome.ridgeStyle === 'peaks' && biome.snow !== null && r.next() < 0.25
@@ -53,7 +59,6 @@ export class Renderer {
   private sky = new SkyLayer()
   readonly fx = new Fx()
   private seed = -1
-  private theme: string | undefined
   private biome: Biome = BIOMES.highland
   private tilt = [0, 0]
   private shown = [{ x: 0, y: 0 }, { x: 0, y: 0 }]
@@ -84,6 +89,8 @@ export class Renderer {
   /** Portrait camera: follow the action up close, or show the whole field. */
   overview = false
   ambient = false
+  /** Fixed biome of a menu backdrop. Matches leave it unset and roll theirs from the seed. */
+  backdrop?: BiomeId
   /** Vertical fraction of the viewport where the ambient tanks sit. */
   ambientLine = 0.8
   private tanks = [new TankCache(), new TankCache()]
@@ -170,8 +177,7 @@ export class Renderer {
 
   private setup(state: GameState) {
     this.seed = state.seed
-    this.theme = state.options.theme
-    this.biome = biomeFor(state)
+    this.biome = biomeFor(state, this.backdrop)
     this.sky.setup(this.biome, state.seed)
     this.terrain.scenic = this.ambient
     this.terrain.setup(state, this.biome, this.sky.lightDir)
@@ -188,7 +194,7 @@ export class Renderer {
 
   /** Makes sure the scene exists before events for this state arrive. */
   prepare(state: GameState) {
-    if (!this.ready || state.seed !== this.seed || state.options.theme !== this.theme) {
+    if (!this.ready || state.seed !== this.seed) {
       this.ready = false
       this.setup(state)
       this.ready = true

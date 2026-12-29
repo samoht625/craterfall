@@ -1,7 +1,7 @@
-import type { ThemeId } from '../../shared/game'
+import type { BiomeTheme } from '../../shared/game'
 
 export type RGB = [number, number, number]
-export type BiomeId = Exclude<ThemeId, 'auto'>
+export type BiomeId = BiomeTheme
 
 /** Rock structures shared by the GPU and raster terrain painters. */
 export const GEOLOGY = ['granite', 'sandstone', 'slate', 'ice', 'basalt', 'coral', 'mossySlate', 'limestone', 'ochre', 'alien'] as const

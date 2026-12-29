@@ -108,7 +108,7 @@ export function App() {
       setTeamPair(0)
       return (
         <div className="relative h-full overflow-hidden">
-          <Backdrop theme={options.theme ?? 'auto'} hero />
+          <Backdrop hero />
           <div className="title-shade pointer-events-none fixed inset-0" />
           <div className="safe scroll-thin relative h-full overflow-y-auto">
             <div className="title-layout">
@@ -302,7 +302,7 @@ function MatchSettings({ options, setOptions }: { options: MatchOptions; setOpti
 function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className="relative h-full overflow-hidden">
-      <Backdrop theme="twilight" />
+      <Backdrop biome="twilight" />
       <div className="pointer-events-none fixed inset-0 bg-[rgba(8,11,18,.55)]" />
       <div className="safe scroll-thin relative h-full overflow-y-auto">
         <div className={`shell mx-auto flex min-h-full flex-col justify-center px-4 py-14 ${wide ? 'shell-wide max-w-3xl' : 'max-w-md'}`}>
