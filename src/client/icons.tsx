@@ -11,8 +11,6 @@ const PATHS = {
   plus: <path d="M12 5v14M5 12h14" />,
   left: <path d="M16 5L6 12l10 7z" fill="currentColor" />,
   right: <path d="M8 5l10 7-10 7z" fill="currentColor" />,
-  turnLeft: <path d="M11.62 19.77A7.8 7.8 0 1 0 4.77 9.98M2.17 5.48L4.77 9.98L9.27 7.38" />,
-  turnRight: <path d="M12.38 19.77A7.8 7.8 0 1 1 19.23 9.98M21.83 5.48L19.23 9.98L14.73 7.38" />,
   tank: (
     <>
       <rect x="3" y="14" width="18" height="6" rx="3" />
@@ -120,9 +118,22 @@ const PATHS = {
   alert: <path d="M12 3.5L2.5 20h19zM12 10v4.5M12 17.2v.1" />,
 } satisfies Record<string, ReactNode>
 
-export type IconName = keyof typeof PATHS
+// Phosphor Icons Bold paths. Their MIT license notice is in public/licenses/phosphor-icons.txt.
+const PHOSPHOR_PATHS = {
+  turnLeft: 'M228,128a100,100,0,0,1-98.66,100H128a99.39,99.39,0,0,1-68.62-27.29,12,12,0,0,1,16.48-17.45,76,76,0,1,0-1.57-109c-.13.13-.25.25-.39.37L54.89,92H72a12,12,0,0,1,0,24H24a12,12,0,0,1-12-12V56a12,12,0,0,1,24,0V76.72L57.48,57.06A100,100,0,0,1,228,128Z',
+  turnRight: 'M244,56v48a12,12,0,0,1-12,12H184a12,12,0,1,1,0-24H201.1l-19-17.38c-.13-.12-.26-.24-.38-.37A76,76,0,1,0,127,204h1a75.53,75.53,0,0,0,52.15-20.72,12,12,0,0,1,16.49,17.45A99.45,99.45,0,0,1,128,228h-1.37A100,100,0,1,1,198.51,57.06L220,76.72V56a12,12,0,0,1,24,0Z',
+}
+
+export type IconName = keyof typeof PATHS | keyof typeof PHOSPHOR_PATHS
 
 export function Icon({ name, size = 18, className, stroke = 2 }: { name: IconName; size?: number; className?: string; stroke?: number }) {
+  if (name === 'turnLeft' || name === 'turnRight') {
+    return (
+      <svg className={className} width={size} height={size} viewBox="0 0 256 256" fill="currentColor" stroke="none" aria-hidden="true">
+        <path d={PHOSPHOR_PATHS[name]} />
+      </svg>
+    )
+  }
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       {PATHS[name]}

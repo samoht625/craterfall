@@ -419,10 +419,10 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
               </div>
               <div className="turn-pair">
                 <Repeat label="Increase angle" title="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
-                  <Icon name="turnLeft" size={22} stroke={2.6} />
+                  <Icon name="turnLeft" size={22} />
                 </Repeat>
                 <Repeat label="Decrease angle" title="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
-                  <Icon name="turnRight" size={22} stroke={2.6} />
+                  <Icon name="turnRight" size={22} />
                 </Repeat>
               </div>
             </div>
