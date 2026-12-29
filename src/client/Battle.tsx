@@ -62,7 +62,7 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
   // Arc sweeping up from the nearer horizon.
   const from = Math.cos(a) >= 0 ? 0 : 180
   const sweep = angle <= 180 ? angle - from : angle - (from === 0 ? 360 : 180)
-  const arcR = 26
+  const arcR = 28
   const sx = 50 + Math.cos((from * Math.PI) / 180) * arcR
   const ex = 50 + Math.cos(a) * arcR
   const ey = 50 - Math.sin(a) * arcR
@@ -83,31 +83,33 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
     >
       <defs>
         <linearGradient id="dial-rim" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8a94a6" />
-          <stop offset="0.5" stopColor="#2a303b" />
-          <stop offset="1" stopColor="#5b6474" />
+          <stop offset="0" stopColor="#e4e9f1" />
+          <stop offset="0.45" stopColor="#6b7586" />
+          <stop offset="1" stopColor="#9aa4b4" />
         </linearGradient>
         <radialGradient id="dial-face">
-          <stop offset="0" stopColor="#243043" />
-          <stop offset="1" stopColor="#0a0e15" />
+          <stop offset="0" stopColor="#1d2738" />
+          <stop offset="1" stopColor="#05080d" />
         </radialGradient>
       </defs>
-      <circle cx="50" cy="50" r="49" fill="url(#dial-rim)" />
-      <circle cx="50" cy="50" r="45" fill="url(#dial-face)" />
-      <path d="M10 50a40 40 0 0 1 80 0z" fill="rgba(255,255,255,0.04)" />
-      <line x1="8" y1="50" x2="92" y2="50" stroke="rgba(255,255,255,0.2)" />
+      <circle cx="50" cy="50" r="49.5" fill="#05080d" />
+      <circle cx="50" cy="50" r="48" fill="url(#dial-rim)" />
+      <circle cx="50" cy="50" r="44.5" fill="url(#dial-face)" stroke={color} strokeWidth="1.6" />
+      <path d="M10 50a40 40 0 0 1 80 0z" fill="rgba(255,255,255,0.05)" />
+      <line x1="8" y1="50" x2="92" y2="50" stroke="rgba(255,255,255,0.35)" />
+      <line x1="50" y1="8" x2="50" y2="50" stroke="rgba(255,255,255,0.14)" strokeDasharray="2 2" />
       {Array.from({ length: 24 }, (_, i) => {
         const t = (i / 24) * Math.PI * 2
         const long = i % 3 === 0
-        const r0 = long ? 36 : 39
-        return <line key={i} x1={50 + Math.cos(t) * r0} y1={50 - Math.sin(t) * r0} x2={50 + Math.cos(t) * 42} y2={50 - Math.sin(t) * 42} stroke={t <= Math.PI + 0.01 ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.16)'} strokeWidth={long ? 2 : 1} />
+        const r0 = long ? 35 : 38.5
+        return <line key={i} x1={50 + Math.cos(t) * r0} y1={50 - Math.sin(t) * r0} x2={50 + Math.cos(t) * 41.5} y2={50 - Math.sin(t) * 41.5} stroke={t <= Math.PI + 0.01 ? (long ? '#fff' : 'rgba(255,255,255,0.7)') : 'rgba(255,255,255,0.2)'} strokeWidth={long ? 2.2 : 1.2} />
       })}
-      {sweep !== 0 && <path d={`M50 50 L${sx} 50 A${arcR} ${arcR} 0 0 ${sweep > 0 ? 0 : 1} ${ex} ${ey} Z`} fill={color} opacity="0.28" />}
-      <line x1="50" y1="50" x2={x} y2={y} stroke="#0b0e14" strokeWidth="9" strokeLinecap="round" />
-      <line x1="50" y1="50" x2={x} y2={y} stroke={color} strokeWidth="5" strokeLinecap="round" />
-      <circle cx={x} cy={y} r="6" fill="#fff" stroke={color} strokeWidth="3" />
-      <circle cx="50" cy="50" r="9" fill="#3a4250" stroke="#0b0e14" strokeWidth="2" />
-      <circle cx="50" cy="50" r="4" fill={color} />
+      {sweep !== 0 && <path d={`M50 50 L${sx} 50 A${arcR} ${arcR} 0 0 ${sweep > 0 ? 0 : 1} ${ex} ${ey} Z`} fill={color} opacity="0.34" />}
+      <line x1="50" y1="50" x2={x} y2={y} stroke="#05080d" strokeWidth="10" strokeLinecap="round" />
+      <line x1="50" y1="50" x2={x} y2={y} stroke={color} strokeWidth="6" strokeLinecap="round" />
+      <circle cx={x} cy={y} r="6.5" fill="#fff" stroke={color} strokeWidth="3" />
+      <circle cx="50" cy="50" r="9" fill="#4a5363" stroke="#05080d" strokeWidth="2" />
+      <circle cx="50" cy="50" r="4.5" fill={color} />
     </svg>
   )
 }
@@ -397,21 +399,23 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
         <div className="console-grid">
           {side(0)}
 
-          <div className="inst inst-angle" style={{ gridArea: 'angle' }}>
+          <div className={`inst inst-angle ${can ? '' : 'off'}`} style={{ gridArea: 'angle' }} role="group" aria-label="Angle">
             <AngleDial angle={ctl.angle} color={team} disabled={!can} onChange={(a) => ctl.setAim(a, ctl.power)} />
             <div className="inst-col">
-              <div className="readout">
+              <div className="angle-readout">
                 <span className="lbl">Angle</span>
-                <span className="val num" data-testid="angle">
+                <span className="angle-val num" data-testid="angle">
                   {ctl.angle}°
                 </span>
               </div>
-              <div className="pair">
+              <div className="turn-pair">
                 <Repeat label="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
-                  <Icon name="left" size={11} />
+                  <Icon name="turnLeft" size={16} stroke={2.6} />
+                  <span className="num">+1°</span>
                 </Repeat>
                 <Repeat label="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
-                  <Icon name="right" size={11} />
+                  <span className="num">−1°</span>
+                  <Icon name="turnRight" size={16} stroke={2.6} />
                 </Repeat>
               </div>
             </div>
@@ -439,26 +443,28 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
             </button>
           </div>
 
-          <div className="inst inst-move" style={{ gridArea: 'move' }}>
-            <div className="pair">
-              <button className="step" aria-label="Move left" disabled={!can || active.moves === 0} onClick={() => ctl.move(-1)}>
-                <Icon name="left" size={11} />
-              </button>
-              <div className="moves" aria-label={`${active.moves} moves left`}>
-                <span className="lbl">Move</span>
-                <span className="val num">{s.practice ? '∞' : active.moves}</span>
-              </div>
-              <button className="step" aria-label="Move right" disabled={!can || active.moves === 0} onClick={() => ctl.move(1)}>
-                <Icon name="right" size={11} />
-              </button>
-            </div>
-            {!s.practice && (
-              <span className="pips" aria-hidden>
-                {Array.from({ length: MAX_MOVES }, (_, i) => (
-                  <i key={i} className={i < active.moves ? 'on' : ''} />
-                ))}
+          <div className="inst inst-move" style={{ gridArea: 'move' }} role="group" aria-label="Move tank">
+            <button className="move-step" aria-label="Move left" title="Move tank left" disabled={!can || active.moves === 0} onClick={() => ctl.move(-1)}>
+              <Icon name="left" size={10} />
+            </button>
+            <div className="moves" role="img" aria-label={s.practice ? 'Unlimited moves' : `${active.moves} moves left`}>
+              <span className="move-label">
+                <Icon name="tank" size={14} stroke={2} />
+                <span>
+                  Move · <span className="num">{s.practice ? '∞' : active.moves}</span>
+                </span>
               </span>
-            )}
+              {!s.practice && (
+                <span className="pips" aria-hidden>
+                  {Array.from({ length: MAX_MOVES }, (_, i) => (
+                    <i key={i} className={i < active.moves ? 'on' : ''} />
+                  ))}
+                </span>
+              )}
+            </div>
+            <button className="move-step" aria-label="Move right" title="Move tank right" disabled={!can || active.moves === 0} onClick={() => ctl.move(1)}>
+              <Icon name="right" size={10} />
+            </button>
           </div>
 
           <div className="inst inst-weapon" style={{ gridArea: 'weapon' }}>
