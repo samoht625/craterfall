@@ -5079,3 +5079,43 @@ button[aria-disabled='true'] {
     }
   }
 }
+
+/* Pass & Play: both names are editable fields. */
+.versus.pass-play {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.pass-play .fighter {
+  cursor: text;
+}
+.pass-play input.callsign {
+  min-width: 0;
+  border-color: color-mix(in srgb, var(--c) 45%, rgba(255, 255, 255, 0.12));
+  background: rgba(0, 0, 0, 0.45);
+  caret-color: #fff;
+}
+.pass-play input.callsign::placeholder {
+  opacity: 0.6;
+}
+.pass-play input.callsign:hover,
+.pass-play input.callsign:focus {
+  border-color: var(--c);
+}
+@media (pointer: coarse) {
+  .pass-play input.callsign {
+    min-height: 34px;
+  }
+}
+/* On phones, give each name the full width of its card. */
+@media (max-width: 539px) {
+  .brief .pass-play .fighter {
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 6px 6px;
+  }
+  .brief .pass-play .fighter canvas {
+    width: 52px !important;
+  }
+  .brief .pass-play input.callsign {
+    font-size: 12.5px;
+  }
+}
