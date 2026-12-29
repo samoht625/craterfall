@@ -33,6 +33,7 @@ export interface Biome {
   swatch: string
   /** Loosen the fixed sky layout for a randomized background. */
   vary?: boolean
+  varied?: boolean
 }
 
 export const BIOMES: Record<BiomeId, Biome> = {
@@ -278,8 +279,9 @@ const TEAM_SETS: { colors: [string, string]; pals: [TankPal, TankPal] }[] = [
     [
       ['#ffc83d', '#b47cff'],
       ['#ff4d6d', '#2ee6c5'],
-      ['#3fb8ff', '#ff7a45'],
       ['#ff6ad5', '#5cd6ff'],
+      ['#4f8dff', '#ffb020'],
+      ['#9b7bff', '#ff9a3c'],
     ] as [string, string][]
   ).map((colors) => ({ colors, pals: [tankPal(colors[0]), tankPal(colors[1])] as [TankPal, TankPal] })),
 ]

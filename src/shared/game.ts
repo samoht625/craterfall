@@ -14,7 +14,7 @@ export const THEMES: ThemeId[] = ['auto', 'highland', 'mesa', 'twilight', 'arcti
 export type BiomeTheme = Exclude<ThemeId, 'auto'>
 export const BIOME_THEMES = THEMES.filter((t): t is BiomeTheme => t !== 'auto')
 /** Number of tank color pairs the client can draw. */
-export const TEAM_PAIRS = 5
+export const TEAM_PAIRS = 6
 
 export interface MatchOptions {
   /** Visual theme only; has no effect on gameplay. 'auto' or absent rolls one per match. */
@@ -125,23 +125,40 @@ export function teamPairFor(seed: number, options: MatchOptions): number {
   return options.variety ? salted(seed, 0xc0102).int(TEAM_PAIRS) : 0
 }
 
-/** A fresh match seed that avoids repeating the previous match's rolled terrain and background. */
+/** Opening wind and strength cap for a randomly rolled match: calm through brisk, in either direction. */
+function windRoll(seed: number) {
+  const r = salted(seed, 0x3a1d)
+  const gust = r.pick([0, 2, 3, 4, 5, 6, 7])
+  const opening = r.next() < 0.5 ? -gust : gust
+  return { opening, cap: Math.min(8, gust + r.int(2)), variability: 2 + r.int(4), every: 1 + r.int(3) }
+}
+
+/** Distance of each tank from its screen edge, from long range to close quarters. */
+const SPACING_BANDS = [[65, 90], [120, 150], [180, 210], [240, 265]] as const
+const spacingBand = (seed: number) => salted(seed, 0x7d15).int(SPACING_BANDS.length)
+
+/** A fresh match seed that avoids repeating what the previous match rolled. */
 export function freshSeed(options: MatchOptions, roll: () => number, prev?: number): number {
   let seed = roll()
   if (prev === undefined) return seed
-  const repeats = (s: number) =>
-    s === prev ||
-    (options.terrain === 'random' && terrainProfile('random', s) === terrainProfile('random', prev)) ||
-    ((!options.theme || options.theme === 'auto') && themeFor(s, 'auto') === themeFor(prev, 'auto'))
-  for (let n = 0; n < 50 && repeats(seed); n++) seed = roll()
+  const o = options
+  const repeats = (s: number) => {
+    if (s === prev) return true
+    if (o.terrain === 'random' && terrainProfile('random', s) === terrainProfile('random', prev)) return true
+    if ((!o.theme || o.theme === 'auto') && themeFor(s, 'auto') === themeFor(prev, 'auto')) return true
+    if (o.variety && (teamPairFor(s, o) === teamPairFor(prev, o) || sidesSwapped(s, o) === sidesSwapped(prev, o) || spacingBand(s) === spacingBand(prev))) return true
+    if (o.randomWind && windRoll(s).opening === windRoll(prev).opening) return true
+    return false
+  }
+  for (let n = 0; n < 500 && repeats(seed); n++) seed = roll()
   return seed
 }
 
 function rollWind(seed: number, options: MatchOptions): MatchOptions {
   if (!options.randomWind) return options
-  const r = salted(seed, 0x3a1d)
-  const wind = r.next() < 0.65
-  return { ...options, randomWind: false, wind, windSpeed: 2 + r.int(4), windVariability: 2 + r.int(3), windEvery: 1 + r.int(3) }
+  const w = windRoll(seed)
+  if (w.opening === 0) return { ...options, randomWind: false, wind: false }
+  return { ...options, randomWind: false, wind: true, windSpeed: w.cap, windVariability: w.variability, windEvery: w.every }
 }
 
 export function createGame(seed: number, chosen: MatchOptions, names: [string, string], loadouts: [string[], string[]], practice = false): GameState {
@@ -151,8 +168,9 @@ export function createGame(seed: number, chosen: MatchOptions, names: [string, s
   let xs = [Math.round(rng.range(90, 190)), Math.round(rng.range(W - 190, W - 90))]
   if (options.variety) {
     // Both tanks share one spacing per match, with a little personal jitter.
-    const inset = rng.range(70, 220)
-    xs = [Math.round(inset + rng.range(-25, 25)), Math.round(W - inset + rng.range(-25, 25))]
+    const [lo, hi] = SPACING_BANDS[spacingBand(seed)]
+    const inset = rng.range(lo, hi)
+    xs = [Math.round(inset + rng.range(-12, 12)), Math.round(W - inset + rng.range(-12, 12))]
   }
   const flipped = sidesSwapped(seed, options)
   if (flipped) xs.reverse()
@@ -174,7 +192,8 @@ export function createGame(seed: number, chosen: MatchOptions, names: [string, s
   }
   const tanks: [Tank, Tank] = [make(0), make(1)]
   const state: GameState = { seed, rng, options, practice, terrain, tanks, turn: 0, shots: 0, wind: 0, over: false }
-  if (options.wind) state.wind = Math.round(rng.range(-options.windSpeed, options.windSpeed)) || 1
+  if (chosen.randomWind) state.wind = windRoll(seed).opening
+  else if (options.wind) state.wind = Math.round(rng.range(-options.windSpeed, options.windSpeed)) || 1
   return state
 }
 
@@ -301,12 +320,17 @@ export interface Draft {
   seed: number
 }
 
-export function createDraft(seed: number, packs?: readonly string[]): Draft {
+/** Deals a draft pool. Weapons in `avoid`, such as the previous match's racks, are used only when the enabled packs run short. */
+export function createDraft(seed: number, packs?: readonly string[], avoid: readonly string[] = []): Draft {
   const rng = new Rng(seed ^ 0x5bd1e995)
   const want = VOLLEYS * 2
+  const skip = new Set(avoid)
+  const enabled = arsenal(packs)
+  let candidates = skip.size ? enabled.filter((d) => !skip.has(d.id)) : enabled
+  if (candidates.length < want) candidates = [...candidates, ...rng.shuffle(enabled.filter((d) => skip.has(d.id))).slice(0, want - candidates.length)]
   // Round-robin over shuffled packs so each draft samples the whole arsenal.
   const byPack = new Map<string, string[]>()
-  for (const d of rng.shuffle(arsenal(packs))) {
+  for (const d of rng.shuffle(candidates)) {
     const l = byPack.get(d.pack) ?? []
     l.push(d.id)
     byPack.set(d.pack, l)
@@ -322,7 +346,8 @@ export function createDraft(seed: number, packs?: readonly string[]): Draft {
   }
   if (pool.length < want) {
     const have = new Set(pool)
-    for (const d of rng.shuffle(WEAPONS)) {
+    const rest = rng.shuffle(WEAPONS).sort((a, b) => Number(skip.has(a.id)) - Number(skip.has(b.id)))
+    for (const d of rest) {
       if (!have.has(d.id)) pool.push(d.id)
       if (pool.length === want) break
     }

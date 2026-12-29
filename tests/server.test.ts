@@ -92,4 +92,35 @@ describe('server', () => {
     a.ws.close()
     b2.ws.close()
   })
+
+  it('starts a rematch with a fresh loadout after a draft', async () => {
+    const a = new Client(`ws://${base}/ws`)
+    const b = new Client(`ws://${base}/ws`)
+    await Promise.all([a.open(), b.open()])
+    a.send({ t: 'create', name: 'Ann', options: DEFAULT_OPTIONS })
+    const { code } = await a.next('joined')
+    b.send({ t: 'join', code, name: 'Bob' })
+    await b.next('joined')
+    a.send({ t: 'start', quick: false })
+    let room = (await a.next('room')).room
+    while (room.phase !== 'draft') room = (await a.next('room')).room
+    a.send({ t: 'random' })
+    let st = (await a.next('state')).state
+    const used = st.tanks.flatMap((t) => t.weapons)
+    while (!st.over) {
+      const who = st.turn === 0 ? a : b
+      const t = st.tanks[st.turn]
+      who.send({ t: 'fire', shots: st.shots, shot: { weapon: t.weapons[0], angle: t.angle, power: 20 } })
+      st = (await a.next('shot')).state
+    }
+    a.send({ t: 'rematch' })
+    b.send({ t: 'rematch' })
+    const next = (await a.next('state')).state
+    expect(next.seed).not.toBe(st.seed)
+    const fresh = next.tanks.flatMap((t) => t.weapons)
+    expect(fresh).toHaveLength(20)
+    expect(fresh.some((id) => used.includes(id))).toBe(false)
+    a.ws.close()
+    b.ws.close()
+  })
 })

@@ -208,16 +208,32 @@ export function generateTerrain(preset: TerrainPreset, rng: Rng): Terrain {
   const waves = [0, 1, 2, 3].map((i) => ({ f: (i + 1) * rng.range(0.6, 1.4), p: rng.range(0, 360), a: 70 / (i + 1) }))
   let rough = 1
   let tilt = 0
+  let center = 0.5
+  let width = 1
+  let lift = 0
+  let ripple = 0
   if (preset === 'random') {
-    amp *= rng.range(0.75, 1.1)
-    rough = rng.range(0.4, 2)
+    amp = rng.range(0.6, profile === 'cliff' ? 1 : 1.15)
+    rough = rng.range(0.3, 2.2)
     // A gentle lean stays fair: at most about 15px apart over the whole field on each side.
-    tilt = rng.range(-14, 14)
+    tilt = rng.range(-16, 16)
+    center = rng.range(0.4, 0.6)
+    width = rng.range(0.8, 1.35)
+    lift = rng.range(-40, 45)
+    ripple = rng.range(0, 0.3)
+    waves.forEach((w, i) => {
+      w.f = (i + 1) * rng.range(0.5, 1.8)
+      w.p = rng.range(0, 360)
+      w.a *= rng.range(0.7, 1.2)
+    })
   }
   for (let x = 0; x < W; x++) {
     const u = x / (W - 1)
     const c = (u - 0.5) * 2
-    const bump = 1 - c * c
+    // The main feature may sit off center, with its flanks narrowed or widened.
+    const d = u < center ? (center - u) / center : (u - center) / (1 - center)
+    const k = Math.min(1, d * width)
+    const bump = 1 - k * k
     const wobble = (sinDeg(u * 720 + phase) * 5 + sinDeg(u * 1700 + phase * 2) * 2) * rough
     let h: number
     switch (profile) {
@@ -229,7 +245,7 @@ export function generateTerrain(preset: TerrainPreset, rng: Rng): Terrain {
         break
       case 'cliff': {
         const v = flip ? 1 - u : u
-        const step = clamp((v - 0.47) / 0.06, 0, 1)
+        const step = clamp((v - (center - 0.03)) / 0.06, 0, 1)
         h = 130 + 190 * amp * step
         break
       }
@@ -238,12 +254,17 @@ export function generateTerrain(preset: TerrainPreset, rng: Rng): Terrain {
         break
       case 'rolling':
         h = 210
-        for (const w of waves) h += w.a * (preset === 'random' ? amp : 1) * sinDeg(u * 360 * w.f + w.p)
+        for (const w of waves) h += w.a * (preset === 'random' ? Math.min(amp, 1.05) : 1) * sinDeg(u * 360 * w.f + w.p)
         break
       default: {
         const never: never = profile
         throw new Error(`Unknown terrain ${never}`)
       }
+    }
+    if (preset === 'random') {
+      h += lift
+      if (profile === 'flats') h += amp * 12 * sinDeg(u * 540 + phase * 3)
+      if (profile !== 'rolling') for (const w of waves) h += ripple * w.a * sinDeg(u * 360 * w.f + w.p)
     }
     const top = clamp(Math.round(H - h - tilt * c + wobble), 90, H - 50)
     for (let y = top; y < H; y++) t.data[y * W + x] = SOIL

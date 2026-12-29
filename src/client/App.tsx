@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { aiDraftPick } from '../shared/ai'
 import { DEFAULT_OPTIONS, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, sanitizeOptions, type Draft, type MatchOptions } from '../shared/game'
 import { Rng } from '../shared/math'
@@ -22,7 +22,7 @@ type Mode = 'cpu' | 'local' | 'practice'
 type Choice = Mode | 'online'
 type Screen =
   | { kind: 'menu' }
-  | { kind: 'local'; mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; loadouts?: [string[], string[]] }
+  | { kind: 'local'; mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; avoid?: string[] }
   | { kind: 'online'; session: OnlineSession }
 
 const ALL_IDS = WEAPONS.map((w) => w.id)
@@ -213,8 +213,9 @@ export function App() {
           {...screen}
           name={cleanName(name, 'Player 1')}
           onExit={home}
-          onRematch={(loadouts) => setScreen({ ...screen, seed: matchSeed(screen.options), loadouts })}
-          onNewDraft={() => setScreen({ ...screen, seed: matchSeed(screen.options), quick: false, loadouts: undefined })}
+          // A rematch always starts at once with a fresh loadout.
+          onRematch={(avoid) => setScreen({ ...screen, seed: matchSeed(screen.options), quick: true, avoid })}
+          onNewDraft={() => setScreen({ ...screen, seed: matchSeed(screen.options), quick: false, avoid: undefined })}
         />
       )
     case 'online':
@@ -276,18 +277,13 @@ function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
   )
 }
 
-function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; name: string; loadouts?: [string[], string[]]; onExit: () => void; onRematch: (l?: [string[], string[]]) => void; onNewDraft: () => void }) {
+function LocalMatch({ mode, options, level, quick, seed, name, avoid, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; name: string; avoid?: string[]; onExit: () => void; onRematch: (avoid: string[]) => void; onNewDraft: () => void }) {
   const names: [string, string] = [name, mode === 'cpu' ? `CPU ${level}` : mode === 'practice' ? 'Target' : 'Player 2']
   const [draft, setDraft] = useState<Draft>(() => {
-    const d = createDraft(seed, options.packs)
-    if (loadouts) {
-      d.pool = []
-      d.picks = [loadouts[0].slice(), loadouts[1].slice()]
-    } else if (quick) draftRandom(d)
+    const d = createDraft(seed, options.packs, avoid)
+    if (quick) draftRandom(d)
     return d
   })
-  // Loadouts nobody hand-picked are rolled again on a rematch.
-  const autoLoadout = useRef(quick && !loadouts)
   const [, bump] = useReducer((n: number) => n + 1, 0)
   const rng = useMemo(() => new Rng(seed + 1), [seed])
   const done = mode === 'practice' || draftDone(draft)
@@ -320,7 +316,6 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
           bump()
         }}
         onRandom={() => {
-          autoLoadout.current = draft.picks[0].length + draft.picks[1].length === 0
           draftRandom(draft)
           bump()
         }}
@@ -333,7 +328,7 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
     <Battle
       ctl={ctl}
       onExit={onExit}
-      onRematch={() => onRematch(autoLoadout.current ? undefined : draft.picks)}
+      onRematch={() => onRematch([...draft.picks[0], ...draft.picks[1]])}
       onNewDraft={onNewDraft}
       onReset={
         mode === 'practice'

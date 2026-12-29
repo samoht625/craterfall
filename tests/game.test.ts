@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aiShot, solveAim } from '../src/shared/ai'
-import { BIOME_THEMES, DEFAULT_OPTIONS, MAX_MOVES, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, isBuried, moveTank, restore, sanitizeOptions, snapshot, stateHash, tankCenter, themeFor, validateShot, winner, type GameState } from '../src/shared/game'
+import { BIOME_THEMES, DEFAULT_OPTIONS, MAX_MOVES, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, isBuried, moveTank, restore, sanitizeOptions, snapshot, stateHash, tankCenter, teamPairFor, themeFor, validateShot, winner, type GameState } from '../src/shared/game'
 import { Rng } from '../src/shared/math'
 import { ShotSim, playShot } from '../src/shared/sim'
 import { EMPTY, H, TERRAIN_PRESETS, TERRAIN_PROFILES, W, generateTerrain, terrainProfile } from '../src/shared/terrain'
@@ -272,6 +272,36 @@ describe('random match defaults', () => {
     expect(winds.size).toBe(2)
     expect(sides.size).toBe(2)
     expect(packs.size).toBe(PACKS.length)
+  })
+
+  it('gives each rematch new weapons, wind, colors and positions', () => {
+    let n = 11
+    const roll = () => (n = (n * 48271) % 2147483647)
+    let d = createDraft(roll(), DEFAULT_OPTIONS.packs)
+    draftRandom(d)
+    let s = createGame(d.seed, DEFAULT_OPTIONS, ['A', 'B'], d.picks)
+    for (let k = 0; k < 40; k++) {
+      const used = [...d.picks[0], ...d.picks[1]]
+      const next = createDraft(freshSeed(DEFAULT_OPTIONS, roll, s.seed), DEFAULT_OPTIONS.packs, used)
+      expect(next.pool.some((id) => used.includes(id))).toBe(false)
+      draftRandom(next)
+      const t = createGame(next.seed, DEFAULT_OPTIONS, ['A', 'B'], next.picks)
+      expect(t.wind).not.toBe(s.wind)
+      expect(Math.abs(t.wind)).toBeLessThanOrEqual(8)
+      expect(teamPairFor(t.seed, DEFAULT_OPTIONS)).not.toBe(teamPairFor(s.seed, DEFAULT_OPTIONS))
+      expect(t.tanks[0].x > t.tanks[1].x).not.toBe(s.tanks[0].x > s.tanks[1].x)
+      const gap = Math.abs(t.tanks[0].x - t.tanks[1].x)
+      expect(gap).toBeGreaterThan(380)
+      expect(gap).not.toBe(Math.abs(s.tanks[0].x - s.tanks[1].x))
+      d = next
+      s = t
+    }
+    // A short pack list still fills the shop from that pack.
+    const first = createDraft(1, ['original']).pool
+    const again = createDraft(2, ['original'], first).pool
+    expect(new Set(again).size).toBe(20)
+    expect(again.every((id) => weapon(id).pack === 'original')).toBe(true)
+    expect(again.filter((id) => !first.includes(id))).toHaveLength(10)
   })
 
   it('keeps explicit choices', () => {
