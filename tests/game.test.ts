@@ -313,4 +313,9 @@ describe('random match defaults', () => {
     expect(themeFor(3, o.theme)).toBe('arctic')
     expect(s.terrain.data).toEqual(generateTerrain('valley', new Rng(3)).data)
   })
+
+  it('accepts all ten biomes', () => {
+    expect(BIOME_THEMES).toHaveLength(10)
+    for (const theme of BIOME_THEMES) expect(sanitizeOptions({ ...DEFAULT_OPTIONS, theme }).theme).toBe(theme)
+  })
 })

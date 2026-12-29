@@ -9,8 +9,8 @@ export const TANK_HALF = 13
 export const TANK_HEIGHT = 14
 export const BARREL = 20
 
-export type ThemeId = 'auto' | 'highland' | 'mesa' | 'twilight' | 'arctic'
-export const THEMES: ThemeId[] = ['auto', 'highland', 'mesa', 'twilight', 'arctic']
+export type ThemeId = 'auto' | 'highland' | 'mesa' | 'twilight' | 'arctic' | 'volcanic' | 'tropical' | 'sakura' | 'ruins' | 'autumn' | 'alien'
+export const THEMES: ThemeId[] = ['auto', 'highland', 'mesa', 'twilight', 'arctic', 'volcanic', 'tropical', 'sakura', 'ruins', 'autumn', 'alien']
 export type BiomeTheme = Exclude<ThemeId, 'auto'>
 export const BIOME_THEMES = THEMES.filter((t): t is BiomeTheme => t !== 'auto')
 /** Number of tank color pairs the client can draw. */

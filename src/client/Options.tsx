@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import { THEMES, type MatchOptions, type ThemeId } from '../shared/game'
+import { BIOME_THEMES, type MatchOptions, type ThemeId } from '../shared/game'
 import { TERRAIN_PRESETS } from '../shared/terrain'
 import { PACKS } from '../shared/weapons'
 import { PRESETS, arsenalSize, packsLabel } from './armory'
@@ -69,22 +69,19 @@ export function FieldPicker({ value, onChange }: { value: MatchOptions; onChange
           ))}
         </div>
       </div>
-      <div>
+      <div role="group" aria-label="Biome" data-testid="biome-picker">
         <div className="eyebrow field-label">
-          <Icon name="sun" size={13} /> Background
-          {theme !== 'auto' && <span className="field-value">{themeName(theme)}</span>}
+          <Icon name="sun" size={13} /> Biome
+          <span className="field-value">{themeName(theme)}</span>
         </div>
-        <div className="backdrop-seg" role="group" aria-label="Background">
-          {THEMES.map((t) =>
-            t === 'auto' ? (
-              <button key={t} type="button" className="backdrop-random" aria-pressed={theme === t} onClick={() => set({ theme: t })}>
-                <RandomPick />
-              </button>
-            ) : (
-              <button key={t} type="button" className="swatch" title={themeName(t)} aria-label={themeName(t)} aria-pressed={theme === t} style={{ background: BIOMES[t].swatch }} onClick={() => set({ theme: t })} />
-            ),
-          )}
+        <div className="backdrop-seg">
+          {BIOME_THEMES.map((t) => (
+            <button key={t} type="button" className="swatch" title={BIOMES[t].name} aria-label={BIOMES[t].name} aria-pressed={theme === t} data-biome={t} style={{ background: BIOMES[t].swatch }} onClick={() => set({ theme: t })} />
+          ))}
         </div>
+        <button type="button" className="backdrop-random" aria-pressed={theme === 'auto'} onClick={() => set({ theme: 'auto' })}>
+          <RandomPick />
+        </button>
       </div>
     </div>
   )
@@ -138,7 +135,7 @@ export function OptionsSummary({ value }: { value: MatchOptions }) {
         <Icon name="mountain" size={13} /> {value.terrain === 'random' ? 'Random terrain' : value.terrain}
       </span>
       <span className="chip">
-        <Icon name="sun" size={13} /> {!value.theme || value.theme === 'auto' ? 'Random background' : themeName(value.theme)}
+        <Icon name="sun" size={13} /> {!value.theme || value.theme === 'auto' ? 'Random biome' : themeName(value.theme)}
       </span>
       <span className="chip">
         <Icon name="wind" size={13} /> {value.randomWind ? 'Random wind' : value.wind ? `Wind ${value.windSpeed}` : 'No wind'}

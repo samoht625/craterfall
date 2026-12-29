@@ -1,6 +1,6 @@
 import { clamp } from '../../shared/math'
 import { EMPTY, H, SCORCH, SOIL, W, worldRect } from '../../shared/terrain'
-import { fbmTile, hash, hex, type Biome, type RGB } from './biome'
+import { GEOLOGY, fbmTile, hash, hex, type Biome, type RGB } from './biome'
 import { TERRAIN_FRAG, TERRAIN_VERT } from './terrain-shader'
 
 const FINE = 8
@@ -22,6 +22,15 @@ function noiseBytes() {
     for (let i = 0; i < b.length; i++) noiseData[i * 4 + c] = clamp(Math.round(((b[i] - 0.5) * 1.6 + 0.5) * 255), 0, 255)
   }
   return noiseData
+}
+
+/** Raw random bytes for crisp grain and hashed cell lookups. */
+let grainData: Uint8Array | null = null
+function grainBytes() {
+  if (grainData) return grainData
+  grainData = new Uint8Array(256 * 256 * 4)
+  for (let i = 0; i < grainData.length; i++) grainData[i] = Math.floor(hash(i & 1023, i >> 10, 77) * 256)
+  return grainData
 }
 
 /** Separable box blur in place. */
@@ -150,17 +159,27 @@ export class GpuTerrain {
   private topRow = 0
   private fresh = true
   lost = false
+  lostAt = 0
+  failReason = ''
   private scenic = false
   private uploads = 0
+  private patch = new Uint8Array(0)
+  private maxSide = 2048
+  /** Fraction of the target resolution the drawing buffer uses. */
+  private scale = 1
+  private disposed = false
+  private size = ''
 
   private constructor(cv: HTMLCanvasElement, gl: WebGL2RenderingContext) {
     this.canvas = cv
     this.gl = gl
     this.canvas.addEventListener('webglcontextlost', (e) => {
+      if (this.disposed) return
       e.preventDefault()
-      this.lost = true
+      this.markLost()
     })
     this.canvas.addEventListener('webglcontextrestored', () => {
+      if (this.disposed) return
       try {
         this.init()
         this.lost = false
@@ -172,25 +191,64 @@ export class GpuTerrain {
         this.check()
       } catch (err) {
         console.warn('Terrain shader could not be restored', err)
-        this.lost = true
+        this.failReason = String(err)
+        this.markLost()
       }
       this.last = ''
     })
     this.init()
   }
 
+  private markLost() {
+    if (!this.lost) this.lostAt = performance.now()
+    this.lost = true
+    this.last = ''
+  }
+
+  /** Why the most recent create() returned null. */
+  static reason = ''
+
   static create(): GpuTerrain | null {
+    GpuTerrain.reason = ''
+    if (new URLSearchParams(location.search).get('gfx') === 'raster') {
+      GpuTerrain.reason = 'Raster forced by ?gfx=raster'
+      return null
+    }
     const cv = document.createElement('canvas')
-    const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true })
-    if (!gl) return null
+    cv.width = 16
+    cv.height = 16
+    let gl: WebGL2RenderingContext | null = null
     try {
+      gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: false, powerPreference: 'default' })
+    } catch (err) {
+      GpuTerrain.reason = String(err)
+    }
+    if (!gl) {
+      GpuTerrain.reason ||= 'WebGL2 context unavailable'
+      return null
+    }
+    try {
+      if (gl.isContextLost()) throw new Error('WebGL2 context lost at creation')
       const g = new GpuTerrain(cv, gl)
       g.check()
       return g
     } catch (err) {
+      GpuTerrain.reason = err instanceof Error ? err.message : String(err)
       console.warn('Terrain shader unavailable', err)
       gl.getExtension('WEBGL_lose_context')?.loseContext()
+      cv.width = cv.height = 1
       return null
+    }
+  }
+
+  status() {
+    const gl = this.gl
+    const info = this.lost ? null : gl.getExtension('WEBGL_debug_renderer_info')
+    return {
+      buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      bufferScale: this.scale,
+      maxTextureSize: this.maxSide,
+      gpu: this.lost ? '' : String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
     }
   }
 
@@ -212,12 +270,23 @@ export class GpuTerrain {
     this.prog = p
     this.uni.clear()
     gl.useProgram(p)
+    gl.bindVertexArray(gl.createVertexArray())
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.CULL_FACE)
+    const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array
+    this.maxSide = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), vp[0], vp[1])
+    if (this.maxSide < 2048) throw new Error(`GPU texture limit ${this.maxSide} too small`)
 
     const make = (unit: number, name: string, filter: number, wrap: number) => {
       const t = gl.createTexture()!
@@ -227,6 +296,8 @@ export class GpuTerrain {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0)
       gl.uniform1i(this.u(name), unit)
       return t
     }
@@ -235,14 +306,18 @@ export class GpuTerrain {
       make(1, 'uMat', gl.NEAREST, gl.CLAMP_TO_EDGE),
       make(2, 'uCols', gl.NEAREST, gl.CLAMP_TO_EDGE),
       make(3, 'uNoise', gl.LINEAR, gl.REPEAT),
+      make(4, 'uGrain', gl.NEAREST, gl.REPEAT),
     ]
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, grainBytes())
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, this.tex[3])
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, noiseBytes())
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[0])
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[1])
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8UI, W, H)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, W, H)
   }
 
   /** Throws when the GPU rejected an upload, so the caller can fall back. */
@@ -285,20 +360,21 @@ export class GpuTerrain {
     gl.useProgram(this.prog)
     gl.uniform1f(this.u('uLight'), this.light)
     gl.uniform1f(this.u('uSeed'), (this.seed % 997) + hash(this.seed, 1, 2))
-    const style = { grass: 0, sand: 1, snow: 2, moss: 3 }[b.dressing]
+    const style = { grass: 0, sand: 1, snow: 2, moss: 3, rock: 4 }[b.dressing]
     gl.uniform1i(this.u('uStyle'), style)
-    gl.uniform1i(this.u('uCrystal'), b.id === 'twilight' || b.id === 'arctic' ? 1 : 0)
-    gl.uniform3fv(this.u('uCrust'), [...v3(b.crustLight), ...v3(b.crust), ...v3(b.crustDark)])
+    gl.uniform1i(this.u('uGeo'), GEOLOGY.indexOf(b.geology))
+    gl.uniform1f(this.u('uEmit'), b.emit)
+    const f32 = (cols: RGB[]) => new Float32Array(cols.flatMap(v3))
+    gl.uniform3fv(this.u('uCrust'), f32([b.crustLight, b.crust, b.crustDark]))
     const s = b.soil
-    const soil = [s[0], s[1], s[2], s[3], lerp(s[2], b.stone, 0.3)]
-    gl.uniform3fv(this.u('uSoil'), soil.flatMap(v3))
-    gl.uniform3fv(this.u('uRock'), v3(b.rock))
-    gl.uniform3fv(this.u('uDeep'), v3(b.deep))
-    gl.uniform3fv(this.u('uStone'), v3(b.stone))
-    gl.uniform3fv(this.u('uFleck'), v3(b.fleck))
-    gl.uniform3fv(this.u('uDirt'), v3(b.dirt))
-    gl.uniform3fv(this.u('uSun'), v3(hex(b.glow)))
-    gl.uniform3fv(this.u('uSky'), v3(hex(b.sky[1])))
+    gl.uniform3fv(this.u('uSoil'), f32([s[0], s[1], s[2], s[3], lerp(s[2], b.stone, 0.3)]))
+    gl.uniform3fv(this.u('uRock'), f32([b.rock]))
+    gl.uniform3fv(this.u('uDeep'), f32([b.deep]))
+    gl.uniform3fv(this.u('uStone'), f32([b.stone]))
+    gl.uniform3fv(this.u('uFleck'), f32([b.fleck]))
+    gl.uniform3fv(this.u('uDirt'), f32([b.dirt]))
+    gl.uniform3fv(this.u('uSun'), f32([hex(b.glow)]))
+    gl.uniform3fv(this.u('uSky'), f32([hex(b.sky[1])]))
     gl.uniform1i(this.u('uScenic'), this.scenic ? 1 : 0)
     gl.uniform2f(this.u('uColRange'), this.cols.x0, this.cols.count)
     gl.activeTexture(gl.TEXTURE2)
@@ -533,66 +609,105 @@ export class GpuTerrain {
     const w = x1 - x0 + 1
     const h = y1 - y0 + 1
     if (!(w > 0 && h > 0)) return
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, W)
-    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0)
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0)
+    // Upload tightly packed rows, which avoids driver quirks with skip and row-length unpacking.
+    let field: Uint8Array
+    let mat: Uint8Array
+    if (w === W) {
+      field = this.field.subarray(y0 * W * 4, (y1 + 1) * W * 4)
+      mat = this.mat.subarray(y0 * W, (y1 + 1) * W)
+    } else {
+      const n = w * h
+      if (this.patch.length < n * 5) this.patch = new Uint8Array(Math.max(n * 5, this.patch.length * 2))
+      field = this.patch.subarray(0, n * 4)
+      mat = this.patch.subarray(n * 4, n * 5)
+      for (let y = 0; y < h; y++) {
+        const o = (y0 + y) * W + x0
+        field.set(this.field.subarray(o * 4, (o + w) * 4), y * w * 4)
+        mat.set(this.mat.subarray(o, o + w), y * w)
+      }
+    }
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[0])
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.field)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, field)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[1])
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RED_INTEGER, gl.UNSIGNED_BYTE, this.mat)
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
-    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
-    // Reading errors stalls the GPU, so sample now and then.
-    if (this.uploads++ % 64 === 0) this.check()
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RED, gl.UNSIGNED_BYTE, mat)
+    if (this.uploads++ === 0) this.check()
   }
 
   draw(c: CanvasRenderingContext2D) {
     if (this.lost) return
     if (this.gl.isContextLost()) {
-      this.lost = true
+      this.markLost()
       return
     }
     const target = c.canvas
-    const w = target.width
-    const h = target.height
+    const cw = target.width
+    const ch = target.height
     const m = c.getTransform()
-    if (w <= 0 || h <= 0 || !(m.a > 0) || !Number.isFinite(m.a + m.e + m.f)) return
-    const key = `${w},${h},${m.a.toFixed(5)},${m.e.toFixed(2)},${m.f.toFixed(2)},${this.rev}`
-    const top = clamp(Math.floor(m.f + (this.topRow - 4) * m.a), 0, h)
-    if (top >= h) return
+    if (cw <= 0 || ch <= 0 || !(m.a > 0) || !Number.isFinite(m.a + m.e + m.f)) return
+    const key = `${cw},${ch},${m.a.toFixed(4)},${m.e.toFixed(1)},${m.f.toFixed(1)},${this.rev}`
+    const top = clamp(Math.floor(m.f + (this.topRow - 4) * m.a), 0, ch)
+    if (top >= ch) return
     if (key !== this.last) {
       this.last = key
       const gl = this.gl
-      if (this.canvas.width !== w || this.canvas.height !== h) {
-        this.canvas.width = w
-        this.canvas.height = h
-        // A smaller drawing buffer would stretch the terrain across the view.
-        if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) {
+      if (this.size !== `${cw}x${ch}`) {
+        this.size = `${cw}x${ch}`
+        this.scale = 1
+      }
+      let k = Math.min(this.scale, this.maxSide / cw, this.maxSide / ch)
+      for (let tries = 0; ; tries++) {
+        const w = Math.max(1, Math.round(cw * k))
+        const h = Math.max(1, Math.round(ch * k))
+        if (this.canvas.width !== w) this.canvas.width = w
+        if (this.canvas.height !== h) this.canvas.height = h
+        if (gl.drawingBufferWidth === w && gl.drawingBufferHeight === h) break
+        // The browser capped the drawing buffer, so render smaller and stretch.
+        if (tries >= 3 || k < 0.3) {
           this.last = ''
           throw new Error('WebGL drawing buffer too small')
         }
+        k = Math.min(k * 0.75, (k * Math.min(gl.drawingBufferWidth / w, gl.drawingBufferHeight / h)) || k * 0.75)
+        this.scale = k
       }
+      const w = this.canvas.width
+      const h = this.canvas.height
+      const kx = w / cw
+      const ky = h / ch
       gl.viewport(0, 0, w, h)
       gl.useProgram(this.prog)
       gl.uniform2f(this.u('uRes'), w, h)
-      gl.uniform3f(this.u('uView'), m.e, m.f, m.a)
+      gl.uniform3f(this.u('uView'), m.e * kx, m.f * ky, m.a * kx)
       gl.disable(gl.SCISSOR_TEST)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.enable(gl.SCISSOR_TEST)
-      gl.scissor(0, 0, w, h - top)
+      gl.scissor(0, 0, w, clamp(h - Math.floor(top * ky) + 1, 1, h))
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
+    const w = this.canvas.width
+    const h = this.canvas.height
     c.save()
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    c.drawImage(this.canvas, 0, top, w, h - top, 0, top, w, h - top)
-    c.restore()
+    try {
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      if (w === cw && h === ch) {
+        c.imageSmoothingEnabled = false
+        c.drawImage(this.canvas, 0, top, w, h - top, 0, top, w, h - top)
+      } else {
+        const st = Math.floor((top * h) / ch)
+        c.drawImage(this.canvas, 0, st, w, h - st, 0, (st * ch) / h, cw, ch - (st * ch) / h)
+      }
+    } finally {
+      c.restore()
+    }
   }
 
   dispose() {
+    this.disposed = true
     this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+    // Release the backing store at once; iOS keeps a tight budget for canvas memory.
+    this.canvas.width = 1
+    this.canvas.height = 1
   }
 }
