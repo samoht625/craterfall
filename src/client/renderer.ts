@@ -381,11 +381,7 @@ export class Renderer {
     const sx = sh ? Math.sin(this.time * 1.7) * sh * 0.6 : 0
     const sy = sh ? Math.cos(this.time * 2.3) * sh * 0.6 : 0
     this.fx.shake = sh < 0.15 ? 0 : sh * 0.88
-    const cam = this.ambient ? { ...this.cam } : shakeCam(this.cam, sx, sy, sh * 0.6)
-    if (this.ambient) {
-      cam.ox += sx
-      cam.oy += sy
-    }
+    const cam = this.ambient ? this.cam : shakeCam(this.cam, sx, sy, sh * 0.6)
     const k = dpr * cam.scale
     c.setTransform(k, 0, 0, k, dpr * cam.ox, dpr * cam.oy)
     const x0 = -cam.ox / cam.scale
@@ -397,7 +393,8 @@ export class Renderer {
     c.imageSmoothingEnabled = true
     c.imageSmoothingQuality = dpr > 2 ? 'medium' : 'high'
     this.terrain.drawBackProps(c, x0, x1, this.time, wind, state.tanks)
-    this.terrain.draw(c, { x0, x1, y1 })
+    const rest = cam === this.cam ? undefined : new DOMMatrix([dpr * this.cam.scale, 0, 0, dpr * this.cam.scale, dpr * this.cam.ox, dpr * this.cam.oy])
+    this.terrain.draw(c, { x0, x1, y1 }, rest)
     if (this.time % 30 === 0) this.publish()
     this.terrain.drawDressing(c, x0, x1, this.time, wind)
     this.fx.drawEmbers(c, state)

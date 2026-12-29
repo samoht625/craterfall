@@ -635,7 +635,8 @@ export class GpuTerrain {
     if (this.uploads++ === 0) this.check()
   }
 
-  draw(c: CanvasRenderingContext2D) {
+  /** `rest` is the unshaken view: during a screen shake the image shaded for it is only shifted. */
+  draw(c: CanvasRenderingContext2D, rest?: DOMMatrix) {
     if (this.lost) return
     if (this.gl.isContextLost()) {
       this.markLost()
@@ -644,7 +645,8 @@ export class GpuTerrain {
     const target = c.canvas
     const cw = target.width
     const ch = target.height
-    const m = c.getTransform()
+    const now = c.getTransform()
+    const m = rest ?? now
     if (cw <= 0 || ch <= 0 || !(m.a > 0) || !Number.isFinite(m.a + m.e + m.f)) return
     const key = `${cw},${ch},${m.a.toFixed(4)},${m.e.toFixed(1)},${m.f.toFixed(1)},${this.rev}`
     const top = clamp(Math.floor(m.f + (this.topRow - 4) * m.a), 0, ch)
@@ -691,7 +693,23 @@ export class GpuTerrain {
     c.save()
     try {
       c.setTransform(1, 0, 0, 1, 0, 0)
-      if (w === cw && h === ch) {
+      if (rest) {
+        const f = now.a / m.a
+        const dx = now.e - m.e * f
+        const dy = now.f - m.f * f
+        const ky = ch / h
+        const st = Math.floor(top / ky)
+        const x = dx
+        const y = dy + st * ky * f
+        const dw = cw * f
+        const dh = (h - st) * ky * f
+        c.imageSmoothingQuality = 'low'
+        c.drawImage(this.canvas, 0, st, w, h - st, x, y, dw, dh)
+        // Extend the outermost pixels over any edge the shake uncovers.
+        if (x > 0) c.drawImage(this.canvas, 0, st, 1, h - st, 0, y, x + 1, dh)
+        if (x + dw < cw) c.drawImage(this.canvas, w - 1, st, 1, h - st, x + dw - 1, y, cw - x - dw + 1, dh)
+        if (y + dh < ch) c.drawImage(this.canvas, 0, h - 1, w, 1, Math.min(0, x), y + dh - 1, Math.max(cw, dw) + Math.abs(x), ch - y - dh + 1)
+      } else if (w === cw && h === ch) {
         c.imageSmoothingEnabled = false
         c.drawImage(this.canvas, 0, top, w, h - top, 0, top, w, h - top)
       } else {

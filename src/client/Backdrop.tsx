@@ -76,7 +76,6 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
           if (shell.trail.length > 50) shell.trail.splice(0, 2)
           if (st.terrain.solid(shell.x, shell.y) || shell.x < 0 || shell.x > 960) {
             r.fx.explode(shell.x, shell.y, 22, TEAM[shell.i], 'fire')
-            r.fx.shake = 0
             shell = null
             wait = 200
           }
