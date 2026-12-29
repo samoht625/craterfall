@@ -2124,29 +2124,6 @@ button.wrow[aria-disabled='true'] {
   color: #a8b2c3;
   text-shadow: 0 1px 0 #000;
 }
-.val {
-  font-size: 16px;
-  font-weight: 700;
-  color: #ffd99a;
-  text-shadow: 0 0 8px rgba(255, 170, 70, 0.45);
-}
-.readout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.readout .val {
-  min-width: 58px;
-  padding: 2px 8px;
-  border-radius: 3px;
-  text-align: right;
-  background: #070a0f;
-  border: 1px solid #000;
-  box-shadow:
-    inset 0 2px 3px rgba(0, 0, 0, 0.8),
-    0 1px 0 rgba(255, 255, 255, 0.1);
-}
 /* Angle: the primary aiming module. */
 .inst-angle {
   --dial: 138px;
@@ -2244,48 +2221,140 @@ button.wrow[aria-disabled='true'] {
   transition: opacity 150ms ease;
 }
 .dial.off,
-.power-gauge.off {
+.power-meter.off {
   opacity: 0.55;
   cursor: default;
 }
 .inst-power {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 2px 7px 4px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.18));
-  border: 1px solid rgba(0, 0, 0, 0.55);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  container: power / inline-size;
 }
 .power-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  --gutter: 14px;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-areas: 'minus meter plus';
+  align-items: stretch;
+  gap: var(--gutter);
 }
-.power-gauge {
+.inst-power .power-row > .step.power-step {
+  width: auto;
+  min-width: 44px;
+  height: auto;
+  min-height: 44px;
+  border-radius: 8px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.power-step.minus {
+  grid-area: minus;
+}
+.power-step.plus {
+  grid-area: plus;
+}
+.power-step.held {
+  color: var(--c, #fff);
+  box-shadow:
+    inset 0 0 0 1px var(--c),
+    inset 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+.inst-power .power-row > .step.power-step:active:not(:disabled) {
+  transform: none;
+}
+.power-meter {
+  --thumb: 20px;
+  grid-area: meter;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  min-height: 44px;
+  padding-left: 9px;
+  border-radius: 8px;
+  background: #070a0f;
+  border: 1px solid #000;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 2px 5px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.1);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity 150ms ease;
+}
+.power-meter.dragging {
+  box-shadow:
+    inset 0 0 0 1.5px var(--c),
+    inset 0 2px 5px rgba(0, 0, 0, 0.9);
+}
+.power-meter.dragging .power-val {
+  color: color-mix(in srgb, var(--c) 35%, #fff);
+  text-shadow: 0 0 10px var(--c);
+}
+.power-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  gap: 2px;
+  min-width: 42px;
+  line-height: 1;
+}
+.power-readout .lbl {
+  font-size: 8.5px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+.power-val {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 8px rgba(255, 170, 70, 0.45);
+}
+.power-bar {
+  --inset-l: 8px;
+  --inset-r: 10px;
   position: relative;
-  flex: 1;
-  min-width: 60px;
-  height: 28px;
   display: flex;
   align-items: center;
+  min-width: 0;
+  padding: 0 var(--inset-r) 0 var(--inset-l);
+  border-radius: 7px;
+  cursor: grab;
+  touch-action: none;
+}
+.power-bar > * {
+  pointer-events: none;
+}
+.power-meter.off .power-bar {
+  cursor: default;
+}
+.power-meter.dragging .power-bar {
+  cursor: grabbing;
+}
+.power-bar:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: -3px;
 }
 .power-track {
   position: relative;
-  width: 100%;
-  height: 18px;
-  border-radius: 3px;
+  flex: 1;
+  margin: 0 calc(var(--thumb) / 2);
+  height: 14px;
+  border-radius: 4px;
   overflow: hidden;
-  background: #070a0f;
-  border: 1px solid #000;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: #1a212d;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 .power-track::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 2px), rgba(5, 7, 10, 0.85) calc(5% - 2px) 5%);
+  background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 2px), rgba(5, 7, 10, 0.8) calc(5% - 2px) 5%);
 }
 .power-fill {
   height: 100%;
@@ -2293,42 +2362,71 @@ button.wrow[aria-disabled='true'] {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent 50%, rgba(0, 0, 0, 0.25)),
     linear-gradient(90deg, #6fd36a, #f6d84a 45%, #ff8a3c 75%, #ff3b3b);
-  box-shadow: 0 0 10px rgba(255, 160, 60, 0.5);
 }
-.power-gauge input[type='range'] {
+.power-rail {
   position: absolute;
-  inset: 0;
-  height: 28px;
-  opacity: 1;
-  margin: 0;
+  inset: 0 calc(var(--inset-r) + var(--thumb) / 2) 0 calc(var(--inset-l) + var(--thumb) / 2);
 }
-.power-gauge input[type='range']:disabled {
-  opacity: 0.6;
+.power-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--p) * 100%);
+  width: var(--thumb);
+  height: 30px;
+  border-radius: 7px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--c);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 3px, rgba(30, 36, 46, 0.45) 3px 4.5px) center / 8px 10px no-repeat,
+    linear-gradient(180deg, #fff, #d3dae5);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  transition: box-shadow 120ms ease;
 }
-.power-gauge input[type='range']::-webkit-slider-runnable-track {
-  height: 28px;
-  background: transparent;
-  box-shadow: none;
+.power-meter.dragging .power-thumb {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent),
+    0 2px 6px rgba(0, 0, 0, 0.8);
 }
-.power-gauge input[type='range']::-moz-range-track {
-  height: 28px;
-  background: transparent;
+@container power (max-width: 420px) {
+  .power-row {
+    --gutter: 10px;
+  }
+  .power-meter {
+    padding-left: 6px;
+  }
+  .power-bar {
+    --inset-l: 5px;
+    --inset-r: 7px;
+  }
+  .power-readout {
+    min-width: 38px;
+  }
+  .power-readout .lbl {
+    font-size: 7.5px;
+    letter-spacing: 0.04em;
+  }
+  .power-val {
+    font-size: 16px;
+  }
+  .power-track::after {
+    background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(5, 7, 10, 0.8) calc(10% - 2px) 10%);
+  }
 }
-.power-gauge input[type='range']::-webkit-slider-thumb {
-  width: 12px;
-  height: 28px;
-  margin-top: 0;
-  border-radius: 3px;
-  border: 1px solid #000;
-  background: linear-gradient(90deg, #8d97a8, #f1f4f9, #8d97a8);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.7);
-}
-.power-gauge input[type='range']::-moz-range-thumb {
-  width: 10px;
-  height: 26px;
-  border-radius: 3px;
-  border: 1px solid #000;
-  background: #e5e9f0;
+/* Too narrow for one row: the meter takes a row of its own above the buttons. */
+@container power (max-width: 240px) {
+  .power-row {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      'meter meter'
+      'minus plus';
+    --gutter: 10px;
+  }
+  .power-meter {
+    min-height: 38px;
+  }
+  .power-thumb {
+    height: 28px;
+  }
 }
 /* Move: a small, recessed tank-repositioning control. */
 .inst-move {
@@ -2810,47 +2908,6 @@ button.wrow[aria-disabled='true'] {
   .pips i {
     width: 9px;
   }
-  .power-gauge input[type='range'] {
-    height: 32px;
-  }
-  .power-gauge {
-    height: 32px;
-  }
-  .power-gauge input[type='range']::-webkit-slider-runnable-track {
-    height: 32px;
-  }
-  .power-gauge input[type='range']::-webkit-slider-thumb {
-    height: 32px;
-    width: 14px;
-  }
-  .inst-power {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 8px;
-    padding: 3px 6px 4px 8px;
-  }
-  .readout .val {
-    min-width: 50px;
-    font-size: 15px;
-  }
-  .inst-power .readout {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
-  }
-  .inst-power .lbl {
-    font-size: 8.5px;
-    line-height: 1;
-    text-align: center;
-  }
-  .inst-power .readout .val {
-    min-width: 44px;
-    padding: 0 5px;
-    font-size: 14px;
-    line-height: 1.2;
-    text-align: center;
-  }
   .step {
     width: 34px;
     height: 34px;
@@ -2902,7 +2959,7 @@ button.wrow[aria-disabled='true'] {
     padding-bottom: max(6px, var(--sab));
   }
   .console-grid {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.3fr) 80px 28px;
+    grid-template-columns: auto minmax(242px, 1.2fr) minmax(0, 1fr) 80px 28px;
     grid-template-areas: 'angle power weapon fire sys';
     gap: 8px;
   }
@@ -2937,10 +2994,6 @@ button.wrow[aria-disabled='true'] {
   .turn-pair > .step svg {
     width: 15px;
     height: 15px;
-  }
-  .inst-power {
-    gap: 2px;
-    padding: 1px 5px 3px;
   }
   .rack,
   .weapon-sub {
@@ -2985,9 +3038,6 @@ button.wrow[aria-disabled='true'] {
   }
   .toasts {
     top: calc(var(--sat) + 62px);
-  }
-  .val {
-    font-size: 13px;
   }
   .move-label svg {
     display: block;
@@ -3039,9 +3089,6 @@ button.wrow[aria-disabled='true'] {
       'power fire'
       'weapon move';
     grid-template-rows: auto;
-  }
-  .inst-power .power-row {
-    gap: 4px;
   }
   .fire {
     min-height: 38px;
@@ -3691,39 +3738,9 @@ button.wrow[aria-disabled='true'] {
     margin-left: var(--crease);
     margin-right: 8px;
   }
-  .inst-power {
-    align-self: stretch;
-    justify-content: center;
-    gap: 3px;
-    padding: 2px 6px 5px;
-  }
-  .inst-power .readout {
-    gap: 6px;
-  }
-  .inst-power .power-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px 6px;
-  }
-  .inst-power .power-gauge {
-    grid-column: 1 / -1;
-    grid-row: 1;
-  }
-  .inst-power .readout .val {
-    min-width: 48px;
-    padding: 0 6px;
-    text-align: center;
-  }
-  .val {
-    font-size: 15px;
-  }
   .console .step {
     width: 36px;
     height: 38px;
-  }
-  .inst-power .power-row > .step {
-    width: auto;
-    height: 30px;
   }
   .turn-pair > .step {
     width: auto;
@@ -3732,16 +3749,6 @@ button.wrow[aria-disabled='true'] {
   .turn-pair > .step svg {
     width: 22px;
     height: 22px;
-  }
-  .power-gauge,
-  .power-gauge input[type='range'],
-  .power-gauge input[type='range']::-webkit-slider-runnable-track {
-    height: 28px;
-  }
-  .power-gauge input[type='range']::-webkit-slider-thumb {
-    height: 28px;
-    width: 16px;
-    margin-top: 0;
   }
   .rack {
     display: none;
@@ -3818,9 +3825,6 @@ button.wrow[aria-disabled='true'] {
   }
   .turn-pair > .step {
     height: 40px;
-  }
-  .inst-power {
-    gap: 5px;
   }
   .fire {
     min-height: 76px;
@@ -4115,24 +4119,6 @@ button.wrow[aria-disabled='true'] {
     width: 30px;
     height: 30px;
   }
-  .inst-power {
-    display: flex;
-    align-items: stretch;
-    gap: 2px;
-    padding: 2px 8px 4px;
-  }
-  .inst-power .readout {
-    flex-direction: row;
-    align-items: center;
-  }
-  .inst-power .lbl {
-    font-size: 10px;
-  }
-  .inst-power .readout .val {
-    min-width: 48px;
-    padding: 0 8px;
-    font-size: 15px;
-  }
   .console .step {
     width: 38px;
     height: 38px;
@@ -4147,14 +4133,6 @@ button.wrow[aria-disabled='true'] {
   .turn-pair > .step svg {
     width: 20px;
     height: 20px;
-  }
-  .inst-power .power-row > .step {
-    height: 34px;
-  }
-  .power-gauge,
-  .power-gauge input[type='range'],
-  .power-gauge input[type='range']::-webkit-slider-runnable-track {
-    height: 34px;
   }
   .weapon-row > .step {
     width: 30px;
@@ -4172,9 +4150,6 @@ button.wrow[aria-disabled='true'] {
   }
   .fire-bay {
     padding: 5px;
-  }
-  .readout .val {
-    min-width: 48px;
   }
 }
 

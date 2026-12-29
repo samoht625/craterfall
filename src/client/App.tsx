@@ -72,10 +72,10 @@ export function App() {
 
   useEffect(() => {
     const unlock = () => audio.unlock()
-    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('pointerdown', unlock, true)
     window.addEventListener('keydown', unlock)
     return () => {
-      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('pointerdown', unlock, true)
       window.removeEventListener('keydown', unlock)
     }
   }, [])
