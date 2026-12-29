@@ -35,7 +35,7 @@ export function CategoryPill({ id }: { id: string }) {
 export function PackTag({ id }: { id: string }) {
   const p = packOf(id)
   return (
-    <span className="pack-tag" style={{ ['--c' as string]: p.color }} title={p.mixed ? 'Later mobile expansions' : `${p.name} Pack`}>
+    <span className="pack-tag" style={{ ['--c' as string]: p.color }}>
       {p.mixed ? 'Mobile' : p.name}
     </span>
   )
