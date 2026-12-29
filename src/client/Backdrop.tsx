@@ -45,12 +45,19 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
     let raf = 0
     let last = performance.now()
     let acc = 0
+    let drawn = -Infinity
+    const step = 1000 / 60
     const ctx = cv.getContext('2d')!
     const loop = (now: number) => {
-      acc = Math.min(acc + now - last, 100)
+      if (!reduce) raf = requestAnimationFrame(loop)
+      // The scenery runs at 60 Hz; faster displays would only repaint it twice as often.
+      if (now - drawn < step - 2) return
+      const dt = Math.min(Math.max(0, now - last), 100)
+      drawn = now - drawn > step * 2 ? now : drawn + step
+      acc = Math.min(acc + dt, 100)
       last = now
-      while (acc >= 1000 / 60) {
-        acc -= 1000 / 60
+      while (acc >= step) {
+        acc -= step
         if (!shell) {
           if (--wait <= 0) {
             const t = st.tanks[shooter]
@@ -69,13 +76,12 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
           if (shell.trail.length > 50) shell.trail.splice(0, 2)
           if (st.terrain.solid(shell.x, shell.y) || shell.x < 0 || shell.x > 960) {
             r.fx.explode(shell.x, shell.y, 22, TEAM[shell.i], 'fire')
-            r.fx.shake = 0
             shell = null
             wait = 200
           }
         }
       }
-      r.frame({ state: st, sim: null, aim: null, showArc: false })
+      r.frame({ state: st, sim: null, aim: null, showArc: false }, dt / step)
       if (shell) {
         const o = r.toWorld(0, 0)
         const u = r.toWorld(1, 0).x - o.x
@@ -98,7 +104,6 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
         r.fx.glow(ctx, shell.x, shell.y, 16, TEAM[shell.i], 1)
         ctx.restore()
       }
-      if (!reduce) raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => {
@@ -109,5 +114,10 @@ export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
     }
   }, [])
 
-  return <canvas ref={ref} className="fixed inset-0 h-full w-full" aria-hidden />
+  return (
+    <div className="pointer-events-none fixed inset-0" aria-hidden>
+      <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      <div className="scene-vignette" />
+    </div>
+  )
 }

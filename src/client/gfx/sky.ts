@@ -86,6 +86,13 @@ export class SkyLayer {
   private halo: HTMLCanvasElement | null = null
   private corona: HTMLCanvasElement | null = null
   private starfield: HTMLCanvasElement | null = null
+  private back: HTMLCanvasElement | null = null
+  private front: HTMLCanvasElement | null = null
+  private frontTop = 0
+  private plateKey = ''
+  private pendingKey = ''
+  private strip = 0
+  private frontAt = 0
   /** Horizontal direction toward the light: -1 left, 1 right. */
   get lightDir() {
     return this.sunX < 0.5 ? -1 : 1
@@ -175,10 +182,12 @@ export class SkyLayer {
   }
 
   dispose() {
-    const imgs = [this.fly, this.rays, this.upper, ...this.layers.map((l) => l.cv), this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, ...this.clouds.map((c) => c.img)]
+    const imgs = [this.fly, this.rays, this.upper, ...this.layers.map((l) => l.cv), this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, this.back, this.front, ...this.clouds.map((c) => c.img)]
     for (const img of new Set(imgs)) if (img) img.width = img.height = 0
     this.layers = []
     this.sharedKey = ''
+    this.back = this.front = null
+    this.plateKey = this.pendingKey = ''
     this.fly = this.rays = this.upper = this.disc = this.flare = this.twin = this.halo = this.corona = this.starfield = null
     this.ridges = []
     this.clouds = []
@@ -562,11 +571,116 @@ export class SkyLayer {
     return out
   }
 
-  /** Draws in CSS pixel space. */
+  /**
+   * Draws in CSS pixel space. While the camera rests, the sky and the lit skyline are kept as
+   * native-resolution images, so each frame only adds the drifting clouds and birds.
+   */
   draw(c: CanvasRenderingContext2D, cam: Cam, time: number, wind: number, anchor: Cam) {
+    const { cw, ch } = cam
+    const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
+    const target = c.canvas
+    const key = `${target.width}x${target.height}:${cam.scale},${cam.ox},${cam.oy}:${anchor.scale},${anchor.ox},${anchor.oy}`
+    const shared = cam.scale === anchor.scale && cam.ox === anchor.ox && cam.oy === anchor.oy && cw >= ch
+    const resting = shared && key === this.pendingKey
+    this.pendingKey = key
+    if (!resting) {
+      this.plateKey = ''
+      this.paintBack(c, cam, time, anchor)
+      this.paintMeteor(c, cw, ch, time)
+      this.paintClouds(c, cam, wind, anchor)
+      this.drawRanges(c, cam, anchor)
+      this.paintBirds(c, cw, horizon, time)
+      this.paintAir(c, cam, time, anchor)
+      return
+    }
+    const m = c.getTransform()
+    const fresh = key !== this.plateKey
+    this.plateKey = key
+    const back = (this.back ??= document.createElement('canvas'))
+    const front = (this.front ??= document.createElement('canvas'))
+    // The upper sky drifts a twentieth of a pixel per frame, so the sky image is refreshed one strip at a time.
+    if (fresh) {
+      const g = this.plateCtx(back, target, m, false)
+      this.paintBack(g, cam, time, anchor)
+      this.paintAir(g, cam, time, anchor)
+      this.strip = 0
+    } else if (time % 2 === 0) {
+      const g = back.getContext('2d')!
+      const n = 16
+      const i = this.strip++ % n
+      const x0 = Math.floor((back.width * i) / n)
+      const x1 = Math.floor((back.width * (i + 1)) / n)
+      g.save()
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.beginPath()
+      g.rect(x0, 0, x1 - x0, back.height)
+      g.clip()
+      g.setTransform(m)
+      this.paintBack(g, cam, time, anchor)
+      this.paintAir(g, cam, time, anchor)
+      g.restore()
+    }
+    if (fresh || time - this.frontAt >= 90) {
+      const g = this.plateCtx(front, target, m, true)
+      this.drawRanges(g, cam, anchor)
+      this.paintAir(g, cam, time, anchor)
+      this.maskRanges(g)
+      this.frontAt = time
+    }
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.globalCompositeOperation = 'copy'
+    c.drawImage(back, 0, 0)
+    c.restore()
+    this.paintMeteor(c, cw, ch, time)
+    this.paintClouds(c, cam, wind, anchor)
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    const top = this.frontTop
+    c.drawImage(front, 0, top, front.width, front.height - top, 0, top, front.width, front.height - top)
+    c.restore()
+    this.paintBirds(c, cw, horizon, time)
+  }
+
+  /** Keeps the light on the front image only where the skyline is. */
+  private maskRanges(g: CanvasRenderingContext2D) {
+    const L = this.layers[0]
+    g.save()
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    if (this.sharedKey && L) {
+      this.frontTop = L.top
+      g.clearRect(0, 0, g.canvas.width, L.top)
+      g.beginPath()
+      g.rect(0, L.top, L.cv.width, L.cv.height)
+      g.clip()
+      g.globalCompositeOperation = 'destination-in'
+      g.drawImage(L.cv, 0, L.top)
+    }
+    g.restore()
+  }
+
+  private plateCtx(plate: HTMLCanvasElement, target: HTMLCanvasElement, m: DOMMatrix, clear: boolean) {
+    if (plate.width !== target.width) plate.width = target.width
+    if (plate.height !== target.height) plate.height = target.height
+    const g = plate.getContext('2d', { alpha: clear })!
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.globalAlpha = 1
+    g.globalCompositeOperation = 'source-over'
+    if (clear) g.clearRect(0, 0, plate.width, plate.height)
+    g.imageSmoothingEnabled = true
+    g.imageSmoothingQuality = 'low'
+    g.setTransform(m)
+    return g
+  }
+
+  private paintBack(c: CanvasRenderingContext2D, cam: Cam, time: number, anchor: Cam) {
     const b = this.biome
     const { cw, ch } = cam
     const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
+    const unit = Math.min(cw, ch)
+    const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
+    const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
+    const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
     const g = c.createLinearGradient(0, 0, 0, horizon)
     g.addColorStop(0, b.sky[0])
     g.addColorStop(0.38, b.sky[1])
@@ -581,24 +695,6 @@ export class SkyLayer {
       c.fillStyle = `rgba(255,255,255,${tw * (1 - s.y / 0.8)})`
       c.fillRect(s.x * cw, s.y * horizon, s.r, s.r)
     }
-    if (b.stars) {
-      const ph = time % 700
-      if (ph < 30) {
-        const sx0 = cw * (0.2 + ((time / 700) | 0) % 5 * 0.12)
-        const sy0 = ch * 0.12
-        c.strokeStyle = `rgba(255,255,255,${1 - ph / 30})`
-        c.lineWidth = 1.5
-        c.beginPath()
-        c.moveTo(sx0 + ph * 8, sy0 + ph * 3)
-        c.lineTo(sx0 + ph * 8 - 50, sy0 + ph * 3 - 19)
-        c.stroke()
-      }
-    }
-
-    const unit = Math.min(cw, ch)
-    const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
-    const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
-    const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
     // Broad atmospheric scattering across the whole sky.
     const wide = c.createRadialGradient(sx, sy, 0, sx, sy, Math.max(cw, ch) * 0.9)
     wide.addColorStop(0, rgba(b.glow, b.moon ? 0.2 : 0.34))
@@ -614,10 +710,13 @@ export class SkyLayer {
       c.globalAlpha = glowy ? 0.85 + Math.sin(time * 0.012) * 0.15 : 0.8
       if (b.stars) c.globalCompositeOperation = 'screen'
       const uh = Math.max(160, horizon * (glowy ? 0.68 : 0.5))
-      for (let k = -1; k < 2; k++) c.drawImage(this.upper, k * uw + drift, horizon * 0.02, uw, uh)
+      for (let k = -1; k < 2; k++) if (k * uw + drift < cw && k * uw + drift + uw > 0) c.drawImage(this.upper, k * uw + drift, horizon * 0.02, uw, uh)
       if (b.focal === 'aurora') {
         c.globalAlpha = 0.45
-        for (let k = -1; k < 3; k++) c.drawImage(this.upper, k * uw - drift + uw * 0.37, horizon * 0.1, uw, uh * 0.8)
+        for (let k = -1; k < 3; k++) {
+          const ux = k * uw - drift + uw * 0.37
+          if (ux < cw && ux + uw > 0) c.drawImage(this.upper, ux, horizon * 0.1, uw, uh * 0.8)
+        }
       }
       c.globalCompositeOperation = 'source-over'
       c.globalAlpha = 1
@@ -666,11 +765,34 @@ export class SkyLayer {
       c.globalAlpha = 1
     }
     c.globalCompositeOperation = 'source-over'
+  }
 
+  private paintMeteor(c: CanvasRenderingContext2D, cw: number, ch: number, time: number) {
+    const b = this.biome
+    if (b.stars) {
+      const ph = time % 700
+      if (ph < 30) {
+        const sx0 = cw * (0.2 + ((time / 700) | 0) % 5 * 0.12)
+        const sy0 = ch * 0.12
+        c.strokeStyle = `rgba(255,255,255,${1 - ph / 30})`
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.moveTo(sx0 + ph * 8, sy0 + ph * 3)
+        c.lineTo(sx0 + ph * 8 - 50, sy0 + ph * 3 - 19)
+        c.stroke()
+      }
+    }
+  }
+
+  private paintClouds(c: CanvasRenderingContext2D, cam: Cam, wind: number, anchor: Cam) {
+    const b = this.biome
+    const { cw, ch } = cam
     const cs = Math.max(anchor.scale, 0.55)
     const cox = anchor.ox + (cam.ox - anchor.ox) * 0.2
     const coy = anchor.oy + (cam.oy - anchor.oy) * 0.2
     const skyLift = Math.max(0, anchor.oy) / cs
+    const quality = c.imageSmoothingQuality
+    c.imageSmoothingQuality = 'low'
     for (const cl of this.clouds) {
       cl.x += wind === 0 ? cl.v : wind * 0.06 * (cl.s + 0.3)
       const left = W / 2 - SPAN / 2
@@ -687,13 +809,16 @@ export class SkyLayer {
       if (px > cw || px + w < 0) continue
       let py = coy + (cl.y - (cl.s > 0.9 ? skyLift * 0.45 : 0)) * cs - h / 2
       if (cw < ch) py = ch * (cl.s > 0.9 ? 0.12 + ((cl.y + 260) / 400) * 0.3 : 0.36 + (cl.y - 80) / 1200) + (cam.oy - anchor.oy) * 0.2
+      if (py > ch || py + h < 0) continue
       c.globalAlpha = cl.a * b.cloudAlpha
       c.drawImage(cl.img, px, py, w, h)
     }
     c.globalAlpha = 1
+    c.imageSmoothingQuality = quality
+  }
 
-    this.drawRanges(c, cam, anchor)
-
+  private paintBirds(c: CanvasRenderingContext2D, cw: number, horizon: number, time: number) {
+    const b = this.biome
     if (this.birds.length) {
       c.strokeStyle = b.id === 'mesa' ? 'rgba(60,20,40,0.55)' : 'rgba(30,40,55,0.5)'
       c.lineWidth = 1.3
@@ -710,7 +835,16 @@ export class SkyLayer {
       }
       c.stroke()
     }
+  }
 
+  private paintAir(c: CanvasRenderingContext2D, cam: Cam, time: number, anchor: Cam) {
+    const b = this.biome
+    const { cw, ch } = cam
+    const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
+    const unit = Math.min(cw, ch)
+    const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
+    const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
+    const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
     // Light shafts spill over the ranges.
     if (this.rays && b.focal !== 'twinmoons') {
       c.save()

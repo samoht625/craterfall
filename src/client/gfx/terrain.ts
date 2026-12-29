@@ -250,12 +250,12 @@ export class TerrainLayer {
     })
   }
 
-  draw(c: CanvasRenderingContext2D, view: { x0: number; x1: number; y1: number }) {
+  draw(c: CanvasRenderingContext2D, view: { x0: number; x1: number; y1: number }, rest?: DOMMatrix) {
     if (!this.state) return
     if (this.gpu?.lost) this.recover()
     if (this.gpu && !this.gpu.lost) {
       c.save()
-      const ok = this.onGpu((g) => g.draw(c))
+      const ok = this.onGpu((g) => g.draw(c, rest))
       c.restore()
       if (ok && !this.gpu?.lost) {
         if (this.raster) {

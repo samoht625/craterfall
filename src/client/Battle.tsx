@@ -348,6 +348,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
           onPointerUp={() => (dragging.current = false)}
           onPointerCancel={() => (dragging.current = false)}
         />
+        <div className="scene-vignette" aria-hidden />
 
         <div ref={hud} className="hud">
           <div className="hud-row">

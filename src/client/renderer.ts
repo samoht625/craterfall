@@ -6,7 +6,7 @@ import { isWeapon, weapon } from '../shared/weapons'
 import { isTracer } from './armory'
 import { audio } from './audio'
 import { clampCam, coverScale, finite, safeScale, shakeCam } from './camera'
-import { BIOMES, TEAM, canvas, mix, rgba, type Biome } from './gfx/biome'
+import { BIOMES, TEAM, mix, rgba, type Biome } from './gfx/biome'
 import { Fx } from './gfx/fx'
 import { SkyLayer, type Cam } from './gfx/sky'
 import { drawTank, visualPivot, type TankPose } from './gfx/tank'
@@ -73,7 +73,6 @@ export class Renderer {
   private poses: TankPose[] = []
   private lastBoom = -100
   private lastSfx = -100
-  private grade: HTMLCanvasElement | null = null
   private lastImpact: { x: number; y: number; t: number } | null = null
   private launch = { x: -1e9, y: -1e9 }
   /** Rendering frames elapsed since the last one, in 60 Hz units. */
@@ -87,7 +86,7 @@ export class Renderer {
   ambientLine = 0.8
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.ctx = canvas.getContext('2d')!
+    this.ctx = canvas.getContext('2d', { alpha: false })!
     this.fx.muzzleShift = (i) => {
       const p = this.poses[i]
       if (!p) return { x: 0, y: 0 }
@@ -382,11 +381,7 @@ export class Renderer {
     const sx = sh ? Math.sin(this.time * 1.7) * sh * 0.6 : 0
     const sy = sh ? Math.cos(this.time * 2.3) * sh * 0.6 : 0
     this.fx.shake = sh < 0.15 ? 0 : sh * 0.88
-    const cam = this.ambient ? { ...this.cam } : shakeCam(this.cam, sx, sy, sh * 0.6)
-    if (this.ambient) {
-      cam.ox += sx
-      cam.oy += sy
-    }
+    const cam = this.ambient ? this.cam : shakeCam(this.cam, sx, sy, sh * 0.6)
     const k = dpr * cam.scale
     c.setTransform(k, 0, 0, k, dpr * cam.ox, dpr * cam.oy)
     const x0 = -cam.ox / cam.scale
@@ -398,7 +393,8 @@ export class Renderer {
     c.imageSmoothingEnabled = true
     c.imageSmoothingQuality = dpr > 2 ? 'medium' : 'high'
     this.terrain.drawBackProps(c, x0, x1, this.time, wind, state.tanks)
-    this.terrain.draw(c, { x0, x1, y1 })
+    const rest = cam === this.cam ? undefined : new DOMMatrix([dpr * this.cam.scale, 0, 0, dpr * this.cam.scale, dpr * this.cam.ox, dpr * this.cam.oy])
+    this.terrain.draw(c, { x0, x1, y1 }, rest)
     if (this.time % 30 === 0) this.publish()
     this.terrain.drawDressing(c, x0, x1, this.time, wind)
     this.fx.drawEmbers(c, state)
@@ -425,21 +421,6 @@ export class Renderer {
       c.fillRect(0, 0, this.cw, this.ch)
       c.globalCompositeOperation = 'source-over'
     }
-    c.drawImage(this.vignette(), 0, 0, this.cw, this.ch)
-  }
-
-  private vignette() {
-    if (!this.grade) {
-      const [img, c] = canvas(256, 256)
-      const v = c.createRadialGradient(128, 118, 70, 128, 128, 190)
-      v.addColorStop(0, 'rgba(8,10,20,0)')
-      v.addColorStop(0.6, 'rgba(8,10,20,0.12)')
-      v.addColorStop(1, 'rgba(6,8,16,0.45)')
-      c.fillStyle = v
-      c.fillRect(0, 0, 256, 256)
-      this.grade = img
-    }
-    return this.grade
   }
 
   private drawOffscreen(state: GameState, sim: ShotSim | null) {
