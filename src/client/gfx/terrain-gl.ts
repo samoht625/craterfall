@@ -1,7 +1,9 @@
 import { clamp } from '../../shared/math'
 import { EMPTY, H, SCORCH, SOIL, W, worldRect } from '../../shared/terrain'
-import { GEOLOGY, fbmTile, hash, hex, type Biome, type RGB } from './biome'
-import { TERRAIN_FRAG, TERRAIN_VERT } from './terrain-shader'
+import { GEOLOGY, hash, hex, type Biome, type BiomeId, type RGB } from './biome'
+import { LIGHT_FRAG, sculptFrag } from './geology-shader'
+import { QUAD_VERT, grainBytes, isSoftware, noiseBytes, program, quad, texture } from './gl'
+import { TERRAIN_FRAG } from './terrain-shader'
 
 const FINE = 8
 const COARSE = 16
@@ -12,25 +14,18 @@ const EXT = 40
 const v3 = (c: RGB) => [c[0] / 255, c[1] / 255, c[2] / 255]
 const lerp = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 
-let noiseData: Uint8Array | null = null
-function noiseBytes() {
-  if (noiseData) return noiseData
-  const bands = [fbmTile(101, 8, 3), fbmTile(202, 12, 2), fbmTile(303, 16, 2), fbmTile(404, 6, 3)]
-  noiseData = new Uint8Array(256 * 256 * 4)
-  for (let c = 0; c < 4; c++) {
-    const b = bands[c]
-    for (let i = 0; i < b.length; i++) noiseData[i * 4 + c] = clamp(Math.round(((b[i] - 0.5) * 1.6 + 0.5) * 255), 0, 255)
-  }
-  return noiseData
-}
-
-/** Raw random bytes for crisp grain and hashed cell lookups. */
-let grainData: Uint8Array | null = null
-function grainBytes() {
-  if (grainData) return grainData
-  grainData = new Uint8Array(256 * 256 * 4)
-  for (let i = 0; i < grainData.length; i++) grainData[i] = Math.floor(hash(i & 1023, i >> 10, 77) * 256)
-  return grainData
+/** Exposure and how much light survives deep underground, per biome. */
+const EXPOSURE: Record<BiomeId, [number, number]> = {
+  highland: [1.12, 0.6],
+  mesa: [1.02, 0.6],
+  twilight: [1.05, 0.58],
+  arctic: [1.0, 0.72],
+  volcanic: [1.35, 0.6],
+  tropical: [1.08, 0.7],
+  sakura: [1.1, 0.6],
+  ruins: [1.0, 0.62],
+  autumn: [1.05, 0.6],
+  alien: [1.15, 0.62],
 }
 
 /** Separable box blur in place. */
@@ -176,6 +171,10 @@ export class GpuTerrain {
   private colSnap = new Float32Array(0)
   private shadedTop = 0
 
+  private vao!: WebGLVertexArrayObject
+  private bakeProgs = new Map<number, WebGLProgram>()
+  private software = false
+
   private constructor(cv: HTMLCanvasElement, gl: WebGL2RenderingContext) {
     this.canvas = cv
     this.gl = gl
@@ -260,28 +259,13 @@ export class GpuTerrain {
 
   private init() {
     const gl = this.gl
-    const compile = (type: number, src: string) => {
-      const s = gl.createShader(type)!
-      gl.shaderSource(s, src)
-      gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-      return s
-    }
-    const p = gl.createProgram()!
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, TERRAIN_VERT))
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, TERRAIN_FRAG))
-    gl.bindAttribLocation(p, 0, 'aPos')
-    gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link')
+    const p = program(gl, QUAD_VERT, TERRAIN_FRAG)
     this.prog = p
+    this.bakeProgs.clear()
+    this.software = isSoftware(gl)
     this.uni.clear()
     gl.useProgram(p)
-    gl.bindVertexArray(gl.createVertexArray())
-    const buf = gl.createBuffer()
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    gl.enableVertexAttribArray(0)
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    this.vao = quad(gl)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
@@ -295,24 +279,17 @@ export class GpuTerrain {
     if (this.maxSide < 2048) throw new Error(`GPU texture limit ${this.maxSide} too small`)
 
     const make = (unit: number, name: string, filter: number, wrap: number) => {
-      const t = gl.createTexture()!
-      gl.activeTexture(gl.TEXTURE0 + unit)
-      gl.bindTexture(gl.TEXTURE_2D, t)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0)
       gl.uniform1i(this.u(name), unit)
-      return t
+      return texture(gl, unit, filter, wrap)
     }
+    const baked = make(5, 'uBaked', gl.LINEAR, gl.MIRRORED_REPEAT)
     this.tex = [
       make(0, 'uField', gl.LINEAR, gl.CLAMP_TO_EDGE),
       make(1, 'uMat', gl.NEAREST, gl.CLAMP_TO_EDGE),
       make(2, 'uCols', gl.NEAREST, gl.CLAMP_TO_EDGE),
       make(3, 'uNoise', gl.LINEAR, gl.REPEAT),
       make(4, 'uGrain', gl.NEAREST, gl.REPEAT),
+      baked,
     ]
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, grainBytes())
     gl.activeTexture(gl.TEXTURE3)
@@ -362,35 +339,142 @@ export class GpuTerrain {
     this.fieldFull = true
   }
 
-  private uploadStatic() {
+  private setLook(u: (name: string) => WebGLUniformLocation | null) {
     const gl = this.gl
     const b = this.biome
-    gl.useProgram(this.prog)
-    gl.uniform1f(this.u('uLight'), this.light)
-    gl.uniform1f(this.u('uSeed'), (this.seed % 997) + hash(this.seed, 1, 2))
+    gl.uniform1f(u('uLight'), this.light)
+    gl.uniform1f(u('uSeed'), (this.seed % 997) + hash(this.seed, 1, 2))
     const style = { grass: 0, sand: 1, snow: 2, moss: 3, rock: 4 }[b.dressing]
-    gl.uniform1i(this.u('uStyle'), style)
-    gl.uniform1i(this.u('uGeo'), GEOLOGY.indexOf(b.geology))
-    gl.uniform1f(this.u('uEmit'), b.emit)
+    gl.uniform1i(u('uStyle'), style)
+    gl.uniform1i(u('uGeo'), GEOLOGY.indexOf(b.geology))
+    gl.uniform1f(u('uEmit'), b.emit)
     const f32 = (cols: RGB[]) => new Float32Array(cols.flatMap(v3))
-    gl.uniform3fv(this.u('uCrust'), f32([b.crustLight, b.crust, b.crustDark]))
+    gl.uniform3fv(u('uCrust'), f32([b.crustLight, b.crust, b.crustDark]))
     const s = b.soil
-    gl.uniform3fv(this.u('uSoil'), f32([s[0], s[1], s[2], s[3], lerp(s[2], b.stone, 0.3)]))
-    gl.uniform3fv(this.u('uRock'), f32([b.rock]))
-    gl.uniform3fv(this.u('uDeep'), f32([b.deep]))
-    gl.uniform3fv(this.u('uStone'), f32([b.stone]))
-    gl.uniform3fv(this.u('uFleck'), f32([b.fleck]))
-    gl.uniform3fv(this.u('uDirt'), f32([b.dirt]))
-    gl.uniform3fv(this.u('uSun'), f32([hex(b.glow)]))
-    gl.uniform3fv(this.u('uSky'), f32([hex(b.sky[1])]))
+    gl.uniform3fv(u('uSoil'), f32([s[0], s[1], s[2], s[3], lerp(s[2], b.stone, 0.3)]))
+    gl.uniform3fv(u('uRock'), f32([b.rock]))
+    gl.uniform3fv(u('uDeep'), f32([b.deep]))
+    gl.uniform3fv(u('uStone'), f32([b.stone]))
+    gl.uniform3fv(u('uFleck'), f32([b.fleck]))
+    gl.uniform3fv(u('uDirt'), f32([b.dirt]))
+    gl.uniform3fv(u('uSun'), f32([hex(b.glow)]))
+    gl.uniform3fv(u('uSky'), f32([hex(b.sky[1])]))
+    gl.uniform2f(u('uColRange'), this.cols.x0, this.cols.count)
+  }
+
+  private uploadStatic() {
+    const gl = this.gl
+    gl.useProgram(this.prog)
+    this.setLook((n) => this.u(n))
     gl.uniform1i(this.u('uScenic'), this.scenic ? 1 : 0)
-    gl.uniform2f(this.u('uColRange'), this.cols.x0, this.cols.count)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[2])
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.cols.count, 1, 0, gl.RGBA, gl.FLOAT, this.cols.data)
     this.colSnap = this.cols.data.slice()
+    this.bake()
     this.full = true
     this.fieldFull = true
+  }
+
+  /**
+   * Sculpts and lights the cross-section once per match. Everything that never changes
+   * lives in this image, so re-shading a crater costs a single lookup per pixel.
+   */
+  private bake() {
+    const gl = this.gl
+    const b = this.biome
+    const geo = GEOLOGY.indexOf(b.geology)
+    const prog = (key: number, src: () => string) => {
+      let p = this.bakeProgs.get(key)
+      if (!p) this.bakeProgs.set(key, (p = program(gl, QUAD_VERT, src())))
+      return p
+    }
+    const sculpt = prog(geo, () => sculptFrag(geo))
+    const light = prog(-1, () => LIGHT_FRAG)
+    const pad = this.scenic ? 240 : 0
+    const x0 = -pad
+    const ww = W + pad * 2
+    let top = H
+    for (let x = x0; x < W + pad; x++) top = Math.min(top, this.cols.data[(x - this.cols.x0) * 4])
+    const y0 = Math.max(0, Math.floor(top) - 8)
+    const wh = (this.scenic ? H + 120 : H) - y0
+    const budget = this.software ? 1_200_000 : this.scenic ? 1_800_000 : 2_400_000
+    const k = Math.min(3, Math.sqrt(budget / (ww * wh)), this.maxSide / ww)
+    const tw = Math.ceil(ww * k)
+    const th = Math.ceil(wh * k)
+
+    const target = (unit: number) => {
+      const t = texture(gl, unit, gl.NEAREST, gl.CLAMP_TO_EDGE)
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, tw, th)
+      return t
+    }
+    const albedo = target(6)
+    const relief = target(7)
+    gl.deleteTexture(this.tex[5])
+    this.tex[5] = texture(gl, 5, gl.LINEAR, gl.MIRRORED_REPEAT)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, tw, th)
+    const fb = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.viewport(0, 0, tw, th)
+    gl.bindVertexArray(this.vao)
+    const use = (p: WebGLProgram) => {
+      gl.useProgram(p)
+      const u = (n: string) => gl.getUniformLocation(p, n)
+      this.setLook(u)
+      gl.uniform1i(u('uCols'), 2)
+      gl.uniform1i(u('uNoise'), 3)
+      gl.uniform1i(u('uGrain'), 4)
+      gl.uniform3f(u('uBake'), x0, y0, k)
+      return u
+    }
+    // Drawn in bands so no single draw runs long on a slow GPU.
+    const pass = () => {
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error('Terrain bake target incomplete')
+      gl.enable(gl.SCISSOR_TEST)
+      for (let y = 0; y < th; y += 256) {
+        gl.scissor(0, y, tw, Math.min(256, th - y))
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+      }
+      gl.disable(gl.SCISSOR_TEST)
+    }
+    // The baking passes read smoothed grain; the runtime shader wants it crisp.
+    const grain = (f: number) => {
+      gl.activeTexture(gl.TEXTURE4)
+      gl.bindTexture(gl.TEXTURE_2D, this.tex[4])
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f)
+    }
+    try {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, albedo, 0)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, relief, 0)
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+      grain(gl.LINEAR)
+      use(sculpt)
+      pass()
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex[5], 0)
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0])
+      const u = use(light)
+      gl.uniform1i(u('uAlbedo'), 6)
+      gl.uniform1i(u('uRelief'), 7)
+      gl.uniform2i(u('uSize'), tw, th)
+      const sky = hex(b.sky[1])
+      const peak = Math.max(sky[0], sky[1], sky[2], 1)
+      gl.uniform3f(u('uShade'), sky[0] / peak, sky[1] / peak, sky[2] / peak)
+      const [exposure, falloff] = EXPOSURE[b.id]
+      gl.uniform1f(u('uExposure'), exposure)
+      gl.uniform1f(u('uFalloff'), falloff)
+      pass()
+    } finally {
+      grain(gl.NEAREST)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.deleteFramebuffer(fb)
+      gl.deleteTexture(albedo)
+      gl.deleteTexture(relief)
+      gl.useProgram(this.prog)
+    }
+    gl.uniform4f(this.u('uBakeRect'), x0, y0, tw / k, th / k)
   }
 
   /** Marks a world rectangle for re-shading, padded by how far the shader samples. */

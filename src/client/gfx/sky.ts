@@ -2,7 +2,9 @@ import { Rng, clamp } from '../../shared/math'
 import { H, W } from '../../shared/terrain'
 import { canvas, fbmTile, hash, hex, mix, rgba, sample, type Biome, type RGB } from './biome'
 import { alphaBounds, blit, release, sized, type Box } from './cache'
+import { buildRange } from './range'
 import { SPAN, buildRidge, type Ridge } from './ridges'
+import { bakeAir, bakeCloud, bakeCorona, bakeDisc, bakeRays, bakeTwin, bakeUpper } from './sky-bake'
 
 interface RangeCache {
   cv: HTMLCanvasElement
@@ -124,6 +126,11 @@ export class SkyLayer {
   private baseSun = 0
   private glow: HTMLCanvasElement | null = null
   private glowKey = ''
+  private seed = 0
+  /** Baked atmosphere that already carries the glow around the sun. */
+  private air: HTMLCanvasElement | null = null
+  private airKey = ''
+  private airSun = 0
   /** Device row below which the resting view's terrain hides the sky. */
   private floor = Infinity
   private rayPlate: HTMLCanvasElement | null = null
@@ -170,15 +177,16 @@ export class SkyLayer {
     }
     const cloudCount = Math.round(16 * cover)
     const farCount = Math.round(7 * cover)
-    const sprites = [0, 1, 2].map((k) => this.cloudSprite(seed + k * 97))
-    this.upper = this.upperSky(seed)
-    this.disc = this.discSprite()
+    this.seed = seed
+    const sprites = [0, 1, 2].map((k) => bakeCloud(biome, seed + k * 97, this.lightDir) ?? this.cloudSprite(seed + k * 97))
+    this.upper = bakeUpper(biome, seed) ?? this.upperSky(seed)
+    this.disc = bakeDisc(biome) ?? this.discSprite()
     this.flare = this.flareSprite()
-    this.twin = biome.focal === 'twinmoons' ? this.twinSprite() : null
+    this.twin = biome.focal === 'twinmoons' ? (bakeTwin(biome) ?? this.twinSprite()) : null
     this.halo = this.haloSprite(biome.glow)
-    this.corona = this.coronaSprite(seed)
+    this.corona = bakeCorona(biome, seed) ?? this.coronaSprite(seed)
     this.starfield = biome.stars ? this.starSprite(seed) : null
-    this.ridges = biome.ridges.map((_, i) => buildRidge(biome, i, rng, seed, this.lightDir, this.skyline))
+    this.ridges = biome.ridges.map((_, i) => buildRange(biome, i, seed, this.lightDir, this.skyline) ?? buildRidge(biome, i, rng, seed, this.lightDir, this.skyline))
     this.clouds = Array.from({ length: cloudCount }, (_, i) => {
       const far = i < farCount
       return {
@@ -212,6 +220,8 @@ export class SkyLayer {
     const birdy = !biome.moon && biome.id !== 'volcanic' && biome.id !== 'arctic'
     this.birds = birdy ? Array.from({ length: 5 }, (_, k) => ({ x: 0.1 + k * 0.018 + rng.range(0, 0.01), y: 0.3 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) })) : []
     if (biome.vary && birdy && rng.next() < 0.3) this.birds = this.birds.length ? [] : Array.from({ length: 4 }, (_, k) => ({ x: 0.55 + k * 0.018 + rng.range(0, 0.01), y: 0.26 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) }))
+    this.rays = bakeRays(biome, seed)
+    if (this.rays) return
     // Soft shafts built from nested wedges, since canvas filters are missing on many Safari versions.
     const [rc, r] = canvas(512, 512)
     r.translate(256, 256)
@@ -246,6 +256,9 @@ export class SkyLayer {
     this.travel = null
     this.travelKey = ''
     release(this.glow)
+    release(this.air)
+    this.air = null
+    this.airKey = ''
     release(this.rayPlate)
     release(this.haze)
     this.base = this.glow = this.rayPlate = this.haze = null
@@ -261,6 +274,7 @@ export class SkyLayer {
     this.back = this.front = null
     this.plateKey = this.pendingKey = ''
     this.fly = this.rays = this.upper = this.disc = this.flare = this.twin = this.halo = this.corona = this.starfield = null
+    for (const r of this.ridges) r.dispose?.()
     this.ridges = []
     this.clouds = []
   }
@@ -952,27 +966,45 @@ export class SkyLayer {
     // sideways so it can follow the sun's slight parallax while the camera pans.
     const sunPx = Math.round(sx * k)
     const pad = this.stars.length || cw >= ch ? 0 : Math.ceil(W0 * 0.2)
-    const baseKey = `${W0}x${H0}:${horizon},${sy},${pad ? 0 : sunPx}`
-    if (baseKey !== this.baseKey || !this.base || Math.abs(sunPx - this.baseSun) > pad - o) {
+    // Baked air is broad and soft, so it tolerates a little drift before it is repainted.
+    const slack = this.air && !pad ? Math.ceil(W0 * 0.03) : 0
+    const baseKey = `${W0}x${H0}:${horizon},${sy},${pad || slack ? 0 : sunPx}`
+    if (baseKey !== this.baseKey || !this.base || Math.abs(sunPx - this.baseSun) > (slack || pad - o)) {
       this.baseKey = baseKey
       this.baseSun = sunPx
       const base = (this.base = sized(this.base, W0 + pad * 2, H0))
       const g = base.getContext('2d', { alpha: false })!
       g.setTransform(k, 0, 0, k, pad, 0)
       g.imageSmoothingQuality = 'low'
-      const grad = g.createLinearGradient(0, 0, 0, horizon)
-      grad.addColorStop(0, b.sky[0])
-      grad.addColorStop(0.38, b.sky[1])
-      grad.addColorStop(0.72, b.sky[2])
-      grad.addColorStop(1, b.sky[3])
-      g.fillStyle = grad
-      g.fillRect(-pad / k, 0, cw + (pad * 2) / k, ch)
+      const full = c.canvas.height
+      const airKey = `${base.width}x${full}:${horizon},${sy}`
+      if (airKey !== this.airKey || Math.abs(sunPx - this.airSun) > (pad ? 0 : W0 * 0.03)) {
+        release(this.air)
+        this.airKey = airKey
+        this.airSun = sunPx
+        this.air = bakeAir(b, this.seed, -pad / k, base.width / k, full / k, horizon, sx, sy, R)
+      }
+      const air = this.air
+      if (air && !pad) this.baseKey = `${W0}x${H0}:${horizon},${sy},0`
+      if (air) {
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.drawImage(air, 0, 0, base.width, full)
+        g.setTransform(k, 0, 0, k, pad, 0)
+      } else {
+        const grad = g.createLinearGradient(0, 0, 0, horizon)
+        grad.addColorStop(0, b.sky[0])
+        grad.addColorStop(0.38, b.sky[1])
+        grad.addColorStop(0.72, b.sky[2])
+        grad.addColorStop(1, b.sky[3])
+        g.fillStyle = grad
+        g.fillRect(-pad / k, 0, cw + (pad * 2) / k, ch)
+      }
       if (this.starfield) g.drawImage(this.starfield, 0, 0, cw, horizon)
-      if (!this.stars.length) this.paintGlow(g, cw, ch, sx, sy, pad / k)
+      if (!this.stars.length && !air) this.paintGlow(g, cw, ch, sx, sy, pad / k)
     }
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.imageSmoothingEnabled = false
-    const bx = pad - (sunPx - this.baseSun) - o
+    const bx = (pad ? pad - (sunPx - this.baseSun) : 0) - o
     if (bx >= 0 && bx + c.canvas.width <= this.base.width) c.drawImage(this.base, bx, 0, c.canvas.width, H0, 0, 0, c.canvas.width, H0)
     else {
       c.drawImage(this.base, -bx, 0)
@@ -989,6 +1021,8 @@ export class SkyLayer {
         c.fillRect(s.x * cw, s.y * horizon, s.r, s.r)
       }
       c.globalAlpha = 1
+    }
+    if (this.stars.length && !this.air) {
       if (this.glowKey !== baseKey || !this.glow) {
         this.glowKey = baseKey
         const glow = (this.glow = sized(this.glow, W0, H0))
@@ -1272,6 +1306,11 @@ export class SkyLayer {
       return { r, rs, x: cx + (r.x - W / 2) * rs, y: baseY - (rs - anchor.scale) * 300 }
     })
     const paintRange = (g: CanvasRenderingContext2D, r: Ridge, s: number, x0: number, x1: number, top: number) => {
+      if (r.endless) {
+        g.setTransform(s, 0, 0, s, -x0 * s, -top * s)
+        r.draw(g, x0, x1, 1 / s)
+        return
+      }
       for (let t = Math.floor(x0 / r.w); t * r.w < x1; t++) {
         const o = t * r.w
         g.setTransform(s, 0, 0, s, (o - x0) * s, -top * s)
@@ -1320,6 +1359,10 @@ export class SkyLayer {
     }
     const slack = clamp((4608 / k - cw) / 2, 8, 64)
     placed.forEach(({ r, rs, x, y }, i) => {
+      if (r.warm && cw < ch) {
+        const reach = W * 0.5 * r.depth + cw / 2 / rs + 120
+        r.warm(r.w / 2 - reach, r.w / 2 + reach, 1 / (rs * k))
+      }
       // Left edge of the view in range units.
       const left = -x / rs
       const right = left + cw / rs
