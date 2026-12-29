@@ -236,16 +236,25 @@ export function buildRidge(b: Biome, i: number, rng: Rng, seed: number, L: numbe
     }
     if (angular) {
       // A ridgeline falls from the summit, splitting lit and shadowed faces.
-      const lean = -L * rise * r.range(0.05, 0.3)
+      const lean = -L * r.range(0.15, 0.35)
       const spine: Pt[] = [[cx, cy]]
-      const steps = 7
+      const steps = 9
+      let wob = 0
       for (let k = 1; k <= steps; k++) {
-        const t = k / steps
-        spine.push([cx + lean * t + r.range(-1, 1) * rise * 0.06, cy + (down - cy) * t])
+        const dy = (down - cy) * (k / steps)
+        wob = wob * 0.6 + r.range(-1, 1) * rise * 0.04
+        spine.push([cx + lean * dy + wob, cy + dy])
       }
-      const back = [[spine[steps][0], floorY] as Pt, ...spine.slice().reverse()]
-      mark(inner, [...edge(cx, darkSide), [darkSide - L * 30, down], [darkSide - L * 40, floorY], ...back], lerp3(dark, body, 0.15))
-      mark(inner, [...edge(cx, litSide), [litSide + L * 30, down], [litSide + L * 40, floorY], ...back], lerp3(body, lit, 0.6))
+      const tailX = spine[steps][0] + lean * (floorY - down)
+      const back = [[tailX, floorY] as Pt, ...spine.slice().reverse()]
+      // Each face keeps falling outward past the valley at the mountain's own pitch.
+      const face = (side: number, dir: number): Pt[] => {
+        const vy = at(side)
+        const pitch = clamp(Math.abs(side - cx) / Math.max(20, vy - cy), 0.6, 1.6)
+        return [...edge(cx, side), [side + dir * (floorY - vy) * pitch, floorY], ...back]
+      }
+      mark(inner, face(darkSide, -L), lerp3(dark, body, 0.15))
+      mark(inner, face(litSide, L), lerp3(body, lit, 0.6))
       // Spurs branch off the spine toward both valleys.
       for (let k = 1; k < 5; k++) {
         for (const s of [-1, 1]) {
