@@ -7,6 +7,7 @@ import { audio } from './audio'
 import { Icon } from './icons'
 import { TEAM } from './renderer'
 import { MuteButton, TankPortrait, WeaponDetail } from './ui'
+import { weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
 const ORDER = Object.keys(CATEGORIES)
@@ -32,7 +33,7 @@ function Loadout({ draft, i, name, onFocus }: { draft: Draft; i: number; name: s
           const id = picks[k]
           const next = on && k === picks.length
           return (
-            <li key={k} className={`lslot ${id ? 'filled' : ''} ${next ? 'next' : ''} ${id && k === picks.length - 1 ? 'latest' : ''}`} style={id ? { ['--w' as string]: iconColor(id) } : undefined} onMouseEnter={id ? () => onFocus(id) : undefined} onClick={id ? () => onFocus(id) : undefined} title={id ? weapon(id).desc : undefined}>
+            <li key={k} className={`lslot ${id ? 'filled' : ''} ${next ? 'next' : ''} ${id && k === picks.length - 1 ? 'latest' : ''}`} style={id ? { ['--w' as string]: iconColor(id) } : undefined} onMouseEnter={id ? () => onFocus(id) : undefined} onClick={id ? () => onFocus(id) : undefined} {...weaponCard(id, { tap: true })}>
               <span className="lslot-n num">{k + 1}</span>
               {id ? (
                 <span key={id} className="lslot-in">
@@ -128,7 +129,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
               const o = owner.get(id)
               if (o !== undefined)
                 return (
-                  <div key={id} className="wrow taken" style={{ ['--c' as string]: TEAM[o] }} onMouseEnter={() => setFocus(id)} aria-hidden>
+                  <div key={id} className="wrow taken" style={{ ['--c' as string]: TEAM[o] }} onMouseEnter={() => setFocus(id)} aria-hidden {...weaponCard(id, { tap: true })}>
                     <span className="taken-mark">
                       <Icon name={o === 0 ? 'left' : 'right'} size={10} />
                     </span>

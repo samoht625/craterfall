@@ -3,6 +3,7 @@ import { PACKS, weapon } from '../shared/weapons'
 import { CATEGORIES, categoryColor, categoryOf, iconColor, matches, type Category } from './armory'
 import { Icon } from './icons'
 import { PackTag, WeaponDetail } from './ui'
+import { WeaponInfoButton, weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
 /** One compact, scannable line for a weapon. */
@@ -13,6 +14,7 @@ export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, sh
       type="button"
       className={`wrow ${selected ? 'on' : ''} ${showDesc ? 'tall' : ''}`}
       data-testid={testId}
+      {...weaponCard(id)}
       aria-disabled={disabled || undefined}
       aria-pressed={selected || undefined}
       style={{ ['--c' as string]: iconColor(id) }}
@@ -25,8 +27,9 @@ export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, sh
         <span className="wrow-name">{w.name}</span>
         {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{w.desc}</span>}
       </span>
-      <span className="wrow-cat" style={{ background: categoryColor(id) }} title={categoryOf(w)} />
+      <span className="wrow-cat" style={{ background: categoryColor(id) }} />
       {showPack && <PackTag id={id} />}
+      <WeaponInfoButton id={id} />
     </button>
   )
 }
