@@ -2,6 +2,7 @@ import type { GameState } from '../../shared/game'
 import { Rng, clamp } from '../../shared/math'
 import { H, SOIL, W, generateTerrain, worldRect } from '../../shared/terrain'
 import { hash, noise, rgb, type Biome, type RGB } from './biome'
+import { blitIn, release, sized, type Box } from './cache'
 import { PROP_H, PROP_W, isRigid, propSprite } from './props'
 import { GpuTerrain, type Columns } from './terrain-gl'
 import { RasterTerrain } from './terrain-raster'
@@ -25,6 +26,13 @@ interface Prop {
   rigid: boolean
   /** World columns whose ground holds the prop up. */
   foot: number
+  plate?: HTMLCanvasElement
+  key?: string
+  px?: number
+  py?: number
+  alpha?: number
+  on?: boolean
+  shown?: boolean
 }
 
 function smooth1d(a: Float32Array, r: number, passes = 1): Float32Array {
@@ -62,6 +70,15 @@ export class TerrainLayer {
   private tufts: Tuft[] = []
   private props: Prop[] = []
   private data: Uint8Array = new Uint8Array(0)
+  /** Bumped whenever the terrain cells change. */
+  private version = 0
+  private dressing: HTMLCanvasElement | null = null
+  private dressKey = ''
+  private dressBox: Box = { x0: 0, y0: 0, x1: 0, y1: 0 }
+  private dressCols: string[] = []
+  private viewKey = ''
+  private solidKey = ''
+  private solid = 0
   scenic = false
   /** Live top surface per column. */
   readonly surface = new Int16Array(W)
@@ -80,7 +97,11 @@ export class TerrainLayer {
 
   private dropProps() {
     for (const img of new Set(this.props.map((p) => p.img))) img.width = img.height = 0
+    for (const p of this.props) release(p.plate)
     this.props = []
+    release(this.dressing)
+    this.dressing = null
+    this.dressKey = ''
   }
 
   status() {
@@ -117,6 +138,7 @@ export class TerrainLayer {
   }
 
   setup(state: GameState, biome: Biome, lightDir = -1) {
+    this.version++
     this.state = state
     this.biome = biome
     this.lightDir = lightDir
@@ -240,6 +262,7 @@ export class TerrainLayer {
     this.data = state.terrain.data
     if (!r || this.data.length !== W * H) return
     ;({ x0, y0, x1, y1 } = r)
+    this.version++
     for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) this.surface[x] = state.terrain.surface(x)
     this.raster?.paint(state, x0, y0, x1, y1)
     this.refreshCols()
@@ -248,6 +271,74 @@ export class TerrainLayer {
       g.uploadCols()
       this.updateTop()
     })
+  }
+
+  /** Tells the terrain whether the view's zoom changed since the last frame. */
+  setZooming(on: boolean) {
+    if (this.gpu) this.gpu.zooming = on
+  }
+
+  /**
+   * Shades the terrain for a fixed view and returns its pixel-aligned image,
+   * reporting the device rectangles that changed. Null when the image cannot be composited directly.
+   */
+
+  image(cw: number, ch: number, m: DOMMatrix, touch: (x0: number, y0: number, x1: number, y1: number) => void): { cv: HTMLCanvasElement; top: number; x: number; y: number } | null {
+    if (!this.state) return null
+    if (this.gpu?.lost) this.recover()
+    const g = this.gpu
+    if (!g || g.lost) return null
+    let img: { cv: HTMLCanvasElement; x: number; y: number } | null = null
+    if (!this.onGpu((n) => (img = n.world(cw, ch, m))) || g.lost) return null
+    const f = img as { cv: HTMLCanvasElement; x: number; y: number } | null
+    if (f) {
+      if (this.raster) {
+        this.raster.dispose()
+        this.raster = null
+      }
+      const top = clamp(f.y, 0, ch)
+      if (top >= ch) return null
+      if (g.shadedAll) touch(0, top, cw, ch)
+      else for (const r of g.shaded) touch(r[0], r[1], r[2], r[3])
+      g.shadedAll = false
+      g.shaded.length = 0
+      return { cv: f.cv, top, x: f.x, y: f.y }
+    }
+    let top = -1
+    if (!this.onGpu((n) => (top = n.shade(cw, ch, m))) || g.lost || top < 0) return null
+    if (g.canvas.width !== cw || g.canvas.height !== ch) return null
+    if (this.raster) {
+      this.raster.dispose()
+      this.raster = null
+    }
+    if (g.shadedAll) touch(0, top, cw, ch)
+    else for (const r of g.shaded) touch(r[0], r[1], r[2], r[3])
+    g.shadedAll = false
+    g.shaded.length = 0
+    return { cv: g.canvas, top, x: 0, y: 0 }
+  }
+
+  /** Device row below which the terrain is opaque across the whole view, or `ch`. */
+  solidRow(m: DOMMatrix, cw: number, ch: number) {
+    const x0 = -m.e / m.a
+    const x1 = (cw - m.e) / m.a
+    if (!this.scenic && (x0 < 0 || x1 > W || (ch - m.f) / m.a > H)) return ch
+    if (this.scenic && (x0 < -PAD_X + 12 || x1 > W + PAD_X - 12)) return ch
+    const key = `${m.a},${m.e},${m.f},${cw},${ch},${this.version}`
+    if (key === this.solidKey) return this.solid
+    let low = 0
+    const d = this.cols.data
+    const a = clamp(Math.floor(x0) + PAD_X - 12, 0, this.cols.count - 1)
+    const b = clamp(Math.ceil(x1) + PAD_X + 12, 0, this.cols.count - 1)
+    for (let i = a; i <= b; i++) {
+      const x = i - PAD_X
+      const top = d[i * 4]
+      const wall = x >= 1 && x < W - 1 ? Math.max(top, d[i * 4 + 3]) : top + 8
+      if (wall > low) low = wall
+    }
+    this.solidKey = key
+    this.solid = clamp(Math.ceil(m.f + (low + 4) * m.a) + 2, 0, ch)
+    return this.solid
   }
 
   draw(c: CanvasRenderingContext2D, view: { x0: number; x1: number; y1: number }, rest?: DOMMatrix) {
@@ -299,6 +390,16 @@ export class TerrainLayer {
       this.tufts.push({ x, y: this.topAt(x), h: 1.2 + clump * clump * 5.5 + hash(x * 10, 9, this.seed) * 2.2, k: hash(x * 10, 11, this.seed) })
     }
     this.dropProps()
+    this.dressCols = [
+      rgb(tint(b.crustDark, b.crust, 0.35)),
+      rgb(tint(b.crust, b.crustLight, 0.25)),
+      rgb(b.crustLight),
+      rgb(b.crustDark, 0.35),
+      rgb(b.crustLight, 0.95),
+      rgb(tint(b.crustDark, b.rock, 0.4)),
+      rgb(b.crustLight, 0.8),
+      rgb(b.id === 'tropical' ? [110, 160, 70] : tint(b.crustDark, [150, 130, 70], 0.4), 0.9),
+    ]
     const rng = new Rng(this.seed + 401)
     const sprites = b.props.map((kind) => ({ img: propSprite(b, kind, this.lightDir, rng), rigid: isRigid(kind), kind }))
     // Spawn points stay clear; with varied spacing they can land anywhere in the outer thirds.
@@ -326,16 +427,103 @@ export class TerrainLayer {
 
   private stands(p: Prop) {
     if (p.x < 0 || p.x >= W) return this.scenic
-    for (const dx of [-p.foot, 0, p.foot]) {
-      const x = clamp(p.x + dx, 0, W - 1)
-      const o = dx ? this.origin[x] : p.top
-      if (this.surface[x] !== o || this.data[o * W + x] !== SOIL) return false
+    return this.holds(p, -p.foot) && this.holds(p, 0) && this.holds(p, p.foot)
+  }
+
+  private holds(p: Prop, dx: number) {
+    const x = clamp(p.x + dx, 0, W - 1)
+    const o = dx ? this.origin[x] : p.top
+    return this.surface[x] === o && this.data[o * W + x] === SOIL
+  }
+
+  /**
+   * Brings each prop's device-resolution image up to date for a fixed view.
+   * Sway advances in whole device pixels, so an image is reused until its tip moves.
+   */
+  stepProps(m: DOMMatrix, x0: number, x1: number, time: number, wind: number, tanks: readonly { x: number }[], quality: ImageSmoothingQuality, touch: (x0: number, y0: number, x1: number, y1: number) => void) {
+    const k = m.a
+    const view = `${k},${m.e},${m.f}`
+    for (const p of this.props) {
+      const on = p.x >= x0 - 40 && p.x <= x1 + 40 && this.stands(p)
+      if (!on) {
+        if (p.shown && p.plate) touch(p.px!, p.py!, p.px! + p.plate.width, p.py! + p.plate.height)
+        p.on = p.shown = false
+        continue
+      }
+      let near = 99
+      for (const t of tanks) near = Math.min(near, Math.abs(t.x - p.x))
+      const alpha = clamp((near - 18) / 30, 0.25, 1)
+      const sway = p.rigid ? 0 : Math.sin(time * 0.03 + p.k * 6) * 0.015 + wind * 0.006
+      const w = PROP_W * p.s
+      const h = PROP_H * p.s
+      const tip = Math.round(sway * h * k)
+      const key = `${view}:${tip}`
+      p.on = true
+      if (key !== p.key || !p.plate) {
+        if (p.shown && p.plate) touch(p.px!, p.py!, p.px! + p.plate.width, p.py! + p.plate.height)
+        const sk = tip / (h * k)
+        const pad = Math.ceil(Math.abs(sk) * h * k) + 2
+        const left = Math.floor(m.e + (p.x - w / 2) * k) - pad
+        const top = Math.floor(m.f + (p.y + 2 - h + 2 * p.s) * k) - 2
+        const pw = Math.ceil(w * k) + pad * 2 + 1
+        const ph = Math.ceil(h * k) + 4
+        p.plate = sized(p.plate ?? null, pw, ph)
+        const g = p.plate.getContext('2d')!
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.clearRect(0, 0, pw, ph)
+        g.imageSmoothingEnabled = true
+        g.imageSmoothingQuality = quality
+        g.setTransform(k, 0, 0, k, m.e - left, m.f - top)
+        g.translate(p.x, p.y + 2)
+        g.transform(1, 0, sk, 1, 0, 0)
+        g.drawImage(p.img, -w / 2, -h + 2 * p.s, w, h)
+        p.px = left
+        p.py = top
+        p.key = key
+        p.alpha = alpha
+        touch(left, top, left + pw, top + ph)
+      } else if (!p.shown || p.alpha !== alpha) {
+        p.alpha = alpha
+        touch(p.px!, p.py!, p.px! + p.plate.width, p.py! + p.plate.height)
+      }
+      p.shown = true
     }
-    return true
+  }
+
+  propsTop() {
+    let top = Infinity
+    for (const p of this.props) if (p.on && p.py! < top) top = p.py!
+    return top
+  }
+
+  dressingTop() {
+    return this.dressBox.x1 > this.dressBox.x0 ? this.dressBox.y0 : Infinity
+  }
+
+  paintProps(c: CanvasRenderingContext2D, box: Box, dy = 0) {
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, -dy)
+    c.imageSmoothingEnabled = false
+    for (const p of this.props) {
+      if (!p.on || !p.plate) continue
+      const x = p.px!
+      const y = p.py!
+      if (x >= box.x1 || y >= box.y1 || x + p.plate.width <= box.x0 || y + p.plate.height <= box.y0) continue
+      c.globalAlpha = p.alpha!
+      blitIn(c, p.plate, x, y, box)
+    }
+    c.restore()
+  }
+
+  /** Forgets which props the scenery holds, so the next composite repaints them. */
+  resetScenery() {
+    for (const p of this.props) p.shown = false
+    this.viewKey = ''
   }
 
   /** Scenery drawn before the terrain so the ground overlaps its base. */
   drawBackProps(c: CanvasRenderingContext2D, x0: number, x1: number, time: number, wind: number, tanks: readonly { x: number }[]) {
+    const m = c.getTransform()
     for (const p of this.props) {
       if (p.x < x0 - 40 || p.x > x1 + 40 || !this.stands(p)) continue
       // Fade scenery near tanks to keep them readable.
@@ -345,18 +533,69 @@ export class TerrainLayer {
       const sway = p.rigid ? 0 : Math.sin(time * 0.03 + p.k * 6) * 0.015 + wind * 0.006
       const w = PROP_W * p.s
       const h = PROP_H * p.s
-      c.save()
-      c.translate(p.x, p.y + 2)
-      c.transform(1, 0, sway, 1, 0, 0)
+      c.setTransform(m.a, 0, sway * m.a, m.d, m.e + p.x * m.a, m.f + (p.y + 2) * m.d)
       c.drawImage(p.img, -w / 2, -h + 2 * p.s, w, h)
-      c.restore()
     }
+    c.setTransform(m)
     c.globalAlpha = 1
   }
 
+  /** Refreshes the cached band of surface dressing for a fixed view. */
+  stepDressing(m: DOMMatrix, cw: number, ch: number, x0: number, x1: number, time: number, wind: number, touch: (x0: number, y0: number, x1: number, y1: number) => void) {
+    const k = m.a
+    const raw = Math.sin(time * 0.04) * 0.5 + wind * 0.3
+    // Half a device pixel of sway is invisible on blades this thin.
+    const step = 0.5 / k
+    const sway = this.biome.dressing === 'snow' ? 0 : Math.round(raw / step) * step
+    const key = `${k},${m.e},${m.f},${cw},${ch},${this.version},${sway}`
+    if (key === this.dressKey && this.dressing) return
+    const old = this.dressBox
+    if (this.dressing && this.viewKey) touch(old.x0, old.y0, old.x1, old.y1)
+    let lo = Infinity
+    let hi = -Infinity
+    for (const t of this.tufts) {
+      if (t.x <= x0 - 12 || t.x >= x1 + 12 || !this.intactAt(t.x)) continue
+      if (t.y < lo) lo = t.y
+      if (t.y > hi) hi = t.y
+    }
+    const y0 = clamp(Math.floor(m.f + (lo - 12) * k), 0, ch)
+    const y1 = clamp(Math.ceil(m.f + (hi + 8) * k), 0, ch)
+    this.dressKey = key
+    this.viewKey = key
+    if (!(hi >= lo) || y1 <= y0) {
+      this.dressBox = { x0: 0, y0: 0, x1: 0, y1: 0 }
+      this.dressing = sized(this.dressing, 1, 1)
+      return
+    }
+    const cv = (this.dressing = sized(this.dressing, cw, y1 - y0))
+    const g = cv.getContext('2d')!
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.clearRect(0, 0, cv.width, cv.height)
+    g.setTransform(k, 0, 0, k, m.e, m.f - y0)
+    this.paintDressing(g, x0, x1, sway)
+    this.dressBox = { x0: 0, y0, x1: cw, y1 }
+    touch(0, y0, cw, y1)
+  }
+
+  blitDressing(c: CanvasRenderingContext2D, box: Box, dy = 0) {
+    const d = this.dressBox
+    if (!this.dressing || d.x1 <= d.x0) return
+    const y0 = Math.max(box.y0, d.y0)
+    const y1 = Math.min(box.y1, d.y1)
+    if (y1 <= y0) return
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    c.drawImage(this.dressing, box.x0, y0 - d.y0, box.x1 - box.x0, y1 - y0, box.x0, y0 - dy, box.x1 - box.x0, y1 - y0)
+    c.restore()
+  }
+
   drawDressing(c: CanvasRenderingContext2D, x0: number, x1: number, time: number, wind: number) {
+    this.paintDressing(c, x0, x1, Math.sin(time * 0.04) * 0.5 + wind * 0.3)
+  }
+
+  private paintDressing(c: CanvasRenderingContext2D, x0: number, x1: number, sway: number) {
     const b = this.biome
-    const sway = Math.sin(time * 0.04) * 0.5 + wind * 0.3
     const L = this.lightDir
     const visible = (t: Tuft) => t.x > x0 - 12 && t.x < x1 + 12 && this.intactAt(t.x)
     if (b.dressing === 'grass' || b.dressing === 'moss') {
@@ -379,11 +618,11 @@ export class TerrainLayer {
         p.quadraticCurveTo(bx + wdt * 0.5 + lean * 0.35, by - h * 0.6, bx + wdt, by)
         p.closePath()
       }
-      c.fillStyle = rgb(tint(b.crustDark, b.crust, 0.35))
+      c.fillStyle = this.dressCols[0]
       c.fill(back)
-      c.fillStyle = rgb(tint(b.crust, b.crustLight, 0.25))
+      c.fillStyle = this.dressCols[1]
       c.fill(mid)
-      c.fillStyle = rgb(b.crustLight)
+      c.fillStyle = this.dressCols[2]
       c.fill(front)
       this.flowers(c, visible, sway, scale)
     } else if (b.dressing === 'snow') {
@@ -399,9 +638,9 @@ export class TerrainLayer {
         shade.moveTo(t.x + rx * 0.6 - L, t.y + 1)
         shade.ellipse(t.x - L * 1, t.y + 1, rx * 0.6, ry * 0.35, ang, 0, Math.PI * 2)
       }
-      c.fillStyle = rgb(b.crustDark, 0.35)
+      c.fillStyle = this.dressCols[3]
       c.fill(shade)
-      c.fillStyle = rgb(b.crustLight, 0.95)
+      c.fillStyle = this.dressCols[4]
       c.fill(body)
     } else {
       const stoneP = new Path2D()
@@ -427,11 +666,11 @@ export class TerrainLayer {
           hiP.ellipse(t.x + L * rx * 0.3, t.y, rx * 0.45, ry * 0.4, 0, 0, Math.PI * 2)
         }
       }
-      c.fillStyle = rgb(tint(b.crustDark, b.rock, 0.4))
+      c.fillStyle = this.dressCols[5]
       c.fill(stoneP)
-      c.fillStyle = rgb(b.crustLight, 0.8)
+      c.fillStyle = this.dressCols[6]
       c.fill(hiP)
-      c.fillStyle = rgb(b.id === 'tropical' ? [110, 160, 70] : tint(b.crustDark, [150, 130, 70], 0.4), 0.9)
+      c.fillStyle = this.dressCols[7]
       c.fill(dry)
       if (rocky || b.id === 'tropical') this.flowers(c, visible, 0, 0.25)
     }

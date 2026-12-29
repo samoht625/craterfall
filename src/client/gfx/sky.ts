@@ -1,6 +1,7 @@
 import { Rng, clamp } from '../../shared/math'
 import { H, W } from '../../shared/terrain'
 import { canvas, fbmTile, hash, hex, mix, rgba, sample, type Biome, type RGB } from './biome'
+import { alphaBounds, blit, release, sized, type Box } from './cache'
 import { SPAN, buildRidge, type Ridge } from './ridges'
 
 interface RangeCache {
@@ -24,6 +25,21 @@ interface Cloud {
   img: HTMLCanvasElement
   a: number
   i: number
+  /** This cloud prescaled to device pixels. */
+  plate?: HTMLCanvasElement
+  plateW?: number
+  /** Device-pixel placement for the current frame. */
+  dx: number
+  dy: number
+  dw: number
+  dh: number
+  on: boolean
+}
+
+interface Scaled {
+  cv: HTMLCanvasElement
+  ox: number
+  oy: number
 }
 
 interface Mote {
@@ -93,6 +109,40 @@ export class SkyLayer {
   private pendingKey = ''
   private strip = 0
   private frontAt = 0
+  private mask: HTMLCanvasElement | null = null
+  private frontSolid = 0
+  private travel: HTMLCanvasElement | null = null
+  private travelKey = ''
+  private travelSun = 0
+  private travelCam: Cam | null = null
+  private travelStrip = 0
+  private k = 1
+  private ox = 0
+  private scales = new Map<HTMLCanvasElement, Map<string, Scaled>>()
+  private base: HTMLCanvasElement | null = null
+  private baseKey = ''
+  private baseSun = 0
+  private glow: HTMLCanvasElement | null = null
+  private glowKey = ''
+  /** Device row below which the resting view's terrain hides the sky. */
+  private floor = Infinity
+  private rayPlate: HTMLCanvasElement | null = null
+  private rayKey = ''
+  private rayRot = 0
+  private raySun = 0
+  private rayX = 0
+  private rayY = 0
+  private haze: HTMLCanvasElement | null = null
+  private hazeKey = ''
+  private hazeY = 0
+  private crops = new Map<HTMLCanvasElement, Box>()
+  private dots = new Map<number, HTMLCanvasElement>()
+  private dotScale = 0
+  private flares: HTMLCanvasElement[] = []
+  private flareKey = ''
+  private moteCol = ''
+  /** Whether the last draw used the cached plates. */
+  plated = false
   /** Horizontal direction toward the light: -1 left, 1 right. */
   get lightDir() {
     return this.sunX < 0.5 ? -1 : 1
@@ -139,6 +189,11 @@ export class SkyLayer {
         v: far ? 0.03 : rng.range(0.06, 0.13),
         img: sprites[i % 3],
         a: far ? 0.6 : 0.95,
+        dx: 0,
+        dy: 0,
+        dw: 0,
+        dh: 0,
+        on: false,
       }
     })
     this.stars = biome.stars ? Array.from({ length: 70 }, () => ({ x: rng.next(), y: rng.next() ** 1.4 * 0.7, r: rng.range(0.7, 1.6), p: rng.range(0, 6.28) })) : []
@@ -182,8 +237,25 @@ export class SkyLayer {
   }
 
   dispose() {
-    const imgs = [this.fly, this.rays, this.upper, ...this.layers.map((l) => l.cv), this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, this.back, this.front, ...this.clouds.map((c) => c.img)]
-    for (const img of new Set(imgs)) if (img) img.width = img.height = 0
+    const imgs = [this.fly, this.rays, this.upper, ...this.layers.map((l) => l.cv), this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, this.back, this.front, this.mask, ...this.clouds.map((c) => c.img), ...this.clouds.map((c) => c.plate), ...this.dots.values(), ...this.flares]
+    for (const img of new Set(imgs)) release(img)
+    for (const set of this.scales.values()) for (const o of set.values()) release(o.cv)
+    this.scales.clear()
+    release(this.base)
+    release(this.travel)
+    this.travel = null
+    this.travelKey = ''
+    release(this.glow)
+    release(this.rayPlate)
+    release(this.haze)
+    this.base = this.glow = this.rayPlate = this.haze = null
+    this.mask = null
+    this.crops.clear()
+    this.dots.clear()
+    this.dotScale = 0
+    this.flares = []
+    this.flareKey = ''
+    this.plated = false
     this.layers = []
     this.sharedKey = ''
     this.back = this.front = null
@@ -575,31 +647,123 @@ export class SkyLayer {
    * Draws in CSS pixel space. While the camera rests, the sky and the lit skyline are kept as
    * native-resolution images, so each frame only adds the drifting clouds and birds.
    */
-  draw(c: CanvasRenderingContext2D, cam: Cam, time: number, wind: number, anchor: Cam) {
+  draw(c: CanvasRenderingContext2D, cam: Cam, time: number, wind: number, anchor: Cam, prepared?: boolean, hidden = Infinity) {
     const { cw, ch } = cam
     const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
-    const target = c.canvas
-    const key = `${target.width}x${target.height}:${cam.scale},${cam.ox},${cam.oy}:${anchor.scale},${anchor.ox},${anchor.oy}`
-    const shared = cam.scale === anchor.scale && cam.ox === anchor.ox && cam.oy === anchor.oy && cw >= ch
-    const resting = shared && key === this.pendingKey
-    this.pendingKey = key
-    if (!resting) {
-      this.plateKey = ''
-      this.paintBack(c, cam, time, anchor)
+    const m = c.getTransform()
+    this.stepClouds(cam, wind, anchor, m.a)
+    if (!(prepared ?? this.preparePlates(c.canvas, m, cam, time, anchor))) {
+      this.floor = Infinity
+      this.paintMovingBack(c, m, cam, time, anchor)
       this.paintMeteor(c, cw, ch, time)
-      this.paintClouds(c, cam, wind, anchor)
+      this.drawClouds(c)
       this.drawRanges(c, cam, anchor)
       this.paintBirds(c, cw, horizon, time)
       this.paintAir(c, cam, time, anchor)
       return
     }
-    const m = c.getTransform()
+    const back = this.back!
+    const front = this.front!
+    const end = Math.min(front.height, hidden)
+    const backEnd = Math.min(end, this.frontSolid + 1)
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    blit(c, back, 0, 0, back.width, end)
+    c.restore()
+    if (this.biome.stars && time % 700 < 30) {
+      c.save()
+      c.beginPath()
+      c.rect(0, 0, cw, backEnd / m.a)
+      c.clip()
+      this.paintMeteor(c, cw, ch, time)
+      c.restore()
+    }
+    this.drawClouds(c, backEnd)
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    blit(c, front, 0, this.frontTop, front.width, backEnd)
+    c.restore()
+    this.paintBirds(c, cw, horizon, time)
+  }
+
+  /**
+   * While the camera travels, the sky is kept as one padded image that follows the
+   * sun's slight parallax and is refreshed a strip at a time.
+   */
+  private paintMovingBack(c: CanvasRenderingContext2D, m: DOMMatrix, cam: Cam, time: number, anchor: Cam) {
+    const target = c.canvas
+    const k = m.a
+    if (this.stars.length || cam.cw >= cam.ch) {
+      this.paintBack(c, cam, time, anchor)
+      return
+    }
+    const { horizon, sx, sy } = this.sun(cam, anchor)
+    const sunPx = Math.round(sx * k)
+    const pad = Math.ceil(target.width * 0.1)
+    const key = `${target.width}x${target.height}:${horizon},${sy},${k}`
+    const plate = (this.travel ??= document.createElement('canvas'))
+    const w = target.width + pad * 2
+    const fresh = key !== this.travelKey || Math.abs(sunPx - this.travelSun) > pad
+    if (fresh || time % 2 === 0) {
+      if (plate.width !== w) plate.width = w
+      if (plate.height !== target.height) plate.height = target.height
+      const g = plate.getContext('2d', { alpha: false })!
+      if (fresh) {
+        this.travelKey = key
+        this.travelSun = sunPx
+        this.travelCam = { ...cam }
+        this.travelStrip = 0
+      }
+      g.save()
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.globalAlpha = 1
+      g.globalCompositeOperation = 'source-over'
+      g.imageSmoothingEnabled = true
+      g.imageSmoothingQuality = 'low'
+      if (!fresh) {
+        const n = 16
+        const i = this.travelStrip++ % n
+        const x0 = Math.floor((w * i) / n)
+        const x1 = Math.floor((w * (i + 1)) / n)
+        g.beginPath()
+        g.rect(x0, 0, x1 - x0, plate.height)
+        g.clip()
+      }
+      g.setTransform(k, 0, 0, k, pad, 0)
+      this.paintBack(g, this.travelCam!, time, anchor)
+      g.restore()
+    }
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    c.drawImage(plate, pad - (sunPx - this.travelSun), 0, target.width, target.height, 0, 0, target.width, target.height)
+    c.restore()
+  }
+
+  /** Keeps the sky plates current. Returns false when the sky has to be painted directly. */
+  preparePlates(target: HTMLCanvasElement, m: DOMMatrix, cam: Cam, time: number, anchor: Cam, floor = Infinity) {
+    if (floor > this.floor) this.plateKey = ''
+    this.floor = floor
+    const key = `${target.width}x${target.height}:${cam.scale},${cam.ox},${cam.oy}:${anchor.scale},${anchor.ox},${anchor.oy}`
+    const still = key === this.pendingKey
+    this.pendingKey = key
+    if (!still) {
+      this.plateKey = ''
+      this.plated = false
+      return false
+    }
     const fresh = key !== this.plateKey
     this.plateKey = key
+    this.plated = true
     const back = (this.back ??= document.createElement('canvas'))
     const front = (this.front ??= document.createElement('canvas'))
     // The upper sky drifts a twentieth of a pixel per frame, so the sky image is refreshed one strip at a time.
     if (fresh) {
+      release(this.travel)
+      this.travel = null
+      this.travelKey = ''
       const g = this.plateCtx(back, target, m, false)
       this.paintBack(g, cam, time, anchor)
       this.paintAir(g, cam, time, anchor)
@@ -610,10 +774,12 @@ export class SkyLayer {
       const i = this.strip++ % n
       const x0 = Math.floor((back.width * i) / n)
       const x1 = Math.floor((back.width * (i + 1)) / n)
+      // Below the opaque skyline the back plate is hidden.
+      const y1 = Math.min(back.height, this.frontSolid + 1)
       g.save()
       g.setTransform(1, 0, 0, 1, 0, 0)
       g.beginPath()
-      g.rect(x0, 0, x1 - x0, back.height)
+      g.rect(x0, 0, x1 - x0, y1)
       g.clip()
       g.setTransform(m)
       this.paintBack(g, cam, time, anchor)
@@ -622,40 +788,77 @@ export class SkyLayer {
     }
     if (fresh || time - this.frontAt >= 90) {
       const g = this.plateCtx(front, target, m, true)
-      this.drawRanges(g, cam, anchor)
-      this.paintAir(g, cam, time, anchor)
-      this.maskRanges(g)
+      const shared = cam.scale === anchor.scale && cam.ox === anchor.ox && cam.oy === anchor.oy && cam.cw >= cam.ch
+      if (shared) {
+        this.drawRanges(g, cam, anchor)
+        this.paintAir(g, cam, time, anchor)
+        this.maskRanges(g, this.layers[0]?.cv ?? null, this.layers[0]?.top ?? 0)
+      } else {
+        const mask = (this.mask = sized(this.mask, target.width, target.height))
+        const mg = this.plateCtx(mask, target, m, true)
+        this.drawRanges(mg, cam, anchor)
+        g.save()
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.drawImage(mask, 0, 0)
+        g.restore()
+        this.paintAir(g, cam, time, anchor)
+        this.maskRanges(g, mask, 0)
+      }
+      if (fresh) this.measureFront(shared ? this.layers[0].cv : this.mask!, shared ? this.layers[0].top : 0)
+      // Below the opaque skyline the back plate carries the skyline itself.
+      const bg = back.getContext('2d')!
+      bg.save()
+      bg.setTransform(1, 0, 0, 1, 0, 0)
+      bg.globalAlpha = 1
+      bg.globalCompositeOperation = 'source-over'
+      bg.imageSmoothingEnabled = false
+      blit(bg, front, 0, this.frontSolid, front.width, front.height)
+      bg.restore()
       this.frontAt = time
     }
-    c.save()
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    c.globalCompositeOperation = 'copy'
-    c.drawImage(back, 0, 0)
-    c.restore()
-    this.paintMeteor(c, cw, ch, time)
-    this.paintClouds(c, cam, wind, anchor)
-    c.save()
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    const top = this.frontTop
-    c.drawImage(front, 0, top, front.width, front.height - top, 0, top, front.width, front.height - top)
-    c.restore()
-    this.paintBirds(c, cw, horizon, time)
+    return true
+  }
+
+  /** Finds the row below which the skyline hides everything behind it. */
+  private measureFront(src: HTMLCanvasElement, top: number) {
+    const h = src.height
+    const probe = sized(null, 128, Math.max(1, Math.ceil(h / 4)))
+    const g = probe.getContext('2d', { willReadFrequently: true })!
+    g.imageSmoothingQuality = 'medium'
+    g.drawImage(src, 0, 0, probe.width, probe.height)
+    const d = g.getImageData(0, 0, probe.width, probe.height).data
+    let first = -1
+    let solid = probe.height
+    for (let y = 0; y < probe.height; y++) {
+      let any = false
+      let all = true
+      for (let x = 0; x < probe.width; x++) {
+        const a = d[(y * probe.width + x) * 4 + 3]
+        if (a > 0) any = true
+        if (a < 255) all = false
+      }
+      if (any && first < 0) first = y
+      if (!all) solid = probe.height
+      else if (solid === probe.height) solid = y
+    }
+    const f = h / probe.height
+    if (!this.sharedKey) this.frontTop = first < 0 ? h - 1 : Math.max(0, Math.floor((first - 2) * f))
+    this.frontSolid = Math.min(this.front!.height, top + Math.ceil((solid + 2) * f))
+    release(probe)
   }
 
   /** Keeps the light on the front image only where the skyline is. */
-  private maskRanges(g: CanvasRenderingContext2D) {
-    const L = this.layers[0]
+  private maskRanges(g: CanvasRenderingContext2D, src: HTMLCanvasElement | null, top: number) {
+    if (!src) return
     g.save()
     g.setTransform(1, 0, 0, 1, 0, 0)
-    if (this.sharedKey && L) {
-      this.frontTop = L.top
-      g.clearRect(0, 0, g.canvas.width, L.top)
-      g.beginPath()
-      g.rect(0, L.top, L.cv.width, L.cv.height)
-      g.clip()
-      g.globalCompositeOperation = 'destination-in'
-      g.drawImage(L.cv, 0, L.top)
-    }
+    if (this.sharedKey) this.frontTop = top
+    g.clearRect(0, 0, g.canvas.width, top)
+    g.beginPath()
+    g.rect(0, top, src.width, src.height)
+    g.clip()
+    g.globalCompositeOperation = 'destination-in'
+    g.drawImage(src, 0, top)
     g.restore()
   }
 
@@ -673,35 +876,132 @@ export class SkyLayer {
     return g
   }
 
+  private sun(cam: Cam, anchor: Cam) {
+    const { cw, ch } = cam
+    const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
+    const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
+    const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
+    const R = Math.max(16, Math.min(44, Math.min(cw, ch) * 0.048)) * this.sunSize
+    return { horizon, sx, sy, R }
+  }
+
+  private crop(img: HTMLCanvasElement) {
+    let crop = this.crops.get(img)
+    if (!crop) this.crops.set(img, (crop = alphaBounds(img)))
+    return crop
+  }
+
+  /** A sprite prescaled to device pixels and cropped to its visible texels. */
+  private scaled(img: HTMLCanvasElement, w: number, h: number, k: number): Scaled {
+    const dw = Math.max(1, Math.round(w * k))
+    const dh = Math.max(1, Math.round(h * k))
+    const key = `${dw}x${dh}`
+    let set = this.scales.get(img)
+    if (!set) this.scales.set(img, (set = new Map()))
+    let out = set.get(key)
+    if (out) return out
+    if (set.size > 3) {
+      for (const o of set.values()) release(o.cv)
+      set.clear()
+    }
+    const crop = this.crop(img)
+    const fx = dw / img.width
+    const fy = dh / img.height
+    const ox = Math.floor(crop.x0 * fx)
+    const oy = Math.floor(crop.y0 * fy)
+    const cw = Math.max(1, Math.ceil(crop.x1 * fx) - ox)
+    const ch = Math.max(1, Math.ceil(crop.y1 * fy) - oy)
+    const [cv, g] = canvas(cw, ch)
+    g.imageSmoothingQuality = 'low'
+    g.drawImage(img, -ox, -oy, dw, dh)
+    out = { cv, ox, oy }
+    set.set(key, out)
+    return out
+  }
+
+  /** Draws a sprite at (x, y, w, h) in CSS pixels from its device-resolution copy. */
+  private sprite(c: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, w: number, h: number) {
+    const k = this.k
+    const o = this.ox
+    // Very large soft sprites are cheaper to keep at their own size than as a device-sized copy.
+    if (w * h * k * k > 1_200_000) {
+      const q = c.imageSmoothingQuality
+      c.imageSmoothingEnabled = true
+      c.imageSmoothingQuality = 'low'
+      c.drawImage(img, x, y, w, h)
+      c.imageSmoothingQuality = q
+      c.imageSmoothingEnabled = false
+      return
+    }
+    const s = this.scaled(img, w, h, k)
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.drawImage(s.cv, o + Math.round(x * k) + s.ox, Math.round(y * k) + s.oy)
+    c.setTransform(k, 0, 0, k, o, 0)
+  }
+
   private paintBack(c: CanvasRenderingContext2D, cam: Cam, time: number, anchor: Cam) {
     const b = this.biome
     const { cw, ch } = cam
-    const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
-    const unit = Math.min(cw, ch)
-    const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
-    const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
-    const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
-    const g = c.createLinearGradient(0, 0, 0, horizon)
-    g.addColorStop(0, b.sky[0])
-    g.addColorStop(0.38, b.sky[1])
-    g.addColorStop(0.72, b.sky[2])
-    g.addColorStop(1, b.sky[3])
-    c.fillStyle = g
-    c.fillRect(0, 0, cw, ch)
-
-    if (this.starfield) c.drawImage(this.starfield, 0, 0, cw, horizon)
-    for (const s of this.stars) {
-      const tw = 0.45 + 0.55 * Math.sin(time * 0.03 + s.p)
-      c.fillStyle = `rgba(255,255,255,${tw * (1 - s.y / 0.8)})`
-      c.fillRect(s.x * cw, s.y * horizon, s.r, s.r)
+    const { horizon, sx, sy, R } = this.sun(cam, anchor)
+    const t = c.getTransform()
+    const k = (this.k = t.a)
+    const o = (this.ox = t.e)
+    const W0 = c.canvas.width - o * 2
+    const H0 = Math.min(c.canvas.height, this.floor)
+    // The gradient and the broad glow around the sun never animate. The image is padded
+    // sideways so it can follow the sun's slight parallax while the camera pans.
+    const sunPx = Math.round(sx * k)
+    const pad = this.stars.length || cw >= ch ? 0 : Math.ceil(W0 * 0.2)
+    const baseKey = `${W0}x${H0}:${horizon},${sy},${pad ? 0 : sunPx}`
+    if (baseKey !== this.baseKey || !this.base || Math.abs(sunPx - this.baseSun) > pad - o) {
+      this.baseKey = baseKey
+      this.baseSun = sunPx
+      const base = (this.base = sized(this.base, W0 + pad * 2, H0))
+      const g = base.getContext('2d', { alpha: false })!
+      g.setTransform(k, 0, 0, k, pad, 0)
+      g.imageSmoothingQuality = 'low'
+      const grad = g.createLinearGradient(0, 0, 0, horizon)
+      grad.addColorStop(0, b.sky[0])
+      grad.addColorStop(0.38, b.sky[1])
+      grad.addColorStop(0.72, b.sky[2])
+      grad.addColorStop(1, b.sky[3])
+      g.fillStyle = grad
+      g.fillRect(-pad / k, 0, cw + (pad * 2) / k, ch)
+      if (this.starfield) g.drawImage(this.starfield, 0, 0, cw, horizon)
+      if (!this.stars.length) this.paintGlow(g, cw, ch, sx, sy, pad / k)
     }
-    // Broad atmospheric scattering across the whole sky.
-    const wide = c.createRadialGradient(sx, sy, 0, sx, sy, Math.max(cw, ch) * 0.9)
-    wide.addColorStop(0, rgba(b.glow, b.moon ? 0.2 : 0.34))
-    wide.addColorStop(0.3, rgba(b.glow, 0.1))
-    wide.addColorStop(1, rgba(b.glow, 0))
-    c.fillStyle = wide
-    c.fillRect(0, 0, cw, ch)
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    const bx = pad - (sunPx - this.baseSun) - o
+    if (bx >= 0 && bx + c.canvas.width <= this.base.width) c.drawImage(this.base, bx, 0, c.canvas.width, H0, 0, 0, c.canvas.width, H0)
+    else {
+      c.drawImage(this.base, -bx, 0)
+      if (bx < 0) c.drawImage(this.base, 0, 0, 1, H0, 0, 0, -bx, H0)
+      const right = this.base.width - bx
+      if (right < c.canvas.width) c.drawImage(this.base, this.base.width - 1, 0, 1, H0, right, 0, c.canvas.width - right, H0)
+    }
+    c.setTransform(k, 0, 0, k, o, 0)
+    if (this.stars.length) {
+      c.fillStyle = '#fff'
+      for (const s of this.stars) {
+        const tw = 0.45 + 0.55 * Math.sin(time * 0.03 + s.p)
+        c.globalAlpha = clamp(tw * (1 - s.y / 0.8), 0, 1)
+        c.fillRect(s.x * cw, s.y * horizon, s.r, s.r)
+      }
+      c.globalAlpha = 1
+      if (this.glowKey !== baseKey || !this.glow) {
+        this.glowKey = baseKey
+        const glow = (this.glow = sized(this.glow, W0, H0))
+        const g = glow.getContext('2d')!
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.clearRect(0, 0, W0, H0)
+        g.setTransform(k, 0, 0, k, 0, 0)
+        this.paintGlow(g, cw, ch, sx, sy)
+      }
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.drawImage(this.glow, o, 0)
+      c.setTransform(k, 0, 0, k, o, 0)
+    }
 
     if (this.upper) {
       const uw = Math.max(cw, 600) * 1.2
@@ -710,12 +1010,13 @@ export class SkyLayer {
       c.globalAlpha = glowy ? 0.85 + Math.sin(time * 0.012) * 0.15 : 0.8
       if (b.stars) c.globalCompositeOperation = 'screen'
       const uh = Math.max(160, horizon * (glowy ? 0.68 : 0.5))
-      for (let k = -1; k < 2; k++) if (k * uw + drift < cw && k * uw + drift + uw > 0) c.drawImage(this.upper, k * uw + drift, horizon * 0.02, uw, uh)
+      const edge = o / k
+      for (let i = -1; i < 2; i++) if (i * uw + drift < cw + edge && i * uw + drift + uw > -edge) this.sprite(c, this.upper, i * uw + drift, horizon * 0.02, uw, uh)
       if (b.focal === 'aurora') {
         c.globalAlpha = 0.45
-        for (let k = -1; k < 3; k++) {
-          const ux = k * uw - drift + uw * 0.37
-          if (ux < cw && ux + uw > 0) c.drawImage(this.upper, ux, horizon * 0.1, uw, uh * 0.8)
+        for (let i = -1; i < 3; i++) {
+          const ux = i * uw - drift + uw * 0.37
+          if (ux < cw + edge && ux + uw > -edge) this.sprite(c, this.upper, ux, horizon * 0.1, uw, uh * 0.8)
         }
       }
       c.globalCompositeOperation = 'source-over'
@@ -733,19 +1034,20 @@ export class SkyLayer {
       c.fillStyle = tg
       c.fillRect(tx - tr * 4, ty - tr * 4, tr * 8, tr * 8)
       c.globalCompositeOperation = 'source-over'
-      c.drawImage(this.twin, tx - tr, ty - tr, tr * 2, tr * 2)
+      this.sprite(c, this.twin, tx - tr, ty - tr, tr * 2, tr * 2)
     }
     // Halo and bloom are pre-rendered sprites rather than per-frame gradients.
     c.globalCompositeOperation = 'lighter'
-    if (this.halo) c.drawImage(this.halo, sx - R * 10, sy - R * 10, R * 20, R * 20)
+    if (this.halo) this.sprite(c, this.halo, sx - R * 10, sy - R * 10, R * 20, R * 20)
     const CR = R * 3.2
-    if (this.corona && b.focal === 'twinmoons') c.drawImage(this.corona, sx - CR, sy - CR, CR * 2, CR * 2)
+    if (this.corona && b.focal === 'twinmoons') this.sprite(c, this.corona, sx - CR, sy - CR, CR * 2, CR * 2)
     c.globalCompositeOperation = 'source-over'
-    if (this.disc) c.drawImage(this.disc, sx - R, sy - R, R * 2, R * 2)
+    if (this.disc) this.sprite(c, this.disc, sx - R, sy - R, R * 2, R * 2)
     c.globalCompositeOperation = 'lighter'
     if (this.corona && b.focal === 'twinmoons') {
       // The near half of the ring passes in front of the planet.
       c.save()
+      c.imageSmoothingEnabled = true
       c.translate(sx, sy)
       c.rotate(-0.32)
       c.beginPath()
@@ -756,15 +1058,27 @@ export class SkyLayer {
       c.restore()
     } else if (this.corona) {
       c.globalAlpha = 0.7 + Math.sin(time * 0.015) * 0.1
-      c.drawImage(this.corona, sx - CR, sy - CR, CR * 2, CR * 2)
+      this.sprite(c, this.corona, sx - CR, sy - CR, CR * 2, CR * 2)
       c.globalAlpha = 1
     }
     if (!b.moon && this.halo) {
       c.globalAlpha = 0.7
-      c.drawImage(this.halo, sx - R * 4, sy - R * 4, R * 8, R * 8)
+      this.sprite(c, this.halo, sx - R * 4, sy - R * 4, R * 8, R * 8)
       c.globalAlpha = 1
     }
     c.globalCompositeOperation = 'source-over'
+    c.imageSmoothingEnabled = true
+  }
+
+  /** Broad atmospheric scattering across the whole sky. */
+  private paintGlow(c: CanvasRenderingContext2D, cw: number, ch: number, sx: number, sy: number, pad = 0) {
+    const b = this.biome
+    const wide = c.createRadialGradient(sx, sy, 0, sx, sy, Math.max(cw, ch) * 0.9)
+    wide.addColorStop(0, rgba(b.glow, b.moon ? 0.2 : 0.34))
+    wide.addColorStop(0.3, rgba(b.glow, 0.1))
+    wide.addColorStop(1, rgba(b.glow, 0))
+    c.fillStyle = wide
+    c.fillRect(-pad, 0, cw + pad * 2, ch)
   }
 
   private paintMeteor(c: CanvasRenderingContext2D, cw: number, ch: number, time: number) {
@@ -784,20 +1098,19 @@ export class SkyLayer {
     }
   }
 
-  private paintClouds(c: CanvasRenderingContext2D, cam: Cam, wind: number, anchor: Cam) {
-    const b = this.biome
+  /** Advances the clouds and places them in device pixels. */
+  private stepClouds(cam: Cam, wind: number, anchor: Cam, k: number) {
     const { cw, ch } = cam
     const cs = Math.max(anchor.scale, 0.55)
     const cox = anchor.ox + (cam.ox - anchor.ox) * 0.2
     const coy = anchor.oy + (cam.oy - anchor.oy) * 0.2
     const skyLift = Math.max(0, anchor.oy) / cs
-    const quality = c.imageSmoothingQuality
-    c.imageSmoothingQuality = 'low'
+    const left = W / 2 - SPAN / 2
     for (const cl of this.clouds) {
       cl.x += wind === 0 ? cl.v : wind * 0.06 * (cl.s + 0.3)
-      const left = W / 2 - SPAN / 2
       if (cl.x > left + SPAN) cl.x -= SPAN
       if (cl.x < left) cl.x += SPAN
+      cl.on = false
       const w = 360 * cl.s * cs * 0.75
       const h = 162 * cl.s * cs * 0.75
       let px = cox + cl.x * cs - w / 2
@@ -810,11 +1123,39 @@ export class SkyLayer {
       let py = coy + (cl.y - (cl.s > 0.9 ? skyLift * 0.45 : 0)) * cs - h / 2
       if (cw < ch) py = ch * (cl.s > 0.9 ? 0.12 + ((cl.y + 260) / 400) * 0.3 : 0.36 + (cl.y - 80) / 1200) + (cam.oy - anchor.oy) * 0.2
       if (py > ch || py + h < 0) continue
-      c.globalAlpha = cl.a * b.cloudAlpha
-      c.drawImage(cl.img, px, py, w, h)
+      const crop = this.crop(cl.img)
+      const fx = (w * k) / cl.img.width
+      const fy = (h * k) / cl.img.height
+      const dw = Math.max(1, Math.round((crop.x1 - crop.x0) * fx))
+      const dh = Math.max(1, Math.round((crop.y1 - crop.y0) * fy))
+      if (!cl.plate || cl.plateW !== dw) {
+        cl.plate = sized(cl.plate ?? null, dw, dh)
+        cl.plateW = dw
+        const g = cl.plate.getContext('2d')!
+        g.clearRect(0, 0, dw, dh)
+        g.imageSmoothingQuality = 'low'
+        g.drawImage(cl.img, crop.x0, crop.y0, crop.x1 - crop.x0, crop.y1 - crop.y0, 0, 0, dw, dh)
+      }
+      cl.dw = dw
+      cl.dh = cl.plate.height
+      cl.dx = Math.round(px * k + crop.x0 * fx)
+      cl.dy = Math.round(py * k + crop.y0 * fy)
+      cl.on = true
     }
-    c.globalAlpha = 1
-    c.imageSmoothingQuality = quality
+  }
+
+  private drawClouds(c: CanvasRenderingContext2D, end = Infinity) {
+    const alpha = this.biome.cloudAlpha
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    for (const cl of this.clouds) {
+      if (!cl.on || !cl.plate || cl.dy >= end) continue
+      c.globalAlpha = cl.a * alpha
+      const h = Math.min(cl.dh, end - cl.dy)
+      c.drawImage(cl.plate, 0, 0, cl.dw, h, cl.dx, cl.dy, cl.dw, h)
+    }
+    c.restore()
   }
 
   private paintBirds(c: CanvasRenderingContext2D, cw: number, horizon: number, time: number) {
@@ -839,30 +1180,76 @@ export class SkyLayer {
 
   private paintAir(c: CanvasRenderingContext2D, cam: Cam, time: number, anchor: Cam) {
     const b = this.biome
-    const { cw, ch } = cam
-    const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
-    const unit = Math.min(cw, ch)
-    const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
-    const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
-    const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
+    const { cw } = cam
+    const { horizon, sx, sy, R } = this.sun(cam, anchor)
+    const k = (this.k = c.getTransform().a)
+    this.ox = 0
+    const W0 = c.canvas.width
+    const H0 = c.canvas.height
     // Light shafts spill over the ranges.
     if (this.rays && b.focal !== 'twinmoons') {
+      const rr = R * 18
+      const rot = Math.sin(time * 0.002) * 0.05
+      // The shafts turn so slowly that one prescaled copy serves until its rim moves a few pixels.
+      const sunPx = Math.round(sx * k)
+      const pad = cw >= cam.ch ? 0 : Math.ceil(W0 * 0.12)
+      const floor = Math.min(H0, this.floor)
+      const key = `${W0}x${H0}:${sy},${R},${floor}`
+      if (key !== this.rayKey || !this.rayPlate || Math.abs(rot - this.rayRot) * rr * k > 6 || Math.abs(sunPx - this.raySun) > pad) {
+        this.rayKey = key
+        this.rayRot = rot
+        this.raySun = sunPx
+        const crop = this.crop(this.rays)
+        const u = (rr * 2) / this.rays.width
+        const slack = rr * 0.06
+        const x0 = clamp(Math.floor((sx + (crop.x0 - 256) * u - slack) * k), -pad, W0 + pad)
+        const x1 = clamp(Math.ceil((sx + (crop.x1 - 256) * u + slack) * k), -pad, W0 + pad)
+        const y0 = clamp(Math.floor((sy + (crop.y0 - 256) * u - slack) * k), 0, floor)
+        const y1 = clamp(Math.ceil((sy + (crop.y1 - 256) * u + slack) * k), 0, floor)
+        const plate = (this.rayPlate = sized(this.rayPlate, Math.max(1, x1 - x0), Math.max(1, y1 - y0)))
+        this.rayX = x0
+        this.rayY = y0
+        const g = plate.getContext('2d')!
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.clearRect(0, 0, plate.width, plate.height)
+        g.setTransform(k, 0, 0, k, -x0, -y0)
+        g.translate(sx, sy)
+        g.rotate(rot)
+        g.drawImage(this.rays, -rr, -rr, rr * 2, rr * 2)
+      }
       c.save()
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.imageSmoothingEnabled = false
       c.globalAlpha = (b.moon ? 0.14 : 0.24) + Math.sin(time * 0.01) * 0.05
       c.globalCompositeOperation = 'screen'
-      c.translate(sx, sy)
-      c.rotate(Math.sin(time * 0.002) * 0.05)
-      const rr = R * 18
-      c.drawImage(this.rays, -rr, -rr, rr * 2, rr * 2)
+      c.drawImage(this.rayPlate, this.rayX + sunPx - this.raySun, this.rayY)
       c.restore()
     }
 
-    const hz = c.createLinearGradient(0, horizon - 160 * anchor.scale, 0, horizon + 40)
-    hz.addColorStop(0, rgba(b.haze, 0))
-    hz.addColorStop(0.7, rgba(b.haze, Math.min(0.45, 0.22 * b.hazeAmt)))
-    hz.addColorStop(1, rgba(b.haze, 0))
-    c.fillStyle = hz
-    c.fillRect(0, horizon - 160 * anchor.scale, cw, 160 * anchor.scale + 40)
+    const top = horizon - 160 * anchor.scale
+    const hh = 160 * anchor.scale + 40
+    const key = `${W0}:${top},${hh},${k}`
+    if (key !== this.hazeKey || !this.haze) {
+      this.hazeKey = key
+      const y0 = Math.floor(top * k)
+      const plate = (this.haze = sized(this.haze, W0, Math.max(1, Math.ceil((top + hh) * k) - y0)))
+      this.hazeY = y0
+      const g = plate.getContext('2d')!
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.clearRect(0, 0, plate.width, plate.height)
+      g.setTransform(k, 0, 0, k, 0, -y0)
+      const hz = g.createLinearGradient(0, top, 0, horizon + 40)
+      hz.addColorStop(0, rgba(b.haze, 0))
+      hz.addColorStop(0.7, rgba(b.haze, Math.min(0.45, 0.22 * b.hazeAmt)))
+      hz.addColorStop(1, rgba(b.haze, 0))
+      g.fillStyle = hz
+      g.fillRect(0, top, cw, hh)
+    }
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
+    c.drawImage(this.haze, 0, this.hazeY)
+    c.restore()
   }
 
   /**
@@ -1000,51 +1387,107 @@ export class SkyLayer {
     const R = Math.max(16, Math.min(44, Math.min(cw, ch) * 0.048)) * this.sunSize
     const dx = cw / 2 - sx
     const dy = ch / 2 - sy
+    const k = c.getTransform().a
+    const key = `${R},${k},${c.imageSmoothingQuality}`
+    if (key !== this.flareKey) {
+      for (const f of this.flares) release(f)
+      this.flareKey = key
+      this.flares = FLARES.map(([, s]) => {
+        const d = Math.max(1, Math.round(R * s * 2 * k))
+        const [img, g] = canvas(d, d)
+        g.imageSmoothingQuality = c.imageSmoothingQuality
+        g.drawImage(this.flare!, 0, 0, d, d)
+        return img
+      })
+    }
     c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = false
     c.globalCompositeOperation = 'lighter'
-    for (const [k, s, a] of [[0.45, 0.5, 0.2], [0.8, 0.8, 0.13], [1.25, 0.35, 0.16], [1.6, 1.2, 0.08]]) {
-      const r = R * s
+    for (let i = 0; i < FLARES.length; i++) {
+      const [t, , a] = FLARES[i]
+      const img = this.flares[i]
+      const x = Math.round((sx + dx * t) * k - img.width / 2)
+      const y = Math.round((sy + dy * t) * k - img.height / 2)
       c.globalAlpha = a
-      c.drawImage(this.flare, sx + dx * k - r, sy + dy * k - r, r * 2, r * 2)
+      c.drawImage(img, x, y)
     }
     c.restore()
   }
 
-  /** Ambient particles in world space. */
-  drawMotes(c: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, time: number, wind: number) {
-    const b = this.biome
+  /** Advances the ambient particles in world space. */
+  private stepMotes(x0: number, x1: number, y0: number, y1: number, time: number, wind: number) {
     const span = x1 - x0
     const speed = wind * 0.32
-    c.save()
+    const fall = MOTION[this.biome.moteKind]
     for (const m of this.motes) {
       m.x += speed * m.s + (wind === 0 ? Math.sin(time * 0.01 + m.p) * 0.15 + 0.05 : 0)
-      const fall = MOTION[b.moteKind]
       m.y += fall * m.s + Math.sin(time * 0.03 + m.p) * 0.2
       if (m.x > x1 + 20) m.x -= span + 40
       if (m.x < x0 - 20) m.x += span + 40
       if (m.y > y1) m.y = y0
       if (m.y < y0 - 20) m.y = y1
-      const glowing = b.moteKind === 'firefly' || b.moteKind === 'ember'
+    }
+  }
+
+  /** Ambient particles in world space. */
+  drawMotes(c: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, time: number, wind: number) {
+    this.stepMotes(x0, x1, y0, y1, time, wind)
+    this.paintMotes(c, x0, x1, y0, y1, time, wind)
+  }
+
+  private paintMotes(c: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, time: number, wind: number) {
+    const b = this.biome
+    const span = x1 - x0
+    const kind = b.moteKind
+    const glowing = kind === 'firefly' || kind === 'ember'
+    const t = c.getTransform()
+    const s = t.a
+    if (Math.abs(s - this.dotScale) > this.dotScale * 0.02 || this.moteCol !== b.mote) {
+      for (const d of this.dots.values()) release(d)
+      this.dots.clear()
+      this.dotScale = s
+      this.moteCol = b.mote
+    }
+    c.save()
+    c.fillStyle = b.mote
+    for (const m of this.motes) {
       const a = glowing ? 0.3 + 0.6 * Math.abs(Math.sin(time * 0.04 + m.p)) : 0.55 * m.s
-      c.fillStyle = rgba(b.mote, Math.min(1, a))
-      if (b.moteKind === 'leaf') {
+      if (kind === 'leaf') {
+        c.globalAlpha = Math.min(1, a)
         c.beginPath()
         c.ellipse(m.x, m.y, 2.2 * m.s, 1 * m.s * Math.abs(Math.sin(time * 0.05 + m.p)) + 0.2, time * 0.03 + m.p, 0, Math.PI * 2)
         c.fill()
-      } else {
-        c.beginPath()
-        c.arc(m.x, m.y, (b.moteKind === 'snow' ? 1.3 : 1) * m.s, 0, Math.PI * 2)
-        c.fill()
-        if (glowing) {
-          c.globalCompositeOperation = 'lighter'
-          const r = 4.5 * m.s
-          c.globalAlpha = a * 0.5
-          if (this.fly) c.drawImage(this.fly, m.x - r, m.y - r, r * 2, r * 2)
-          c.globalAlpha = 1
-          c.globalCompositeOperation = 'source-over'
-        }
+        continue
+      }
+      const r = (kind === 'snow' ? 1.3 : 1) * m.s
+      const q = Math.round(r * s * 4)
+      let dot = this.dots.get(q)
+      if (!dot) {
+        const rr = q / 4
+        const d = Math.ceil(rr * 2) + 2
+        const [img, g] = canvas(d, d)
+        g.fillStyle = b.mote
+        g.beginPath()
+        g.arc(d / 2, d / 2, rr, 0, Math.PI * 2)
+        g.fill()
+        dot = img
+        this.dots.set(q, img)
+      }
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.globalAlpha = Math.min(1, a)
+      c.drawImage(dot, Math.round(t.e + m.x * s - dot.width / 2), Math.round(t.f + m.y * s - dot.height / 2))
+      if (glowing && this.fly) {
+        c.setTransform(t)
+        c.globalCompositeOperation = 'lighter'
+        const fr = 4.5 * m.s
+        c.globalAlpha = a * 0.5
+        c.drawImage(this.fly, m.x - fr, m.y - fr, fr * 2, fr * 2)
+        c.globalCompositeOperation = 'source-over'
       }
     }
+    c.setTransform(t)
+    c.globalAlpha = 1
     if (wind !== 0) {
       const dir = Math.sign(wind)
       const mag = Math.abs(wind)
@@ -1065,3 +1508,10 @@ export class SkyLayer {
     c.restore()
   }
 }
+
+const FLARES = [
+  [0.45, 0.5, 0.2],
+  [0.8, 0.8, 0.13],
+  [1.25, 0.35, 0.16],
+  [1.6, 1.2, 0.08],
+] as const

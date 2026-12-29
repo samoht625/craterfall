@@ -5,6 +5,8 @@ import { EMPTY, H, W } from '../../shared/terrain'
 import { weapon, type WeaponDef } from '../../shared/weapons'
 import { categoryOf, isTracer, type Category } from '../armory'
 import { canvas, fbmTile, mix, rgb, rgba, sample, type Biome } from './biome'
+import { SoftLayer } from './cache'
+import type { Layers } from './layers'
 import { ANCHORED, drawShape } from './shapes'
 
 type PKind = 'spark' | 'smoke' | 'clod' | 'shard' | 'ember' | 'fire' | 'glint' | 'drop' | 'splash' | 'bubble' | 'rubble'
@@ -69,6 +71,17 @@ interface Popup {
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 
+/** Drops expired entries in place, keeping their order. */
+function prune<T extends { life: number }>(list: T[], free?: T[]) {
+  let n = 0
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i]
+    if (e.life > 0) list[n++] = e
+    else if (free && free.length < 2048) free.push(e)
+  }
+  list.length = n
+}
+
 /** Noise-eroded puff sprite used for smoke, dust, and fire billows. */
 function puffSprite(seed: number, light: [number, number, number], dark: [number, number, number], soft = 1) {
   const N = 64
@@ -113,6 +126,19 @@ function glowSprite(color: string) {
 
 export class Fx {
   private ps: P[] = []
+  private free: P[] = []
+  private soft = new SoftLayer()
+  private light = new SoftLayer()
+  private gather = this.soft
+  private layers: Layers | null = null
+
+  /** Hands large additive light to layers the browser composites. */
+  attach(layers: Layers | null) {
+    this.layers = layers
+    if (layers) this.light.host(layers.light, layers.lightCtx)
+  }
+  /** Device pixels per CSS pixel, which sets how finely large soft sprites are gathered. */
+  dpr = 1
   private blasts: Blast[] = []
   private beams: Beam[] = []
   private popups: Popup[] = []
@@ -145,7 +171,8 @@ export class Fx {
 
   reset(biome: Biome) {
     this.biome = biome
-    this.ps = []
+    for (const p of this.ps) if (this.free.length < 2048) this.free.push(p)
+    this.ps.length = 0
     this.blasts = []
     this.beams = []
     this.popups = []
@@ -173,8 +200,15 @@ export class Fx {
       s = glowSprite(color)
       this.glows.set(color, s)
     }
-    c.globalAlpha = Math.max(0, Math.min(1, a))
+    const alpha = Math.max(0, Math.min(1, a))
+    c.globalAlpha = alpha
+    if (this.gather.min !== Infinity && this.gather.add(s, x, y, r, alpha)) return
     c.drawImage(s, x - r, y - r, r * 2, r * 2)
+  }
+
+  dispose() {
+    this.soft.dispose()
+    this.light.dispose()
   }
 
   private fireSprite(color: string, i: number) {
@@ -191,7 +225,24 @@ export class Fx {
 
   private add(kind: PKind, x: number, y: number, vx: number, vy: number, life: number, size: number, color: string, g = 0.1, drag = 0.98, grow = 0) {
     if (this.ps.length > 1800) return
-    this.ps.push({ x, y, vx, vy, life, max: life, size, color, g, drag, kind, grow, rot: rnd(0, 6.28) })
+    const p = this.free.pop()
+    if (!p) {
+      this.ps.push({ x, y, vx, vy, life, max: life, size, color, g, drag, kind, grow, rot: rnd(0, 6.28) })
+      return
+    }
+    p.x = x
+    p.y = y
+    p.vx = vx
+    p.vy = vy
+    p.life = p.max = life
+    p.size = size
+    p.color = color
+    p.g = g
+    p.drag = drag
+    p.kind = kind
+    p.grow = grow
+    p.rot = rnd(0, 6.28)
+    this.ps.push(p)
   }
 
   puff(x: number, y: number, size = 6, life = 60, vx = rnd(-0.4, 0.4), vy = rnd(-0.7, -0.2)) {
@@ -517,7 +568,7 @@ export class Fx {
       this.glow(c, m.x, m.y, 3 + t * 3, t > 0.5 ? '#ff8a2a' : '#ff4a1a', t * fl)
     }
     c.restore()
-    this.embers = this.embers.filter((m) => m.life > 0)
+    prune(this.embers)
   }
 
   drawTracerPaths(c: CanvasRenderingContext2D, state: GameState, live: boolean) {
@@ -863,14 +914,19 @@ export class Fx {
       }
       c.stroke()
     }
-    this.webs = this.webs.filter((w) => w.life > 0)
+    prune(this.webs)
     c.globalAlpha = 1
     this.flash *= 0.88
     if (this.flash < 0.01) this.flash = 0
     this.drawFields(c)
 
     const st = this.state
+    const soft = this.soft
     // Smoke behind everything else.
+    let smoke = 0
+    for (const p of this.ps) if (p.kind === 'smoke' && ++smoke > 3) break
+    const gather = smoke > 3
+    if (gather) soft.begin(c, 'source-over', this.dpr)
     for (const p of this.ps) {
       p.life--
       p.vx *= p.drag
@@ -882,10 +938,14 @@ export class Fx {
       if (p.kind === 'smoke') {
         const t = p.life / p.max
         const grow = Math.min(1, (p.max - p.life) / 6)
-        c.globalAlpha = Math.min(1, t * 1.5) * 0.6 * grow
+        const a = Math.min(1, t * 1.5) * 0.6 * grow
         const r = p.size * 1.25
         const set = p.color === '#888' ? this.smokes : this.dust
-        c.drawImage(set[(p.max | 0) % set.length], p.x - r, p.y - r, r * 2, r * 2)
+        const img = set[(p.max | 0) % set.length]
+        if (!(gather && soft.add(img, p.x, p.y, r, a))) {
+          c.globalAlpha = a
+          c.drawImage(img, p.x - r, p.y - r, r * 2, r * 2)
+        }
       } else if (p.kind === 'rubble' && st && p.x > 0 && p.x < W && p.y < H && st.terrain.solid(p.x, p.y)) {
         p.y -= Math.max(1, Math.abs(p.vy))
         p.vy = -Math.abs(p.vy) * 0.35
@@ -897,6 +957,7 @@ export class Fx {
         }
       }
     }
+    if (gather) soft.end(c, 'source-over')
     c.globalAlpha = 1
     for (const p of this.ps) {
       const t = p.life / p.max
@@ -945,6 +1006,16 @@ export class Fx {
     this.drawBeams(c)
 
     c.globalCompositeOperation = 'lighter'
+    let fires = 0
+    for (const p of this.ps) if (p.kind === 'fire') fires++
+    const lit = this.blasts.length > 0 || fires > 2
+    const light = this.layers ? this.light : soft
+    if (lit) {
+      // Rings cover what lies beneath them, so they go down before the gathered light.
+      for (const b of this.blasts) if (b.style === 'ring') this.drawRing(c, b)
+      light.begin(c, 'lighter', this.dpr)
+      this.gather = light
+    }
     for (const b of this.blasts) {
       b.life--
       const t = 1 - b.life / b.max
@@ -970,21 +1041,7 @@ export class Fx {
           c.restore()
           break
         }
-        case 'ring': {
-          c.globalCompositeOperation = 'source-over'
-          c.globalAlpha = inv * 0.45
-          c.save()
-          c.translate(b.x + Math.cos(b.angle) * t * 14, b.y + Math.sin(b.angle) * t * 14)
-          c.rotate(b.angle)
-          c.strokeStyle = b.color
-          c.lineWidth = 2.5 * inv + 0.5
-          c.beginPath()
-          c.ellipse(0, 0, 2 + t * 3, 4 + t * b.r, 0, 0, Math.PI * 2)
-          c.stroke()
-          c.restore()
-          c.globalCompositeOperation = 'lighter'
-          break
-        }
+        case 'ring':
         case 'dirt':
           break
         case 'water': {
@@ -1049,11 +1106,9 @@ export class Fx {
         }
       }
     }
-    this.blasts = this.blasts.filter((b) => b.life > 0)
+    prune(this.blasts)
 
     c.lineCap = 'round'
-    let fires = 0
-    for (const p of this.ps) if (p.kind === 'fire') fires++
     // Many overlapping billows wash out to white unless each is dimmed.
     const fireA = 0.5 * Math.min(1, 14 / Math.max(1, fires) + 0.35)
     for (const p of this.ps) {
@@ -1061,8 +1116,11 @@ export class Fx {
       switch (p.kind) {
         case 'fire': {
           const r = p.size * 1.2
-          c.globalAlpha = Math.min(1, t * 1.2) * fireA
-          c.drawImage(this.fireSprite(t > 0.75 ? '#ffb050' : p.color, p.max | 0), p.x - r, p.y - r, r * 2, r * 2)
+          const a = Math.min(1, t * 1.2) * fireA
+          const img = this.fireSprite(t > 0.75 ? '#ffb050' : p.color, p.max | 0)
+          if (lit && light.add(img, p.x, p.y, r, a)) break
+          c.globalAlpha = a
+          c.drawImage(img, p.x - r, p.y - r, r * 2, r * 2)
           break
         }
         case 'spark':
@@ -1106,11 +1164,19 @@ export class Fx {
         }
       }
     }
-    this.ps = this.ps.filter((p) => p.life > 0)
+    if (lit) {
+      this.gather = soft
+      if (this.layers) {
+        if (light.keep()) this.layers.showLight()
+      } else soft.end(c, 'lighter')
+    }
+    prune(this.ps, this.free)
     c.restore()
 
     // Score callouts at a constant screen size.
     const u = 1 / zoom
+    const over = this.layers?.active ? this.layers : null
+    const m = over ? c.getTransform() : null
     c.save()
     c.textAlign = 'center'
     c.textBaseline = 'middle'
@@ -1120,17 +1186,46 @@ export class Fx {
       p.y -= 0.45
       const pop = age < 8 ? 0.6 + (age / 8) * 0.6 : age < 14 ? 1.2 - ((age - 8) / 6) * 0.2 : 1
       const size = (16 + Math.min(10, Math.abs(p.points) / 8)) * u * pop
-      c.globalAlpha = Math.min(1, p.life / 20)
-      c.font = `800 ${size * 1.15}px "Russo One", "Outfit", system-ui, sans-serif`
       const s = `${p.points > 0 ? '+' : ''}${p.points}`
-      c.lineJoin = 'round'
-      c.lineWidth = 4 * u
-      c.strokeStyle = 'rgba(10,14,24,0.9)'
-      c.strokeText(s, p.x, p.y)
-      c.fillStyle = p.points > 0 ? '#7dffa8' : '#ff6b6b'
-      c.fillText(s, p.x, p.y)
+      let g = c
+      if (over && m) {
+        const hw = (size * 0.5 * s.length + 4 * u) * m.a
+        const hh = (size + 4 * u) * m.a
+        const px = m.e + p.x * m.a
+        const py = m.f + p.y * m.a
+        const patch = over.patch(px - hw, py - hh, px + hw, py + hh)
+        if (!patch) continue
+        g = patch.c
+        g.setTransform(m.a, 0, 0, m.d, m.e - patch.x, m.f - patch.y)
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+      }
+      g.globalAlpha = Math.min(1, p.life / 20)
+      g.font = `800 ${size * 1.15}px "Russo One", "Outfit", system-ui, sans-serif`
+      g.lineJoin = 'round'
+      g.lineWidth = 4 * u
+      g.strokeStyle = 'rgba(10,14,24,0.9)'
+      g.strokeText(s, p.x, p.y)
+      g.fillStyle = p.points > 0 ? '#7dffa8' : '#ff6b6b'
+      g.fillText(s, p.x, p.y)
     }
-    this.popups = this.popups.filter((p) => p.life > 0)
+    prune(this.popups)
+    c.restore()
+  }
+
+  private drawRing(c: CanvasRenderingContext2D, b: Blast) {
+    const t = 1 - (b.life - 1) / b.max
+    const inv = 1 - t
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = inv * 0.45
+    c.translate(b.x + Math.cos(b.angle) * t * 14, b.y + Math.sin(b.angle) * t * 14)
+    c.rotate(b.angle)
+    c.strokeStyle = b.color
+    c.lineWidth = 2.5 * inv + 0.5
+    c.beginPath()
+    c.ellipse(0, 0, 2 + t * 3, 4 + t * b.r, 0, 0, Math.PI * 2)
+    c.stroke()
     c.restore()
   }
 
@@ -1236,7 +1331,7 @@ export class Fx {
       }
     }
     c.globalAlpha = 1
-    this.fields = this.fields.filter((f) => f.life > 0)
+    prune(this.fields)
   }
 
   private drawBeams(c: CanvasRenderingContext2D) {
@@ -1321,7 +1416,7 @@ export class Fx {
       }
     }
     c.globalAlpha = 1
-    this.beams = this.beams.filter((b) => b.life > 0)
+    prune(this.beams)
   }
 
   private bolt(x0: number, y0: number, x1: number, y1: number, amp: number) {
