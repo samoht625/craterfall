@@ -2,6 +2,8 @@ import { Rng, clamp, sinDeg } from './math'
 
 export const W = 960
 export const H = 540
+/** Straight-flying shots are gone once they rise this far above the map. */
+export const CEILING = -160
 
 export const EMPTY = 0
 export const SOIL = 1
@@ -25,6 +27,16 @@ export interface Rect {
   y1: number
 }
 
+/** A finite, integer rectangle inside the world, or null when it covers nothing. */
+export function worldRect(x0: number, y0: number, x1: number, y1: number): Rect | null {
+  if (!Number.isFinite(x0 + y0 + x1 + y1)) return null
+  x0 = Math.max(0, Math.floor(x0))
+  y0 = Math.max(0, Math.floor(y0))
+  x1 = Math.min(W - 1, Math.ceil(x1))
+  y1 = Math.min(H - 1, Math.ceil(y1))
+  return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null
+}
+
 export class Terrain {
   readonly data: Uint8Array
   dirty: Rect | null = null
@@ -43,25 +55,24 @@ export class Terrain {
 
   /** First solid row from the top of a column. */
   surface(x: number): number {
-    const ix = clamp(Math.floor(x), 0, W - 1)
+    const ix = Number.isFinite(x) ? clamp(Math.floor(x), 0, W - 1) : 0
     for (let y = 0; y < H; y++) if (this.data[y * W + ix] !== EMPTY) return y
     return H
   }
 
   /** First solid row at or below y. */
   floorBelow(x: number, y: number): number {
-    const ix = clamp(Math.floor(x), 0, W - 1)
-    for (let iy = clamp(Math.floor(y), 0, H); iy < H; iy++) if (this.data[iy * W + ix] !== EMPTY) return iy
+    const ix = Number.isFinite(x) ? clamp(Math.floor(x), 0, W - 1) : 0
+    for (let iy = Number.isFinite(y) ? clamp(Math.floor(y), 0, H) : H; iy < H; iy++) if (this.data[iy * W + ix] !== EMPTY) return iy
     return H
   }
 
   mark(x0: number, y0: number, x1: number, y1: number) {
-    x0 = clamp(Math.floor(x0), 0, W - 1)
-    y0 = clamp(Math.floor(y0), 0, H - 1)
-    x1 = clamp(Math.ceil(x1), 0, W - 1)
-    y1 = clamp(Math.ceil(y1), 0, H - 1)
+    const r = worldRect(x0, y0, x1, y1)
+    if (!r) return
+    ;({ x0, y0, x1, y1 } = r)
     const d = this.dirty
-    if (!d) this.dirty = { x0, y0, x1, y1 }
+    if (!d) this.dirty = r
     else {
       d.x0 = Math.min(d.x0, x0)
       d.y0 = Math.min(d.y0, y0)
@@ -78,7 +89,7 @@ export class Terrain {
     const x1 = Math.min(W - 1, Math.ceil(cx + R))
     const y0 = Math.max(0, Math.floor(cy - R))
     const y1 = Math.min(H - 1, Math.ceil(cy + R))
-    if (x0 > x1 || y0 > y1) return 0
+    if (!(x0 <= x1 && y0 <= y1)) return 0
     const r2 = r * r
     const R2 = R * R
     let removed = 0
@@ -113,7 +124,7 @@ export class Terrain {
     const x1 = Math.min(W - 1, Math.ceil(cx + r))
     const y0 = Math.max(0, Math.floor(cy - r))
     const y1 = Math.min(H - 1, Math.ceil(cy + r))
-    if (x0 > x1 || y0 > y1) return
+    if (!(x0 <= x1 && y0 <= y1)) return
     const r2 = r * r
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
@@ -130,7 +141,7 @@ export class Terrain {
     x1 = Math.min(W - 1, Math.ceil(x1))
     y0 = Math.max(0, Math.floor(y0))
     y1 = Math.min(H - 1, Math.ceil(y1))
-    if (x0 > x1 || y0 > y1) return
+    if (!(x0 <= x1 && y0 <= y1)) return
     for (let y = y0; y <= y1; y++) this.data.fill(EMPTY, y * W + x0, y * W + x1 + 1)
     this.mark(x0, y0, x1, y1)
   }
@@ -140,7 +151,7 @@ export class Terrain {
     const x1 = Math.min(W - 1, Math.ceil(cx + r))
     const y0 = Math.max(0, Math.floor(cy - r))
     const y1 = Math.min(H - 1, Math.ceil(cy + r))
-    if (x0 > x1 || y0 > y1) return 0
+    if (!(x0 <= x1 && y0 <= y1)) return 0
     let added = 0
     const r2 = r * r
     for (let y = y0; y <= y1; y++) {
@@ -163,6 +174,7 @@ export class Terrain {
     x1 = Math.min(W - 1, Math.ceil(x1))
     y0 = Math.max(0, Math.floor(y0))
     y1 = Math.min(H - 1, Math.ceil(y1))
+    if (!(x0 <= x1 && y0 <= y1)) return
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
         const i = y * W + x
@@ -269,7 +281,7 @@ export function decodeTerrain(s: string): Uint8Array {
     for (;;) {
       const b = bin.charCodeAt(i++)
       n |= (b & 127) << shift
-      if (b < 128) break
+      if (!(b >= 128) || shift > 28) break
       shift += 7
     }
     data.fill(v, o, o + n)

@@ -1,5 +1,5 @@
 import { clamp } from '../../shared/math'
-import { EMPTY, H, SCORCH, SOIL, W } from '../../shared/terrain'
+import { EMPTY, H, SCORCH, SOIL, W, worldRect } from '../../shared/terrain'
 import { fbmTile, hash, hex, type Biome, type RGB } from './biome'
 import { TERRAIN_FRAG, TERRAIN_VERT } from './terrain-shader'
 
@@ -150,6 +150,8 @@ export class GpuTerrain {
   private topRow = 0
   private fresh = true
   lost = false
+  private scenic = false
+  private uploads = 0
 
   private constructor(cv: HTMLCanvasElement, gl: WebGL2RenderingContext) {
     this.canvas = cv
@@ -159,12 +161,18 @@ export class GpuTerrain {
       this.lost = true
     })
     this.canvas.addEventListener('webglcontextrestored', () => {
-      this.init()
-      this.lost = false
-      if (this.biome) {
-        this.uploadStatic()
-        this.uploadField(0, 0, W - 1, H - 1)
-        this.uploadCols()
+      try {
+        this.init()
+        this.lost = false
+        if (this.biome) {
+          this.uploadStatic()
+          this.uploadField(0, 0, W - 1, H - 1)
+          this.uploadCols()
+        }
+        this.check()
+      } catch (err) {
+        console.warn('Terrain shader could not be restored', err)
+        this.lost = true
       }
       this.last = ''
     })
@@ -176,7 +184,9 @@ export class GpuTerrain {
     const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true })
     if (!gl) return null
     try {
-      return new GpuTerrain(cv, gl)
+      const g = new GpuTerrain(cv, gl)
+      g.check()
+      return g
     } catch (err) {
       console.warn('Terrain shader unavailable', err)
       gl.getExtension('WEBGL_lose_context')?.loseContext()
@@ -235,6 +245,12 @@ export class GpuTerrain {
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8UI, W, H)
   }
 
+  /** Throws when the GPU rejected an upload, so the caller can fall back. */
+  private check() {
+    const err = this.gl.getError()
+    if (err !== this.gl.NO_ERROR && !this.gl.isContextLost()) throw new Error(`WebGL error ${err}`)
+  }
+
   private u(name: string) {
     let l = this.uni.get(name)
     if (l === undefined) {
@@ -244,7 +260,8 @@ export class GpuTerrain {
     return l
   }
 
-  setup(biome: Biome, light: number, seed: number, origin: Float32Array, pristineTop: Int16Array, cols: Columns, ext: (x: number) => number) {
+  setup(biome: Biome, light: number, seed: number, origin: Float32Array, pristineTop: Int16Array, cols: Columns, ext: (x: number) => number, scenic = false) {
+    this.scenic = scenic
     this.biome = biome
     this.light = light
     this.seed = seed
@@ -255,7 +272,10 @@ export class GpuTerrain {
     for (let x = W; x < W + EXT; x++) this.extTop[x + EXT] = ext(x)
     this.buildCorrection()
     this.fresh = true
-    if (!this.lost) this.uploadStatic()
+    if (!this.lost) {
+      this.uploadStatic()
+      this.check()
+    }
     this.rev++
   }
 
@@ -279,6 +299,7 @@ export class GpuTerrain {
     gl.uniform3fv(this.u('uDirt'), v3(b.dirt))
     gl.uniform3fv(this.u('uSun'), v3(hex(b.glow)))
     gl.uniform3fv(this.u('uSky'), v3(hex(b.sky[1])))
+    gl.uniform1i(this.u('uScenic'), this.scenic ? 1 : 0)
     gl.uniform2f(this.u('uColRange'), this.cols.x0, this.cols.count)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[2])
@@ -296,15 +317,15 @@ export class GpuTerrain {
 
   /** Refresh the fields around cells that changed inside a dirty world rectangle. */
   update(src: Uint8Array, x0: number, y0: number, x1: number, y1: number) {
-    x0 = clamp(Math.floor(x0), 0, W - 1)
-    y0 = clamp(Math.floor(y0), 0, H - 1)
-    x1 = clamp(Math.ceil(x1), 0, W - 1)
-    y1 = clamp(Math.ceil(y1), 0, H - 1)
+    if (src.length !== W * H) throw new RangeError('Unexpected terrain size')
     if (this.fresh) {
       this.fresh = false
       this.refresh(src, 0, 0, W - 1, H - 1)
       return
     }
+    const r = worldRect(x0, y0, x1, y1)
+    if (!r) return
+    ;({ x0, y0, x1, y1 } = r)
     // Find runs of tiles that really changed, since one dirty rect can span the field.
     const T = 32
     const tx0 = Math.floor(x0 / T)
@@ -377,11 +398,13 @@ export class GpuTerrain {
         loose[i] = 0
         if (wy >= H) s = 1
         else if (wy < 0) s = 0
-        else if (wx < 0 || wx >= W) s = wy + 0.5 >= this.extTop[wx + EXT] ? 1 : 0
+        else if (this.scenic && (wx < 0 || wx >= W)) s = wy + 0.5 >= this.extTop[wx + EXT] ? 1 : 0
         else {
-          const v = src[wy * W + wx]
+          // Past the sides, the edge column stands in so edge craters filter cleanly.
+          const sx = wx < 0 ? 0 : wx >= W ? W - 1 : wx
+          const v = src[wy * W + sx]
           s = v === EMPTY ? 0 : 1
-          if (s !== (wy >= top[wx] ? 1 : 0)) {
+          if (s !== (wy >= top[sx] ? 1 : 0)) {
             dist[i] = 1
             anyDist = true
           }
@@ -475,7 +498,7 @@ export class GpuTerrain {
       const wy = y - R
       for (let x = 0; x < sw; x++) {
         const wx = x - R
-        const t = wx >= 0 && wx < W ? this.pristineTop[wx] : this.extTop[wx + EXT] - 0.5
+        const t = wx >= 0 && wx < W ? this.pristineTop[wx] : this.scenic ? this.extTop[wx + EXT] - 0.5 : this.pristineTop[wx < 0 ? 0 : W - 1]
         mask[y * sw + x] = wy >= H || (wy >= 0 && wy >= t) ? 1 : 0
       }
     }
@@ -509,6 +532,7 @@ export class GpuTerrain {
     const gl = this.gl
     const w = x1 - x0 + 1
     const h = y1 - y0 + 1
+    if (!(w > 0 && h > 0)) return
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, W)
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0)
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0)
@@ -521,14 +545,21 @@ export class GpuTerrain {
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
+    // Reading errors stalls the GPU, so sample now and then.
+    if (this.uploads++ % 64 === 0) this.check()
   }
 
   draw(c: CanvasRenderingContext2D) {
     if (this.lost) return
+    if (this.gl.isContextLost()) {
+      this.lost = true
+      return
+    }
     const target = c.canvas
     const w = target.width
     const h = target.height
     const m = c.getTransform()
+    if (w <= 0 || h <= 0 || !(m.a > 0) || !Number.isFinite(m.a + m.e + m.f)) return
     const key = `${w},${h},${m.a.toFixed(5)},${m.e.toFixed(2)},${m.f.toFixed(2)},${this.rev}`
     const top = clamp(Math.floor(m.f + (this.topRow - 4) * m.a), 0, h)
     if (top >= h) return
@@ -538,6 +569,11 @@ export class GpuTerrain {
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w
         this.canvas.height = h
+        // A smaller drawing buffer would stretch the terrain across the view.
+        if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) {
+          this.last = ''
+          throw new Error('WebGL drawing buffer too small')
+        }
       }
       gl.viewport(0, 0, w, h)
       gl.useProgram(this.prog)

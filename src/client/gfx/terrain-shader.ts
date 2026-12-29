@@ -26,6 +26,7 @@ uniform float uLight;
 uniform float uSeed;
 uniform int uStyle;      // 0 grass, 1 sand, 2 snow, 3 moss
 uniform int uCrystal;
+uniform int uScenic;
 uniform vec3 uCrust[3];  // light, mid, dark
 uniform vec3 uSoil[5];
 uniform vec3 uRock;
@@ -72,10 +73,12 @@ float edge(float d, float w) { return clamp(0.5 - d / max(px, w), 0.0, 1.0); }
 vec4 colAt(float x) {
   float n = uColRange.y;
   float fx = x - uColRange.x - 0.5;
-  // Mirror beyond the stored span so the world never ends.
-  float m = 2.0 * (n - 1.0);
-  fx = mod(fx, m);
-  if (fx > n - 1.0) fx = m - fx;
+  if (uScenic == 1) {
+    // Only the menu backdrop extends past the playfield.
+    float m = 2.0 * (n - 1.0);
+    fx = mod(fx, m);
+    if (fx > n - 1.0) fx = m - fx;
+  } else fx = clamp(x - uColRange.x - 0.5, -uColRange.x, WORLD.x - 1.0 - uColRange.x);
   float i = floor(fx);
   float t = fx - i;
   int a = int(i);
@@ -404,15 +407,19 @@ void main() {
   vec2 dev = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 p = (dev - uView.xy) / uView.z;
   px = 1.0 / uView.z;
+  if (uScenic == 0 && (p.x < -px || p.x > WORLD.x + px || p.y > WORLD.y + px)) {
+    outColor = vec4(0.0);
+    return;
+  }
 
   vec4 cl = colAt(p.x);
   float slope = (colAt(p.x + 10.0).g - colAt(p.x - 10.0).g) / 20.0;
   float sTop = (colAt(p.x + 2.0).r - colAt(p.x - 2.0).r) / 4.0;
   float dOrig = (p.y - cl.r) * inversesqrt(1.0 + sTop * sTop);
 
-  // Ground beyond the playfield is pristine.
-  float inside = smoothstep(0.0, 1.0, p.x) * smoothstep(WORLD.x, WORLD.x - 1.0, p.x);
-  float below = smoothstep(WORLD.y - 3.0, WORLD.y - 0.5, p.y);
+  // Ground beyond the playfield is pristine in the backdrop only.
+  float inside = uScenic == 1 ? smoothstep(0.0, 1.0, p.x) * smoothstep(WORLD.x, WORLD.x - 1.0, p.x) : 1.0;
+  float below = uScenic == 1 ? smoothstep(WORLD.y - 3.0, WORLD.y - 0.5, p.y) : 0.0;
   vec4 f = vec4(clamp(dOrig / 16.0 + 0.5, 0.0, 1.0), clamp(dOrig / 32.0 + 0.5, 0.0, 1.0), 0.0, 0.0);
   vec2 fp = clamp(p, vec2(0.5), WORLD - 0.5);
   if (inside > 0.0) f = mix(f, fieldAt(fp), inside);

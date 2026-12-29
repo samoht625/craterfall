@@ -65,7 +65,11 @@ export class RoomManager {
       const now = Date.now()
       budget = Math.min(60, budget + ((now - last) / 1000) * 30)
       last = now
-      if (--budget < 0) return
+      if (--budget < 0) {
+        // Tell a client whose shot was dropped so it does not wait forever.
+        if (String(raw).startsWith('{"t":"fire"')) send(ws, { t: 'error', message: 'Slow down and try again' })
+        return
+      }
       let msg: ClientMsg
       try {
         msg = JSON.parse(String(raw))
