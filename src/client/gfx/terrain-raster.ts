@@ -1,6 +1,6 @@
 import type { GameState } from '../../shared/game'
 import { Rng, clamp } from '../../shared/math'
-import { CANDY, DIRT, EMPTY, GLUE, H, ICE, LEAF, METAL, RUBBER, SCORCH, SOIL, TAR, W, generateTerrain } from '../../shared/terrain'
+import { CANDY, DIRT, EMPTY, GLUE, H, ICE, LEAF, METAL, RUBBER, SCORCH, SOIL, TAR, W, generateTerrain, worldRect } from '../../shared/terrain'
 import { canvas, fbm, fbmTile, hash, hex, noise, rgb, sample, type Biome, type RGB } from './biome'
 
 export const PAD_X = 360
@@ -27,7 +27,7 @@ export class RasterTerrain {
   /** Live top surface per column. */
   readonly surface = new Int16Array(W)
 
-  constructor() {
+  constructor(private readonly scenic = false) {
     ;[this.canvas, this.ctx] = canvas(TW, TH)
     this.img = this.ctx.createImageData(TW, TH)
     this.base = new Uint8ClampedArray(TW * TH * 4)
@@ -49,7 +49,7 @@ export class RasterTerrain {
     this.img.data.set(this.base)
     // Carve the sky out of the extensions.
     const d = this.img.data
-    for (let tx = 0; tx < TW; tx++) {
+    for (let tx = 0; this.scenic && tx < TW; tx++) {
       const x = tx - PAD_X
       if (x >= 0 && x < W) continue
       const top = this.extTop(x)
@@ -324,11 +324,10 @@ export class RasterTerrain {
 
   paint(state: GameState, x0: number, y0: number, x1: number, y1: number) {
     const M = 10
-    x0 = Math.max(0, x0 - M)
-    y0 = Math.max(0, y0 - M)
-    x1 = Math.min(W - 1, x1 + M)
+    const r = x0 <= x1 ? worldRect(x0 - M, y0 - M, x1 + M, H - 1) : null
+    if (!r || !Number.isFinite(y1) || state.terrain.data.length !== W * H) return
     // Cavities below a change may open to the sky, so repaint to the bottom.
-    y1 = Math.max(H - 1, y1)
+    ;({ x0, y0, x1, y1 } = r)
     const src = state.terrain.data
     const out = this.img.data
     const base = this.base
@@ -461,7 +460,25 @@ export class RasterTerrain {
         out[o + 3] = alpha
       }
     }
-    this.ctx.putImageData(this.img, 0, 0, x0 + PAD_X, y0, x1 - x0 + 1, y1 - y0 + 1)
+    if (this.scenic) {
+      this.ctx.putImageData(this.img, 0, 0, x0 + PAD_X, y0, x1 - x0 + 1, y1 - y0 + 1)
+      return
+    }
+    // Pad the edges with real edge pixels so filtering shows no seam.
+    const copy = (to: number, from: number) => {
+      out[to] = out[from]
+      out[to + 1] = out[from + 1]
+      out[to + 2] = out[from + 2]
+      out[to + 3] = out[from + 3]
+    }
+    for (let y = y0; y <= y1; y++) {
+      const row = y * TW * 4
+      if (x0 === 0) for (let k = 1; k <= 4; k++) copy(row + (PAD_X - k) * 4, row + PAD_X * 4)
+      if (x1 === W - 1) for (let k = 0; k < 4; k++) copy(row + (PAD_X + W + k) * 4, row + (PAD_X + W - 1) * 4)
+    }
+    const last = (H - 1) * TW * 4
+    for (let k = 0; k < 4; k++) out.copyWithin((H + k) * TW * 4 + (PAD_X + x0 - 4) * 4, last + (PAD_X + x0 - 4) * 4, last + (PAD_X + x1 + 5) * 4)
+    this.ctx.putImageData(this.img, 0, 0, x0 + PAD_X - 4, y0, x1 - x0 + 9, y1 - y0 + 5)
   }
 
   private mat: RGB = [0, 0, 0]
@@ -520,10 +537,14 @@ export class RasterTerrain {
   }
 
   draw(c: CanvasRenderingContext2D, view: { x0: number; x1: number; y1: number }) {
+    if (!this.scenic) {
+      c.drawImage(this.canvas, PAD_X, 0, W, H, 0, 0, W, H)
+      return
+    }
     c.drawImage(this.canvas, -PAD_X, 0)
     const right = W + PAD_X
     // Mirror extensions if the viewport reaches past them.
-    for (let k = 0; -PAD_X - k * PAD_X > view.x0; k++) {
+    for (let k = 0; k < 16 && -PAD_X - k * PAD_X > view.x0; k++) {
       c.save()
       c.translate(-PAD_X - k * PAD_X, 0)
       if (k % 2 === 0) c.scale(-1, 1)
@@ -531,7 +552,7 @@ export class RasterTerrain {
       c.drawImage(this.canvas, 0, 0, PAD_X, TH, 0, 0, PAD_X, TH)
       c.restore()
     }
-    for (let k = 0; right + k * PAD_X < view.x1; k++) {
+    for (let k = 0; k < 16 && right + k * PAD_X < view.x1; k++) {
       c.save()
       c.translate(right + k * PAD_X, 0)
       if (k % 2 === 0) {

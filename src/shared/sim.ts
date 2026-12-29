@@ -2,13 +2,15 @@ import { launchPack } from './arsenal/run'
 import type { Shape } from './arsenal/spec'
 import { BARREL, TANK_HALF, bodyBlocked, finishTurn, groundAt, pivot, tankCenter, type GameState, type ShotInput, type Tank } from './game'
 import { clamp, dirOf, len, rotate } from './math'
-import { H, W } from './terrain'
+import { CEILING, H, W } from './terrain'
 import { weapon, type WeaponDef } from './weapons'
 
 export const GRAVITY = 0.12
 export const WIND_ACCEL = 0.0022
 export const MAX_TICKS = 1500
 const TANK_RADIUS = 12
+/** Substeps of one movement call, so a runaway speed cannot stall the game. */
+const MAX_STEPS = 64
 
 export function launchSpeed(power: number): number {
   return 1.2 + power * 0.118
@@ -109,7 +111,7 @@ export class ShotSim {
     return this.state.tanks[i]
   }
   after(ticks: number, fn: () => void) {
-    this.timers.push({ at: this.tick + ticks, fn })
+    this.timers.push({ at: this.tick + (Number.isFinite(ticks) ? Math.max(0, ticks) : 0), fn })
   }
 
   muzzle(angle = this.angle) {
@@ -152,7 +154,7 @@ export class ShotSim {
       if (e.dead) continue
       e.age++
       e.update(e)
-      if (!e.dead && (e.x < 0 || e.x >= W || e.y >= H)) e.dead = true
+      if (!e.dead && !(e.x >= 0 && e.x < W && e.y < H && Number.isFinite(e.y + e.vx + e.vy))) e.dead = true
       if (this.record && !e.dead && !e.hidden) {
         e.trail.push(e.x, e.y)
         if (e.trail.length > 36) e.trail.splice(0, 2)
@@ -164,10 +166,17 @@ export class ShotSim {
       this.entities.push(...live)
     }
     const moving = this.stepTanks()
-    if ((this.entities.length === 0 && this.timers.length === 0 && !moving) || this.tick >= MAX_TICKS) {
-      this.done = true
-      finishTurn(this.state)
-    }
+    if ((this.entities.length === 0 && this.timers.length === 0 && !moving) || this.tick >= MAX_TICKS) this.finish()
+  }
+
+  /** Ends the shot now and hands over the turn. */
+  finish() {
+    if (this.done) return
+    this.done = true
+    for (const e of this.entities) e.dead = true
+    this.entities.length = 0
+    this.timers.length = 0
+    finishTurn(this.state)
   }
 
   run() {
@@ -196,7 +205,7 @@ export class ShotSim {
 
   /** Advance an entity with substeps. Returns -2 on terrain, tank index on tank, -1 otherwise. */
   fly(e: Entity, tanks = true): number {
-    const steps = Math.max(1, Math.ceil(len(e.vx, e.vy) / 2))
+    const steps = clamp(Math.ceil(len(e.vx, e.vy) / 2) || 1, 1, MAX_STEPS)
     const sx = e.vx / steps
     const sy = e.vy / steps
     if (this.terrain.solid(e.x, e.y)) return -2
@@ -229,6 +238,10 @@ export class ShotSim {
       pre?.(e)
       if (e.dead) return
       this.gravity(e, g)
+      if (g < 0.6 && e.y < CEILING && e.vy < 0) {
+        e.dead = true
+        return
+      }
       const hit = this.fly(e)
       if (hit !== -1 && !e.dead) onHit(e, hit)
     }
@@ -260,7 +273,7 @@ export class ShotSim {
 
   damage(target: number, points: number) {
     const p = Math.round(points)
-    if (p <= 0) return
+    if (!(p > 0)) return
     const shooter = this.tank(this.owner)
     const signed = target === this.owner ? -p : p
     shooter.score += signed
@@ -270,6 +283,7 @@ export class ShotSim {
   }
 
   explode(x: number, y: number, r: number, dmg: number, opts: BlastOpts = {}) {
+    if (!Number.isFinite(x + y + r)) return
     this.explosions++
     if (opts.carve !== false && r > 0) this.terrain.carve(x, y, r, opts.style !== 'dirt')
     if (dmg > 0 && r > 0) {
@@ -286,7 +300,7 @@ export class ShotSim {
 
   kick(i: number, x: number, y: number, force: number) {
     const k = (force * this.state.options.kick) / 100
-    if (k <= 0) return
+    if (!(k > 0) || !Number.isFinite(x + y)) return
     const t = this.tank(i)
     const c = tankCenter(t)
     let dx = c.x - x
@@ -351,7 +365,7 @@ export class ShotSim {
 
   /** Roll along the terrain contour. Returns false when blocked. */
   roll(e: Entity, climb: number): boolean {
-    const steps = Math.max(1, Math.ceil(Math.abs(e.vx)))
+    const steps = clamp(Math.ceil(Math.abs(e.vx)) || 1, 1, MAX_STEPS)
     const sx = e.vx / steps
     for (let s = 0; s < steps; s++) {
       const nx = e.x + sx
@@ -399,7 +413,7 @@ export class ShotSim {
   }
 
   tunnel(e: Entity, r: number) {
-    const steps = Math.max(1, Math.ceil(len(e.vx, e.vy) / 2))
+    const steps = clamp(Math.ceil(len(e.vx, e.vy) / 2) || 1, 1, MAX_STEPS)
     for (let i = 0; i < steps; i++) {
       e.x += e.vx / steps
       e.y += e.vy / steps

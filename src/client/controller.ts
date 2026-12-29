@@ -1,5 +1,5 @@
 import { aiShot } from '../shared/ai'
-import { moveTank, restore, stateHash, validateShot, type GameState, type ShotInput, type Snapshot } from '../shared/game'
+import { finishTurn, moveTank, restore, stateHash, validateShot, type GameState, type ShotInput, type Snapshot } from '../shared/game'
 import { Rng, clamp, normAngle } from '../shared/math'
 import { ShotSim } from '../shared/sim'
 import { audio } from './audio'
@@ -38,6 +38,7 @@ export class MatchController {
   private aiTimer: number | null = null
   private rng = new Rng(Date.now() >>> 0)
   private aimTimer: number | null = null
+  private pendingTimer: number | null = null
   version = 0
   stats = emptyStats()
   private shotHits = { hit: false, self: 0 }
@@ -81,14 +82,21 @@ export class MatchController {
     this.clearCpu()
     this.aiTimer = window.setTimeout(() => {
       this.aiTimer = null
-      const shot = aiShot(this.state, this.cpuLevel!, this.rng)
+      if (!this.isCpuTurn || this.state.over || this.sim) return
+      let shot: ShotInput
+      try {
+        shot = aiShot(this.state, this.cpuLevel!, this.rng)
+      } catch (err) {
+        console.error(err)
+        shot = { weapon: this.state.tanks[this.state.turn].weapons[0], angle: this.angle, power: this.power }
+      }
       this.angle = shot.angle
       this.power = shot.power
       this.weapon = shot.weapon
       this.changed()
       this.aiTimer = window.setTimeout(() => {
         this.aiTimer = null
-        this.start(shot)
+        if (this.isCpuTurn && !this.state.over && !this.sim) this.start(shot)
       }, 600)
     }, 500)
   }
@@ -101,9 +109,18 @@ export class MatchController {
   dispose() {
     this.clearCpu()
     if (this.aimTimer !== null) clearTimeout(this.aimTimer)
+    this.aimTimer = null
+    this.clearPending()
+  }
+
+  private clearPending() {
+    if (this.pendingTimer !== null) clearTimeout(this.pendingTimer)
+    this.pendingTimer = null
+    this.pending = false
   }
 
   resume() {
+    this.drain()
     if (this.aiTimer === null) this.scheduleCpu()
   }
 
@@ -177,6 +194,7 @@ export class MatchController {
     if (this.link) {
       this.pending = true
       this.changed()
+      this.pendingTimer = window.setTimeout(() => this.reject('Shot did not go through. Try again.'), 8000)
       this.link.fire(shot, this.state.shots)
       return
     }
@@ -187,27 +205,49 @@ export class MatchController {
     this.angle = shot.angle
     this.power = shot.power
     this.weapon = shot.weapon
-    this.sim = new ShotSim(this.state, shot)
     this.shotHits = { hit: false, self: 0 }
+    try {
+      this.sim = new ShotSim(this.state, shot)
+    } catch (err) {
+      console.error(err)
+      this.sim = null
+      if (!this.after) finishTurn(this.state)
+      this.settle()
+      return
+    }
     this.changed()
+  }
+
+  /** Closes out a finished shot and starts the next turn. */
+  private settle(force = false) {
+    this.sim = null
+    if (this.after) {
+      if (force || stateHash(this.state) !== this.after.hash) this.state = restore(this.after.state)
+      this.after = null
+    }
+    if (this.state.over && !force) audio.play('win')
+    this.loadTurn()
+    this.drain()
+  }
+
+  private step(sim: ShotSim) {
+    try {
+      sim.step()
+    } catch (err) {
+      console.error(err)
+      sim.finish()
+    }
   }
 
   /** Advance the simulation one fixed tick. */
   tick(): ShotSim | null {
     const sim = this.sim
     if (!sim) return null
-    sim.step()
+    this.step(sim)
     this.tally(sim)
     if (sim.done) {
       this.closeStats(sim)
-      this.sim = null
-      if (this.after) {
-        if (stateHash(this.state) !== this.after.hash) this.state = restore(this.after.state)
-        this.after = null
-      }
-      if (this.state.over) audio.play('win')
-      this.loadTurn()
-      this.drain()
+      this.settle()
     }
     return sim
   }
@@ -247,12 +287,12 @@ export class MatchController {
           audio.play('move')
           this.changed()
         } else {
-          this.pending = false
+          this.clearPending()
           this.loadTurn()
         }
         continue
       }
-      this.pending = false
+      this.clearPending()
       if (stateHash(this.state) !== q.before || document.hidden) {
         this.state = restore(q.state)
         this.loadTurn()
@@ -266,16 +306,11 @@ export class MatchController {
   /** Finish any running animation immediately, e.g. when the tab is hidden. */
   skip() {
     if (!this.sim) return
-    this.sim.run()
-    this.tally(this.sim)
-    this.closeStats(this.sim)
-    this.sim = null
-    if (this.after) {
-      this.state = restore(this.after.state)
-      this.after = null
-    }
-    this.loadTurn()
-    this.drain()
+    const sim = this.sim
+    while (!sim.done) this.step(sim)
+    this.tally(sim)
+    this.closeStats(sim)
+    this.settle(true)
   }
 
   replace(state: GameState) {
@@ -283,14 +318,14 @@ export class MatchController {
     this.sim = null
     this.queue = []
     this.after = null
-    this.pending = false
+    this.clearPending()
     this.state = state
     this.stats = emptyStats()
     this.loadTurn()
   }
 
   reject(message: string) {
-    this.pending = false
+    this.clearPending()
     this.flash(message)
   }
 }

@@ -1,7 +1,7 @@
 import { TANK_HALF, TANK_HEIGHT, groundAt, tankCenter } from '../game'
 import { clamp, dirOf, len, rotate, sinDeg } from '../math'
 import type { BlastStyle, Entity, ShotSim, SoundName } from '../sim'
-import { CANDY, DIRT, EMPTY, GLUE, H, ICE, LEAF, METAL, RUBBER, TAR, W } from '../terrain'
+import { CANDY, CEILING, DIRT, EMPTY, GLUE, H, ICE, LEAF, METAL, RUBBER, TAR, W } from '../terrain'
 import { parsePayload } from './parse'
 import type { Effect, Flight, Mat, Spec } from './spec'
 
@@ -28,6 +28,11 @@ interface Ctx {
   /** Anchored on the shooter, so zaps and bursts aim at the opponent. */
   mine?: boolean
 }
+
+/** Longest a payload keeps bouncing or homing in flight. */
+const BOUNCE_LIMIT = 420
+const HOMING_LIMIT = 240
+const FLIGHT_LIMIT = 600
 
 const RAINBOW = ['#ff5a5a', '#ffa53d', '#ffe14d', '#6ee36e', '#4dc3ff', '#a77bff', '#ff6fd8']
 
@@ -156,12 +161,13 @@ class Runner {
     return e
   }
 
-  private payload(f: Flight, fx: Effect[], x: number, y: number, vx: number, vy: number, depth: number, color: string, digging = false) {
+  private payload(f: Flight, fx: Effect[], x: number, y: number, vx: number, vy: number, depth: number, color: string, digging = false, falling = false) {
     const s = this.s
     let bounces = f.bounce
     let mode: 'fly' | 'roll' | 'dig' | 'drop' = digging ? 'dig' : 'fly'
     let timer = 0
     let inside = 0
+    let homing = 0
     const explode = (e: Entity, hit: number) => {
       e.dead = true
       this.run(fx, { x: e.x, y: e.y, vx: e.vx, vy: e.vy, hit, depth, color })
@@ -172,6 +178,12 @@ class Runner {
     const e = s.spawn(x, y, vx, vy, f.look, (e) => {
       if (f.every && e.age % f.every === 0) fireNow(f.trail, e)
       if (f.fuse && e.age >= f.fuse) return explode(e, -1)
+      if ((mode === 'fly' || mode === 'drop') && e.age >= FLIGHT_LIMIT) return explode(e, -1)
+      if (mode === 'fly' && (f.kind === 'line' || f.g < 0.6) && e.y < CEILING && e.vy < 0) {
+        // Out of the sky for good; fizzled shots do not detonate off the map.
+        e.dead = true
+        return
+      }
       if (f.prox && mode !== 'dig') {
         const t = s.nearTank(e, f.prox)
         if (t >= 0) {
@@ -225,11 +237,27 @@ class Runner {
         e.vx = r.x
         e.vy = r.y
       }
-      if (f.home && e.age > 4) {
+      if (f.home && e.age > 4 && homing < HOMING_LIMIT) {
         const i = this.target(e, depth)
         if (s.distTo(i, e.x, e.y) < f.home) {
+          homing++
           const c = tankCenter(s.tank(i))
+          const sp = len(e.vx, e.vy)
+          if (sp < 2 && f.g >= 0.3 && f.kind !== 'line') {
+            // Keep enough speed to close in instead of hovering.
+            if (sp < 0.01) {
+              e.vx = c.x >= e.x ? 1 : -1
+              e.vy = 0
+            }
+            const k = Math.min(2, len(e.vx, e.vy) + 0.15) / len(e.vx, e.vy)
+            e.vx *= k
+            e.vy *= k
+          }
           s.steer(e, c.x, c.y, 0.12)
+          if (falling && e.vy < 4) {
+            // Strikes from the sky keep falling even when they overshoot.
+            e.vy = 4
+          }
           if (f.kind !== 'line' && mode !== 'drop') e.vy -= 0.12 * f.g
         }
       }
@@ -252,7 +280,7 @@ class Runner {
         else if (e.x + e.vx >= W) e.x -= W - 2
       } else if (f.walls && (e.x + e.vx < 1 || e.x + e.vx > W - 2)) e.vx = -e.vx
       if (f.ghost || f.pierce) {
-        const steps = Math.max(1, Math.ceil(len(e.vx, e.vy) / 6))
+        const steps = clamp(Math.ceil(len(e.vx, e.vy) / 6) || 1, 1, 24)
         let hit = -1
         for (let k = 0; k < steps && hit < 0; k++) {
           e.x += e.vx / steps
@@ -279,6 +307,7 @@ class Runner {
       if (e.dead || hit === -1) return
       if (hit >= 0) return explode(e, hit)
       const mat = s.terrain.at(e.x, e.y)
+      if (e.age >= BOUNCE_LIMIT || (bounces > 0 && f.bounce - bounces >= 4 && len(e.vx, e.vy) < 1.6 && !f.fuse)) bounces = 0
       if (mat === GLUE) {
         fireNow(f.onBounce, e)
         return explode(e, -1)
@@ -762,7 +791,7 @@ class Runner {
             case 'bolt': {
               const l = len(tx - ax, ty - e.y) || 1
               const sp = fx.kind === 'bolt' ? 9 : 5
-              const p = fx.kind === 'missile' ? sub(`line look=missile home=120 fuse=120|b(${10 + fx.d * 0.6},${fx.d},0.6)`) : sub(`line look=bullet size=2|b(7,${fx.d},0.4)`)
+              const p = fx.kind === 'missile' ? sub(`line look=missile home=120 fuse=120|b(${10 + fx.d * 0.6},${fx.d},0.6)`) : sub(`line look=bullet size=2 fuse=140|b(7,${fx.d},0.4)`)
               const pe = this.payload(p.flight, p.effects, ax, e.y, ((tx - ax) / l) * sp, ((ty - e.y) / l) * sp, c.depth + 1, cc)
               if (isSelf) pe.cleared = false
               break
@@ -842,10 +871,10 @@ class Runner {
             s.sound('zap')
             this.blast(px, py, fx.r, fx.d, cc, { style: fx.kind === 'laser' ? 'plasma' : 'electric' })
           } else {
-            const p = fx.kind === 'meteor' ? sub(`line rock size=${Math.max(4, Math.min(12, fx.r / 4))}|b(${fx.r},${fx.d})`) : sub(`line look=missile home=80|b(${fx.r},${fx.d})`)
+            const p = fx.kind === 'meteor' ? sub(`line rock size=${Math.max(4, Math.min(12, fx.r / 4))} fuse=100|b(${fx.r},${fx.d})`) : sub(`line look=missile home=80 fuse=100|b(${fx.r},${fx.d})`)
             const sx = clamp(px - 80 * this.dir, 2, W - 3)
             const l = len(px - sx, py - 6) || 1
-            this.payload(p.flight, p.effects, sx, 6, ((px - sx) / l) * 9, ((py - 6) / l) * 9, c.depth + 1, cc)
+            this.payload(p.flight, p.effects, sx, 6, ((px - sx) / l) * 9, (Math.max(20, py - 6) / l) * 9, c.depth + 1, cc, false, true)
           }
         })
         return
@@ -1003,6 +1032,7 @@ class Runner {
           s.shell('tracer', (e) => {
             if (!fx.line) s.gravity(e)
             const hit = s.fly(e)
+            if (fx.line && e.y < CEILING && e.vy < 0) e.dead = true
             if (hit === -1 && !e.dead) return
             e.dead = true
             const hint = { x: clamp(Math.round(e.x), 8, W - 8), y: clamp(Math.round(e.y), 8, H - 8), offset }

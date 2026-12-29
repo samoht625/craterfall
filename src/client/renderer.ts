@@ -5,6 +5,7 @@ import { H, W } from '../shared/terrain'
 import { isWeapon, weapon } from '../shared/weapons'
 import { isTracer } from './armory'
 import { audio } from './audio'
+import { clampCam, coverScale, finite, safeScale, shakeCam } from './camera'
 import { BIOMES, TEAM, canvas, mix, rgba, type Biome } from './gfx/biome'
 import { Fx } from './gfx/fx'
 import { SkyLayer, type Cam } from './gfx/sky'
@@ -63,6 +64,11 @@ export class Renderer {
   private lastSfx = -100
   private grade: HTMLCanvasElement | null = null
   private lastImpact: { x: number; y: number; t: number } | null = null
+  private launch = { x: -1e9, y: -1e9 }
+  /** Rendering frames elapsed since the last one, in 60 Hz units. */
+  private dt = 1
+  private dirtyCtx = false
+  private ready = false
   /** Portrait camera: follow the action up close, or show the whole field. */
   overview = false
   ambient = false
@@ -89,18 +95,21 @@ export class Renderer {
   }
 
   resize(cw: number, ch: number, top = 0, bottom = 0, left = 0, right = 0) {
-    this.cw = Math.max(1, cw)
-    this.ch = Math.max(1, ch)
-    this.insetTop = top
-    this.insetBottom = bottom
-    this.insetLeft = left
-    this.insetRight = right
-    this.dpr = Math.min(window.devicePixelRatio || 1, this.ambient ? 1.5 : 2)
-    const bw = Math.round(this.cw * this.dpr)
-    const bh = Math.round(this.ch * this.dpr)
+    cw = Math.max(1, finite(cw, 1))
+    ch = Math.max(1, finite(ch, 1))
+    const moved = cw !== this.cw || ch !== this.ch
+    this.cw = cw
+    this.ch = ch
+    this.insetTop = clamp(finite(top, 0), 0, ch / 2)
+    this.insetBottom = clamp(finite(bottom, 0), 0, ch / 2)
+    this.insetLeft = clamp(finite(left, 0), 0, cw / 4)
+    this.insetRight = clamp(finite(right, 0), 0, cw / 4)
+    this.dpr = clamp(finite(window.devicePixelRatio || 1, 1), 0.5, this.ambient ? 1.5 : 2)
+    const bw = Math.max(1, Math.round(this.cw * this.dpr))
+    const bh = Math.max(1, Math.round(this.ch * this.dpr))
     if (this.canvas.width !== bw) this.canvas.width = bw
     if (this.canvas.height !== bh) this.canvas.height = bh
-    this.snap = true
+    if (moved || this.cam.cw !== cw || this.cam.ch !== ch) this.snap = true
   }
 
   private get midX() {
@@ -116,26 +125,46 @@ export class Renderer {
     this.theme = state.options.theme
     this.biome = biomeFor(state)
     this.sky.setup(this.biome, state.seed)
+    this.terrain.scenic = this.ambient
     this.terrain.setup(state, this.biome, this.sky.lightDir)
     state.terrain.dirty = null
     this.fx.reset(this.biome)
     this.fx.bind(state)
     state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
+    this.lastImpact = null
     this.snap = true
   }
 
+  /** Makes sure the scene exists before events for this state arrive. */
+  prepare(state: GameState) {
+    if (!this.ready || state.seed !== this.seed || state.options.theme !== this.theme) {
+      this.ready = false
+      this.setup(state)
+      this.ready = true
+    }
+    this.fx.bind(state)
+  }
+
   handle(events: SimEvent[]) {
+    if (!this.ready) return
     this.fx.handle(events)
     for (const e of events) {
-      if (e.type === 'explode') {
-        this.lastImpact = { x: e.x, y: e.y, t: this.time }
+      if (e.type === 'fire') {
+        this.lastImpact = null
+        this.launch = { x: e.x, y: e.y }
+      } else if (e.type === 'explode') {
+        // Blasts at the barrel are part of the launch, not an impact.
+        const atBarrel = Math.hypot(e.x - this.launch.x, e.y - this.launch.y) < 60
+        if (Number.isFinite(e.x) && Number.isFinite(e.y) && !atBarrel) this.lastImpact = { x: e.x, y: e.y, t: this.time }
         // Large barrages would otherwise stack dozens of overlapping booms.
         if (!this.ambient && (this.time - this.lastBoom >= 5 || e.r >= 40)) {
           audio.explode(e.r)
           this.lastBoom = this.time
         }
-      } else if (e.type === 'score' && e.points > 0) audio.play('score')
-      else if (e.type === 'sound' && !this.ambient && (e.name === 'tommy' || this.time - this.lastSfx >= 2)) {
+      } else if (e.type === 'score') {
+        if (Number.isFinite(e.x) && Number.isFinite(e.y)) this.lastImpact = { x: e.x, y: e.y, t: this.time }
+        if (e.points > 0) audio.play('score')
+      } else if (e.type === 'sound' && !this.ambient && (e.name === 'tommy' || this.time - this.lastSfx >= 2)) {
         audio.play(e.name)
         this.lastSfx = this.time
       }
@@ -151,7 +180,12 @@ export class Renderer {
     const avail = Math.max(100, bottom - top)
     let peak = H
     for (let x = 0; x < W; x += 16) peak = Math.min(peak, this.terrain.surface[x])
-    const lowest = Math.max(state.tanks[0].y, state.tanks[1].y)
+    const lowest = clamp(finite(Math.max(state.tanks[0].y, state.tanks[1].y), H), 0, H)
+    const active = state.tanks[state.turn]
+    const other = state.tanks[1 - state.turn]
+    const ax = clamp(finite(active.x, W / 4), 0, W)
+    const ox = clamp(finite(other.x, (W * 3) / 4), 0, W)
+    const cover = coverScale(cw)
 
     let scale: number
     let fx: number
@@ -160,40 +194,46 @@ export class Renderer {
       scale = this.portrait ? cw / 520 : Math.max(cw / W, ch / (H * 1.2))
       fx = W / 2
       // Place the tank line at a fixed fraction of the viewport.
-      const line = (state.tanks[0].y + state.tanks[1].y) / 2
+      const line = finite((state.tanks[0].y + state.tanks[1].y) / 2, H / 2)
       fy = line - (ch * (this.ambientLine - 0.5)) / scale
       this.place(scale, fx, fy, true)
       this.anchor = { ...this.cam }
       return
     }
 
-    const uw = Math.max(100, cw - this.insetLeft - this.insetRight)
+    const uw = Math.max(Math.min(100, cw), cw - this.insetLeft - this.insetRight)
+    const shiftOf = (s: number) => (top + avail / 2 - ch / 2) / s
     if (!this.portrait) {
       // Fill the width where possible while keeping the action clear of the HUD.
-      const fitW = uw / W
+      const fitW = Math.max(cover, uw / W)
       const need = Math.max(260, lowest - peak + 170)
       scale = Math.min(fitW, avail / need, (ch / H) * 1.35)
-      scale = Math.max(scale, Math.min(fitW, ch / H))
+      scale = Math.max(scale, Math.min(fitW, ch / H), cover)
       fx = W / 2
       // Rest the world on the bottom edge, lifting it only to keep tanks clear of the dock.
       const rest = H - ch / 2 / scale
       const clear = lowest + 24 - (bottom - ch / 2) / scale
       fy = Math.max(rest, clear)
+      if (this.insetBottom === 0 && ch / scale < 400) {
+        // Short, wide views keep the tanks on screen.
+        const a = clamp(finite(active.y, lowest), 0, H)
+        const b = clamp(finite(other.y, lowest), 0, H)
+        const ty = Math.abs(a - b) + 90 <= avail / scale ? Math.max(a, b) : a
+        fy = Math.min(rest, ty + 50 - (bottom - ch / 2) / scale)
+      }
       this.place(scale, fx, fy, this.snap)
       this.anchor = { ...this.cam }
       return
     }
 
-    const fit = uw / W
+    const fit = Math.max(cover, uw / W)
     // Wider upright screens frame both tanks instead of following one.
-    const span2 = Math.abs(state.tanks[0].x - state.tanks[1].x) + 150
+    const span2 = Math.abs(ax - ox) + 150
     const base = this.overview ? fit : Math.max(fit, uw >= 540 ? Math.min(uw / span2, avail / 460) : Math.min(uw / 540, avail / 460))
-    const active = state.tanks[state.turn]
-    const other = state.tanks[1 - state.turn]
-    const dir = other.x >= active.x ? 1 : -1
+    const dir = ox >= ax ? 1 : -1
     scale = base
     const vw = uw / base
-    fx = uw >= 540 ? (active.x + other.x) / 2 : active.x + dir * vw * 0.3
+    fx = uw >= 540 ? (ax + ox) / 2 : ax + dir * vw * 0.3
     // Sit the tanks in the lower third of the open area.
     const restY = lowest - (avail * 0.3) / base
     fy = restY
@@ -203,81 +243,124 @@ export class Renderer {
       let ey = 0
       let n = 0
       let minY = Infinity
+      const impact = this.lastImpact && this.time - this.lastImpact.t < 90 ? this.lastImpact : null
+      // Once a shot has landed, ignore strays flying off into the sky.
+      const landed = !!this.lastImpact
       for (const e of sim.entities) {
-        if (e.hidden) continue
+        if (e.hidden || e.dead || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue
+        if (landed && e.y < -60) continue
         ex += e.x
         ey += e.y
-        minY = Math.min(minY, e.y)
+        minY = Math.min(minY, Math.max(e.y, -120))
         n++
       }
       if (n) {
         ex /= n
-        ey /= n
+        ey = Math.max(ey / n, -120)
         fx = ex
-        const span = Math.max(0, lowest + 60 - (minY - 80))
-        scale = clamp(Math.min(base, avail / span), fit * 0.9, base)
+        const span = Math.max(1, lowest + 60 - (minY - 80))
+        scale = clamp(Math.min(base, avail / span), Math.max(fit, base * 0.8), base)
         fy = (lowest + 60 + (minY - 80)) / 2
         fy = Math.max(fy, Math.min(lowest - 120, ey))
         if (span * scale > avail) fy = minY - 80 + avail / 2 / scale
-      } else if (this.lastImpact && this.time - this.lastImpact.t < 90) {
-        fx = this.lastImpact.x
+        const low = lowest - (avail * 0.3) / scale
+        fy = clamp(fy, low - 140, low)
+      } else if (impact) {
+        fx = impact.x
       } else {
         fx = this.focusX
-        scale = this.zoom
-        fy = this.focusY + (top + avail / 2 - ch / 2) / scale
+        scale = landed ? base : clamp(this.zoom, fit, base)
+        fy = landed ? restY : this.focusY + shiftOf(scale)
       }
     }
-    const half = uw / 2 / scale
-    fx = half * 2 >= W ? W / 2 : clamp(fx, half - 20, W - half + 20)
+    scale = safeScale(scale, cw)
     // Vertical: center the focus in the available area.
-    const shift = (top + avail / 2 - ch / 2) / scale
-    this.place(scale, fx, fy - shift, this.snap, sim ? 0.06 : 0.08)
-    const aScale = base
-    const aFy = restY - (top + avail / 2 - ch / 2) / aScale
-    this.anchor = { scale: aScale, ox: this.midX - (W / 2) * aScale, oy: ch / 2 - aFy * aScale, cw, ch }
+    this.place(scale, fx, fy - shiftOf(scale), this.snap, sim ? 0.06 : 0.08)
+    this.anchor = clampCam({ scale: base, ox: this.midX - (W / 2) * base, oy: ch / 2 - (restY - shiftOf(base)) * base, cw, ch })
   }
 
   private place(scale: number, fx: number, fy: number, snap: boolean, k = 0.1) {
-    if (snap) {
+    const cw = this.cw
+    const ch = this.ch
+    scale = this.ambient ? (Number.isFinite(scale) && scale > 0 ? scale : coverScale(cw)) : safeScale(scale, cw)
+    fx = finite(fx, W / 2)
+    fy = finite(fy, H / 2)
+    const goal = this.bound(scale, fx, fy)
+    // Ease toward a goal that is already in bounds.
+    fx = (this.midX - goal.ox) / scale
+    fy = (ch / 2 - goal.oy) / scale
+    if (snap || !(this.zoom > 0) || !Number.isFinite(this.zoom + this.focusX + this.focusY)) {
       this.zoom = scale
       this.focusX = fx
       this.focusY = fy
       this.snap = false
     } else {
-      this.zoom += (scale - this.zoom) * k
-      this.focusX += (fx - this.focusX) * k
-      this.focusY += (fy - this.focusY) * k
+      const e = 1 - (1 - k) ** this.dt
+      this.zoom += (scale - this.zoom) * e
+      this.focusX += (fx - this.focusX) * e
+      this.focusY += (fy - this.focusY) * e
     }
-    this.cam = { scale: this.zoom, ox: this.midX - this.focusX * this.zoom, oy: this.ch / 2 - this.focusY * this.zoom, cw: this.cw, ch: this.ch }
+    this.cam = this.bound(this.zoom, this.focusX, this.focusY)
+    this.zoom = this.cam.scale
+    this.focusX = (this.midX - this.cam.ox) / this.zoom
+    this.focusY = (ch / 2 - this.cam.oy) / this.zoom
   }
 
-  frame(view: View) {
+  private bound(scale: number, fx: number, fy: number): Cam {
+    const c = { scale, ox: this.midX - fx * scale, oy: this.ch / 2 - fy * scale, cw: this.cw, ch: this.ch }
+    return this.ambient ? c : clampCam(c)
+  }
+
+  /** Draws one frame. `elapsed` is the time since the last frame in 60 Hz steps. */
+  frame(view: View, elapsed = 1) {
+    try {
+      this.draw(view, elapsed)
+    } catch (err) {
+      this.dirtyCtx = true
+      throw err
+    }
+  }
+
+  private draw(view: View, elapsed: number) {
     const { state, sim } = view
-    if (state.seed !== this.seed || state.options.theme !== this.theme) this.setup(state)
-    this.fx.bind(state)
+    this.prepare(state)
+    this.dt = clamp(finite(elapsed, 1), 0.25, 6)
+    this.terrain.sync(state)
     const dirty = state.terrain.dirty
     if (dirty) {
-      this.terrain.paint(state, dirty.x0, dirty.y0, dirty.x1, dirty.y1)
       state.terrain.dirty = null
+      this.terrain.paint(state, dirty.x0, dirty.y0, dirty.x1, dirty.y1)
     }
     this.time++
     this.updateCamera(view)
     const c = this.ctx
     const dpr = this.dpr
+    if (this.dirtyCtx) {
+      this.dirtyCtx = false
+      const w = this.canvas.width
+      this.canvas.width = 0
+      this.canvas.width = w
+      this.snap = true
+    }
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     const wind = state.wind
     this.sky.draw(c, this.cam, this.time, wind, this.anchor)
 
-    const sh = this.fx.shake
+    const sh = clamp(finite(this.fx.shake, 0), 0, 10)
     const sx = sh ? Math.sin(this.time * 1.7) * sh * 0.6 : 0
     const sy = sh ? Math.cos(this.time * 2.3) * sh * 0.6 : 0
     this.fx.shake = sh < 0.15 ? 0 : sh * 0.88
-    const k = dpr * this.cam.scale
-    c.setTransform(k, 0, 0, k, dpr * (this.cam.ox + sx), dpr * (this.cam.oy + sy))
-    const x0 = -this.cam.ox / this.cam.scale
-    const x1 = (this.cw - this.cam.ox) / this.cam.scale
-    const y0 = -this.cam.oy / this.cam.scale
-    const y1 = (this.ch - this.cam.oy) / this.cam.scale
+    const cam = this.ambient ? { ...this.cam } : shakeCam(this.cam, sx, sy, sh * 0.6)
+    if (this.ambient) {
+      cam.ox += sx
+      cam.oy += sy
+    }
+    const k = dpr * cam.scale
+    c.setTransform(k, 0, 0, k, dpr * cam.ox, dpr * cam.oy)
+    const x0 = -cam.ox / cam.scale
+    const x1 = (this.cw - cam.ox) / cam.scale
+    const y0 = -cam.oy / cam.scale
+    const y1 = (this.ch - cam.oy) / cam.scale
 
     this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
     c.imageSmoothingEnabled = true
@@ -329,6 +412,7 @@ export class Renderer {
   private drawOffscreen(state: GameState, sim: ShotSim | null) {
     const c = this.ctx
     const mark = (x: number, y: number, color: string) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return
       const px = x * this.cam.scale + this.cam.ox
       const py = y * this.cam.scale + this.cam.oy
       if (px >= this.insetLeft - 4 && px <= this.cw - this.insetRight + 4 && py >= this.insetTop - 20) return

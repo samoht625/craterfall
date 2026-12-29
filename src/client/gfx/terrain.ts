@@ -1,6 +1,6 @@
 import type { GameState } from '../../shared/game'
 import { Rng, clamp } from '../../shared/math'
-import { H, SOIL, W, generateTerrain } from '../../shared/terrain'
+import { H, SOIL, W, generateTerrain, worldRect } from '../../shared/terrain'
 import { canvas, hash, mix, noise, rgb, rgba, type Biome, type RGB } from './biome'
 import { GpuTerrain, type Columns } from './terrain-gl'
 import { RasterTerrain } from './terrain-raster'
@@ -42,7 +42,7 @@ function smooth1d(a: Float32Array, r: number, passes = 1): Float32Array {
 const toHex = (c: RGB) => '#' + c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('')
 const tint = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 
-/** Paints the destructible terrain plus decorative extensions beyond the playfield. */
+/** Paints the destructible terrain. Only the scenic backdrop extends past the playfield. */
 export class TerrainLayer {
   private gpu: GpuTerrain | null = GpuTerrain.create()
   private raster: RasterTerrain | null = null
@@ -57,6 +57,7 @@ export class TerrainLayer {
   private tufts: Tuft[] = []
   private props: Prop[] = []
   private data: Uint8Array = new Uint8Array(0)
+  scenic = false
   /** Live top surface per column. */
   readonly surface = new Int16Array(W)
 
@@ -86,7 +87,7 @@ export class TerrainLayer {
     const raw = new Float32Array(n)
     for (let i = 0; i < n; i++) {
       const x = i - PAD_X
-      raw[i] = x >= 0 && x < W ? this.origin[x] : this.extTop(x)
+      raw[i] = x >= 0 && x < W ? this.origin[x] : this.scenic ? this.extTop(x) : this.origin[clamp(x, 0, W - 1)]
     }
     // Remove the one-pixel stair steps of the generated hillside.
     const sm = smooth1d(raw, 3, 2)
@@ -98,17 +99,32 @@ export class TerrainLayer {
       this.cols.data[i * 4 + 1] = bed[i]
     }
     this.refreshCols()
-    if (this.gpu) {
+    const ok = this.onGpu((g) => {
       this.raster = null
-      this.gpu.setup(biome, lightDir, this.seed, sm.slice(PAD_X, PAD_X + W), this.origin, this.cols, (x) => this.smooth[clamp(x, -PAD_X, W + PAD_X - 1) + PAD_X])
-      this.gpu.update(this.data, 0, 0, W - 1, H - 1)
+      g.setup(biome, lightDir, this.seed, sm.slice(PAD_X, PAD_X + W), this.origin, this.cols, (x) => this.smooth[clamp(x, -PAD_X, W + PAD_X - 1) + PAD_X], this.scenic)
+      g.update(this.data, 0, 0, W - 1, H - 1)
       this.updateTop()
-    } else this.useRaster()
+    })
+    if (!ok) this.useRaster()
     this.dress()
   }
 
+  /** Runs GPU work and retires the GPU path if it fails. */
+  private onGpu(fn: (g: GpuTerrain) => void) {
+    const g = this.gpu
+    if (!g) return false
+    try {
+      fn(g)
+      return true
+    } catch (err) {
+      console.warn('Switching to raster terrain', err)
+      this.dispose()
+      return false
+    }
+  }
+
   private useRaster() {
-    this.raster ??= new RasterTerrain()
+    this.raster ??= new RasterTerrain(this.scenic)
     this.raster.setup(this.state!, this.biome, this.lightDir)
   }
 
@@ -131,12 +147,13 @@ export class TerrainLayer {
     const intact = new Float32Array(n).fill(1)
     const cut = new Float32Array(n)
     const d = this.data
-    for (let x = 0; x < W; x++) {
-      const o = this.origin[x]
+    for (let x = this.scenic ? 0 : -PAD_X, end = this.scenic ? W : W + PAD_X; x < end; x++) {
+      const sx = clamp(x, 0, W - 1)
+      const o = this.origin[sx]
       let ok = true
-      for (let k = 0; k < 6 && o + k < H; k++) if (d[(o + k) * W + x] !== SOIL) ok = false
+      for (let k = 0; k < 6 && o + k < H; k++) if (d[(o + k) * W + sx] !== SOIL) ok = false
       intact[x + PAD_X] = ok ? 1 : 0
-      cut[x + PAD_X] = Math.max(0, this.surface[x] - o)
+      cut[x + PAD_X] = Math.max(0, this.surface[sx] - o)
     }
     // Taper the crust off beside a blast.
     const taper = new Float32Array(n)
@@ -151,7 +168,7 @@ export class TerrainLayer {
     for (let i = 0; i < n; i++) {
       const x = i - PAD_X
       const top = this.smooth[i]
-      const floor = Math.max(top, x >= 0 && x < W ? this.surface[x] : top)
+      const floor = Math.max(top, x >= 0 && x < W ? this.surface[x] : this.scenic ? top : this.surface[clamp(x, 0, W - 1)])
       const c = depthCut[i]
       this.cols.data[i * 4 + 2] = integ[i]
       // The wall sits below the old skyline inside a cut and hides behind intact ground.
@@ -161,24 +178,41 @@ export class TerrainLayer {
     for (let i = 0; i < n; i++) this.cols.data[i * 4 + 3] = Math.max(ws[i], this.smooth[i] + 1.5)
   }
 
-  paint(state: GameState, x0: number, y0: number, x1: number, y1: number) {
-    this.state = state
-    this.data = state.terrain.data
-    for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) this.surface[x] = state.terrain.surface(x)
-    this.raster?.paint(state, x0, y0, x1, y1)
-    if (this.gpu) {
-      this.refreshCols()
-      this.gpu.uploadCols()
-      this.gpu.update(this.data, x0, y0, x1, y1)
-      this.updateTop()
+  /** Repaints everything when the state carries a different terrain buffer. */
+  sync(state: GameState) {
+    if (this.data !== state.terrain.data) {
+      state.terrain.dirty = null
+      this.paint(state, 0, 0, W - 1, H - 1)
     }
   }
 
+  paint(state: GameState, x0: number, y0: number, x1: number, y1: number) {
+    // A new buffer, as after a resync, replaces the whole field.
+    const r = state.terrain.data !== this.data ? { x0: 0, y0: 0, x1: W - 1, y1: H - 1 } : worldRect(x0, y0, x1, y1)
+    this.state = state
+    this.data = state.terrain.data
+    if (!r || this.data.length !== W * H) return
+    ;({ x0, y0, x1, y1 } = r)
+    for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) this.surface[x] = state.terrain.surface(x)
+    this.raster?.paint(state, x0, y0, x1, y1)
+    this.onGpu((g) => {
+      g.update(this.data, x0, y0, x1, y1)
+      this.refreshCols()
+      g.uploadCols()
+      this.updateTop()
+    })
+  }
+
   draw(c: CanvasRenderingContext2D, view: { x0: number; x1: number; y1: number }) {
+    if (!this.state) return
     if (this.gpu && !this.gpu.lost) {
-      this.raster = null
-      this.gpu.draw(c)
-      return
+      c.save()
+      const ok = this.onGpu((g) => g.draw(c))
+      c.restore()
+      if (ok && !this.gpu?.lost) {
+        this.raster = null
+        return
+      }
     }
     if (!this.raster) this.useRaster()
     this.raster!.draw(c, view)
@@ -230,6 +264,10 @@ export class TerrainLayer {
         s: (small ? 0.95 : 1.1) * rng.range(0.75, 1.2) * (l > 7 ? 0.8 : 1),
         k: rng.next(),
       })
+    }
+    if (!this.scenic) {
+      this.tufts = this.tufts.filter((t) => t.x >= 0 && t.x < W)
+      this.props = this.props.filter((p) => p.x >= 0 && p.x < W)
     }
   }
 

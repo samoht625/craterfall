@@ -93,7 +93,10 @@ export class OnlineSession {
     }
     this.match = new MatchController(s, null, {
       seat: this.seat,
-      fire: (shot, shots) => this.send({ t: 'fire', shot, shots }),
+      fire: (shot, shots) => {
+        if (this.ws?.readyState !== WebSocket.OPEN) return this.match?.reject('Reconnecting. Try again in a moment.')
+        this.send({ t: 'fire', shot, shots })
+      },
       move: (dir, shots) => this.send({ t: 'move', dir, shots }),
       aim: (angle, power, weapon) => this.send({ t: 'aim', angle, power, weapon }),
     })

@@ -153,6 +153,9 @@ export class Fx {
     this.embers = []
     this.fields = []
     this.flash = 0
+    this.shake = 0
+    this.recoil = [0, 0]
+    this.hit = [0, 0]
     const d = biome.dirt
     this.dust = [3, 4].map((i) => puffSprite(i, [Math.min(255, d[0] + 70), Math.min(255, d[1] + 60), Math.min(255, d[2] + 50)], [d[0] * 0.45, d[1] * 0.45, d[2] * 0.45]))
     this.trails.clear()
@@ -207,7 +210,10 @@ export class Fx {
   }
 
   handle(events: SimEvent[]) {
+    if (!this.biome) return
     for (const e of events) {
+      if ('x' in e && !Number.isFinite(e.x + e.y)) continue
+      if ('r' in e && !(e.r >= 0 && Number.isFinite(e.r))) continue
       switch (e.type) {
         case 'fire': {
           this.def = weapon(e.weapon)
@@ -244,7 +250,7 @@ export class Fx {
           if (last) {
             last.points += e.points
             last.life = 80
-          } else this.popups.push({ x: e.x, y: e.y - 10, points: e.points, life: 80, tank: e.tank })
+          } else if (this.popups.length < 8) this.popups.push({ x: e.x, y: e.y - 10, points: e.points, life: 80, tank: e.tank })
           for (let i = 0; i < 6; i++) this.add('spark', e.x, e.y + 12, rnd(-3, 3), rnd(-3, 0), 16, 1.2, e.points > 0 ? '#ffe08a' : '#ff6b6b', 0.1)
           break
         }
@@ -273,6 +279,7 @@ export class Fx {
           break
         }
         case 'web':
+          if (this.webs.length > 16) this.webs.shift()
           this.webs.push({ x: e.x, y: e.y, r: e.r, life: 60 })
           this.fireworks(e.x, e.y, 30, '#e2e8f0')
           break

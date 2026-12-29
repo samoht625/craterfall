@@ -181,20 +181,35 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     let raf = 0
     let last = performance.now()
     let acc = 0
+    let errors = 0
+    const guard = (fn: () => void) => {
+      try {
+        fn()
+      } catch (err) {
+        if (errors++ < 5) console.error(err)
+      }
+    }
     const loop = (now: number) => {
-      acc = Math.min(acc + now - last, 100)
+      // Queue the next frame first so one failed frame cannot freeze the match.
+      raf = requestAnimationFrame(loop)
+      const step = 1000 / 60
+      const dt = now > last ? Math.min(now - last, 100) : 0
       last = now
-      while (acc >= 1000 / 60) {
-        acc -= 1000 / 60
+      acc = Math.min(acc + dt, 100)
+      guard(() => r.prepare(ctl.state))
+      while (acc >= step) {
+        acc -= step
         const sim = ctl.tick()
         if (sim && sim.events.length) {
           const evs = sim.events.splice(0)
-          r.handle(evs)
+          guard(() => {
+            r.prepare(ctl.state)
+            r.handle(evs)
+          })
           if (evs.some((e) => e.type === 'score')) ctl.changed()
         }
       }
-      r.frame({ state: ctl.state, sim: ctl.sim, aim: { angle: ctl.angle, power: ctl.power }, showArc: ctl.canAct || dragging.current, weapon: ctl.weapon })
-      raf = requestAnimationFrame(loop)
+      guard(() => r.frame({ state: ctl.state, sim: ctl.sim, aim: { angle: ctl.angle, power: ctl.power }, showArc: ctl.canAct || dragging.current, weapon: ctl.weapon }, dt / step))
     }
     raf = requestAnimationFrame(loop)
     ctl.resume()
