@@ -367,18 +367,13 @@ input[type='text'] {
   }
 
   .wicon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: block;
     flex-shrink: 0;
-    border-radius: 22%;
-    background:
-      radial-gradient(circle at 35% 20%, color-mix(in srgb, var(--c) 38%, transparent), transparent 70%),
-      linear-gradient(180deg, color-mix(in srgb, var(--c) 16%, #141a24), #0c1017);
-    border: 1px solid color-mix(in srgb, var(--c) 50%, #000);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.15),
-      0 1px 2px rgba(0, 0, 0, 0.6);
+    max-width: none;
+    border-radius: 11%;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+    user-select: none;
+    pointer-events: none;
   }
 
   .pill {
@@ -1664,12 +1659,7 @@ button.wrow[aria-disabled='true'] {
   .lslot-in .wicon {
     width: 12px !important;
     height: 12px !important;
-    border: 0;
-    background: var(--c) !important;
-    border-radius: 2px;
-  }
-  .lslot-in .wicon svg {
-    display: none;
+    box-shadow: none;
   }
   .lslot-hint {
     font-size: 9px;
@@ -1748,10 +1738,6 @@ button.wrow[aria-disabled='true'] {
     width: 14px !important;
     height: 14px !important;
   }
-  .lslot-in .wicon svg {
-    width: 10px;
-    height: 10px;
-  }
   .lslot-n,
   .lslot-hint {
     display: none;
@@ -1766,10 +1752,6 @@ button.wrow[aria-disabled='true'] {
   .shop-foot .wdetail .wicon {
     width: 32px !important;
     height: 32px !important;
-  }
-  .shop-foot .wdetail .wicon svg {
-    width: 22px;
-    height: 22px;
   }
   .shop-foot .wdetail p {
     -webkit-line-clamp: 1;
@@ -2270,11 +2252,10 @@ button.wrow[aria-disabled='true'] {
   flex: 1 1 0;
   display: grid;
   place-items: center;
-  height: 24px;
+  height: 26px;
   max-width: 44px;
-  border-radius: 3px;
-  color: var(--w);
-  opacity: 0.6;
+  border-radius: 4px;
+  opacity: 0.82;
 }
 .rack button:hover:not([aria-disabled='true']) {
   opacity: 1;
@@ -2282,8 +2263,8 @@ button.wrow[aria-disabled='true'] {
 }
 .rack button.on {
   opacity: 1;
-  background: color-mix(in srgb, var(--w) 25%, transparent);
-  box-shadow: inset 0 0 0 1px var(--w);
+  background: color-mix(in srgb, var(--w) 40%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--w);
 }
 .rack button[aria-disabled='true'] {
   opacity: 0.3;
@@ -3036,10 +3017,6 @@ button.wrow[aria-disabled='true'] {
     width: 20px !important;
     height: 20px !important;
   }
-  .lslot-in .wicon svg {
-    width: 14px;
-    height: 14px;
-  }
   .lslot-hint {
     font-size: 10px;
   }
@@ -3076,10 +3053,6 @@ button.wrow[aria-disabled='true'] {
   .shop-foot .wicon {
     width: 40px !important;
     height: 40px !important;
-  }
-  .shop-foot .wicon svg {
-    width: 26px;
-    height: 26px;
   }
   .shop-foot .wdetail p {
     -webkit-line-clamp: 1;
@@ -3185,10 +3158,6 @@ button.wrow[aria-disabled='true'] {
   .arsenal-foot .wicon {
     width: 40px !important;
     height: 40px !important;
-  }
-  .arsenal-foot .wicon svg {
-    width: 26px;
-    height: 26px;
   }
   .arsenal-foot .wstats > span {
     min-width: 44px;
@@ -3459,10 +3428,6 @@ button.wrow[aria-disabled='true'] {
     width: 24px !important;
     height: 24px !important;
   }
-  .stock-list .wrow > .wicon svg {
-    width: 16px;
-    height: 16px;
-  }
   .stock-list .taken-mark {
     width: 24px;
     height: 24px;
@@ -3616,10 +3581,6 @@ button.wrow[aria-disabled='true'] {
   .shop-foot .wdetail .wicon {
     width: 38px !important;
     height: 38px !important;
-  }
-  .shop-foot .wdetail .wicon svg {
-    width: 24px;
-    height: 24px;
   }
   .shop-foot .wdetail p {
     -webkit-line-clamp: 1;
@@ -4238,6 +4199,13 @@ button[aria-disabled='true'] {
   .shop.touchy .shop-card > .wcard {
     height: 100%;
   }
+  .shop.touchy .shop-card .wcard-head {
+    gap: 12px;
+  }
+  .shop.touchy .shop-card .wcard-head .wicon {
+    width: 72px !important;
+    height: 72px !important;
+  }
   .shop.touchy .shop-card .wcard-body {
     flex: 1;
     gap: 12px;
@@ -4289,12 +4257,8 @@ button[aria-disabled='true'] {
     gap: 3px;
   }
   .shop.touchy .lslot-in .wicon {
-    width: 12px !important;
-    height: 12px !important;
-  }
-  .shop.touchy .lslot-in .wicon svg {
-    width: 10px;
-    height: 10px;
+    width: 15px !important;
+    height: 15px !important;
   }
   .shop.touchy .shop-foot > .shop-actions {
     grid-column: 1;
@@ -4337,6 +4301,13 @@ button[aria-disabled='true'] {
   }
   .shop.touchy .shop-card > .wcard {
     height: 100%;
+  }
+  .shop.touchy .shop-card .wcard-head {
+    gap: 12px;
+  }
+  .shop.touchy .shop-card .wcard-head .wicon {
+    width: 72px !important;
+    height: 72px !important;
   }
   .shop.touchy .shop-card .wcard-body {
     flex: 1;
@@ -4476,4 +4447,42 @@ button[aria-disabled='true'] {
   [data-layout='base'] .cue-hint {
     display: none;
   }
+}
+
+/* Wide screens show the Arsenal as a grid of weapon tiles. */
+@media (min-width: 900px) and (pointer: fine) {
+  [data-layout='base'] .arsenal {
+    width: min(1080px, 100%);
+  }
+  [data-layout='base'] .arsenal-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    align-content: start;
+    grid-auto-rows: minmax(50px, auto);
+    gap: 5px;
+  }
+  [data-layout='base'] .arsenal-list > p {
+    grid-column: 1 / -1;
+  }
+  [data-layout='base'] .arsenal-list .wrow {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 50px;
+  }
+  [data-layout='base'] .arsenal-list .wrow-cat {
+    display: none;
+  }
+}
+@media (min-width: 1000px) and (min-height: 760px) {
+  [data-layout='base'] .stock-list .wrow > .wicon {
+    width: 38px !important;
+    height: 38px !important;
+  }
+  [data-layout='base'] .lslot-in .wicon {
+    width: 30px !important;
+    height: 30px !important;
+  }
+}
+[data-layout='book']:not([data-short]) .stock-list .wrow > .wicon {
+  width: 36px !important;
+  height: 36px !important;
 }

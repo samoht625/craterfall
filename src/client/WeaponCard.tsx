@@ -66,7 +66,7 @@ export function WeaponCard({ id, action, onClose, footer }: { id: string; action
   return (
     <div className={`wcard ${action || onClose ? 'docked' : ''}`} role="region" aria-label={`${d.name} details`} data-testid="weapon-card" style={{ ['--c' as string]: iconColor(id) } as CSSProperties}>
       <div className="wcard-head">
-        <WeaponIcon id={id} size={40} />
+        <WeaponIcon id={id} size={52} />
         <div className="min-w-0 flex-1">
           <div className="head truncate text-[15px] text-white">{d.name}</div>
           <div className="mt-1 flex flex-wrap gap-1.5">
