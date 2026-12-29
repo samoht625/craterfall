@@ -11,8 +11,8 @@ const PATHS = {
   plus: <path d="M12 5v14M5 12h14" />,
   left: <path d="M16 5L6 12l10 7z" fill="currentColor" />,
   right: <path d="M8 5l10 7-10 7z" fill="currentColor" />,
-  turnLeft: <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4v5h5" />,
-  turnRight: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9M19.5 4v5h-5" />,
+  turnLeft: <path d="M11.62 19.77A7.8 7.8 0 1 0 4.77 9.98M2.17 5.48L4.77 9.98L9.27 7.38" />,
+  turnRight: <path d="M12.38 19.77A7.8 7.8 0 1 1 19.23 9.98M21.83 5.48L19.23 9.98L14.73 7.38" />,
   tank: (
     <>
       <rect x="3" y="14" width="18" height="6" rx="3" />
