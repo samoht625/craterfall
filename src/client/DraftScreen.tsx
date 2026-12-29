@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
-import { VOLLEYS, type Draft } from '../shared/game'
+import { VOLLEYS, teamPairFor, type Draft, type MatchOptions } from '../shared/game'
 import { arsenal, weapon } from '../shared/weapons'
 import { ArsenalBrowser, WeaponRow } from './Arsenal'
 import { CATEGORIES, category, iconColor } from './armory'
 import { audio } from './audio'
+import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
 import { TEAM } from './renderer'
 import { MuteButton, TankPortrait, WeaponDetail } from './ui'
@@ -59,11 +60,14 @@ interface Props {
   onRandom: () => void
   onExit: () => void
   status?: string
-  packs?: string[]
+  options: MatchOptions
   onRestock?: () => void
 }
 
-export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, status, packs, onRestock }: Props) {
+export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, status, options, onRestock }: Props) {
+  const packs = options.packs
+  setTeamPair(teamPairFor(draft.seed, options))
+
   const [focus, setFocus] = useState('')
   const [catalog, setCatalog] = useState(false)
   const color = TEAM[draft.turn]

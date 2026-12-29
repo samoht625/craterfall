@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { aiShot, solveAim } from '../src/shared/ai'
-import { DEFAULT_OPTIONS, MAX_MOVES, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, isBuried, moveTank, restore, snapshot, stateHash, tankCenter, validateShot, winner, type GameState } from '../src/shared/game'
+import { BIOME_THEMES, DEFAULT_OPTIONS, MAX_MOVES, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, isBuried, moveTank, restore, sanitizeOptions, snapshot, stateHash, tankCenter, themeFor, validateShot, winner, type GameState } from '../src/shared/game'
 import { Rng } from '../src/shared/math'
 import { ShotSim, playShot } from '../src/shared/sim'
-import { EMPTY, H, TERRAIN_PRESETS, W, generateTerrain } from '../src/shared/terrain'
+import { EMPTY, H, TERRAIN_PRESETS, TERRAIN_PROFILES, W, generateTerrain, terrainProfile } from '../src/shared/terrain'
 import { ORIGINAL_WEAPONS, PACKS, WEAPONS, packWeapons, weapon } from '../src/shared/weapons'
 
-const flats = { ...DEFAULT_OPTIONS, terrain: 'flats' as const }
+const flats = { ...DEFAULT_OPTIONS, terrain: 'flats' as const, randomWind: false, variety: false }
 
 function game(seed = 42, opts = flats): GameState {
   const d = createDraft(seed)
@@ -237,5 +237,50 @@ describe('weapons', () => {
     const sim = playShot(s, { weapon: 'dirt-mover', angle: 90, power: 100 })
     expect(sim.total).toBe(0)
     expect(isBuried(s, 0)).toBe(false)
+  })
+})
+
+describe('random match defaults', () => {
+  it('rolls fresh terrain, background, wind, sides and weapons', () => {
+    expect(DEFAULT_OPTIONS.terrain).toBe('random')
+    expect(DEFAULT_OPTIONS.theme).toBe('auto')
+    const profiles = new Set<string>()
+    const themes = new Set<string>()
+    const winds = new Set<boolean>()
+    const sides = new Set<boolean>()
+    const packs = new Set<string>()
+    let seed = 1
+    let n = 1
+    for (let k = 0; k < 80; k++) {
+      const prev = seed
+      seed = freshSeed(DEFAULT_OPTIONS, () => (n += 7919), prev)
+      expect(terrainProfile('random', seed)).not.toBe(terrainProfile('random', prev))
+      expect(themeFor(seed, 'auto')).not.toBe(themeFor(prev, 'auto'))
+      profiles.add(terrainProfile('random', seed))
+      themes.add(themeFor(seed, DEFAULT_OPTIONS.theme))
+      const d = createDraft(seed, DEFAULT_OPTIONS.packs)
+      for (const id of d.pool) packs.add(weapon(id).pack)
+      draftRandom(d)
+      const s = createGame(seed, DEFAULT_OPTIONS, ['A', 'B'], d.picks)
+      winds.add(s.options.wind)
+      sides.add(s.tanks[0].x > s.tanks[1].x)
+      for (const t of s.tanks) expect(t.angle < 90).toBe(t.x < W / 2)
+      expect(stateHash(restore(snapshot(s)))).toBe(stateHash(s))
+    }
+    expect(profiles.size).toBe(TERRAIN_PROFILES.length)
+    expect(themes.size).toBe(BIOME_THEMES.length)
+    expect(winds.size).toBe(2)
+    expect(sides.size).toBe(2)
+    expect(packs.size).toBe(PACKS.length)
+  })
+
+  it('keeps explicit choices', () => {
+    const o = sanitizeOptions({ ...DEFAULT_OPTIONS, terrain: 'valley', theme: 'arctic', randomWind: false, wind: false, variety: false, packs: ['original'] })
+    expect(o).toMatchObject({ terrain: 'valley', theme: 'arctic', wind: false, packs: ['original'] })
+    const s = createGame(3, o, ['A', 'B'], [[], []])
+    expect(s.tanks[0].x).toBeLessThan(s.tanks[1].x)
+    expect(s.wind).toBe(0)
+    expect(themeFor(3, o.theme)).toBe('arctic')
+    expect(s.terrain.data).toEqual(generateTerrain('valley', new Rng(3)).data)
   })
 })

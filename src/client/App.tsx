@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { aiDraftPick } from '../shared/ai'
-import { DEFAULT_OPTIONS, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, sanitizeOptions, type Draft, type MatchOptions } from '../shared/game'
+import { DEFAULT_OPTIONS, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, sanitizeOptions, type Draft, type MatchOptions } from '../shared/game'
 import { Rng } from '../shared/math'
 import { cleanCode, cleanName } from '../shared/protocol'
 import { WEAPONS } from '../shared/weapons'
@@ -11,9 +11,10 @@ import { Backdrop } from './Backdrop'
 import { Battle } from './Battle'
 import { MatchController } from './controller'
 import { DraftScreen } from './DraftScreen'
+import { setTeamPair } from './gfx/biome'
 import { Icon, type IconName } from './icons'
 import { OnlineSession } from './online'
-import { OptionsPanel, OptionsSummary, PackPicker, Slider, themeName } from './Options'
+import { FieldPicker, OptionsPanel, OptionsSummary, PackPicker, RandomPick, Slider, windName } from './Options'
 import { TEAM } from './renderer'
 import { MuteButton, TankPortrait } from './ui'
 
@@ -36,6 +37,8 @@ function savedPacks(): MatchOptions {
 }
 
 const newSeed = () => (Math.random() * 2 ** 31) >>> 0 || 1
+let lastSeed: number | undefined
+const matchSeed = (o: MatchOptions) => (lastSeed = freshSeed(o, newSeed, lastSeed))
 
 function track(event: string, data?: Record<string, string | number | boolean>) {
   try {
@@ -91,12 +94,13 @@ export function App() {
   const startLocal = (m: Mode, quick: boolean) => {
     audio.play('click')
     track('new-game', { mode: m, quick })
-    setScreen({ kind: 'local', mode: m, options, level, quick, seed: newSeed() })
+    setScreen({ kind: 'local', mode: m, options, level, quick, seed: matchSeed(options) })
   }
 
   switch (screen.kind) {
     case 'menu': {
       const cur = MODES.find((m) => m.id === mode)!
+      setTeamPair(0)
       return (
         <div className="relative h-full overflow-hidden">
           <Backdrop theme={options.theme ?? 'auto'} hero />
@@ -209,8 +213,8 @@ export function App() {
           {...screen}
           name={cleanName(name, 'Player 1')}
           onExit={home}
-          onRematch={(loadouts) => setScreen({ ...screen, seed: newSeed(), loadouts })}
-          onNewDraft={() => setScreen({ ...screen, seed: newSeed(), quick: false, loadouts: undefined })}
+          onRematch={(loadouts) => setScreen({ ...screen, seed: matchSeed(screen.options), loadouts })}
+          onNewDraft={() => setScreen({ ...screen, seed: matchSeed(screen.options), quick: false, loadouts: undefined })}
         />
       )
     case 'online':
@@ -222,9 +226,10 @@ export function App() {
   }
 }
 
-/** Collapsible battlefield and arsenal settings. */
+/** Battlefield choices, with collapsible weather and arsenal settings. */
 function MatchSettings({ options, setOptions }: { options: MatchOptions; setOptions: (o: MatchOptions) => void }) {
   const [open, setOpen] = useState<'field' | 'packs' | null>(null)
+  const packs = packsLabel(options.packs)
   const row = (id: 'field' | 'packs', icon: IconName, label: string, value: ReactNode) => (
     <button type="button" className="setting-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
       <Icon name={icon} size={16} className="shrink-0 text-slate-400" />
@@ -235,13 +240,14 @@ function MatchSettings({ options, setOptions }: { options: MatchOptions; setOpti
   )
   return (
     <div className="well divide-y divide-white/6 overflow-hidden">
-      {row('field', 'mountain', 'Battlefield', <><span className="capitalize">{options.terrain}</span> · {themeName(options.theme)} · {options.wind ? `Wind ${options.windSpeed}` : 'No wind'}</>)}
+      <FieldPicker value={options} onChange={setOptions} />
+      {row('field', 'wind', 'Wind & sides', options.randomWind && options.variety ? <RandomPick /> : <>{windName(options)} · {options.variety ? 'Random sides' : 'Fixed sides'}</>)}
       {open === 'field' && (
         <div className="setting-panel fade p-3">
           <OptionsPanel value={options} onChange={setOptions} compact />
         </div>
       )}
-      {row('packs', 'crate', 'Weapons', <>{packsLabel(options.packs)} · <span className="num">{arsenalSize(options.packs)}</span></>)}
+      {row('packs', 'crate', 'Weapons', <>{packs === 'Random' ? <RandomPick /> : packs} · <span className="num">{arsenalSize(options.packs)}</span></>)}
       {open === 'packs' && (
         <div className="setting-panel fade p-3">
           <PackPicker value={options} onChange={setOptions} />
@@ -270,7 +276,7 @@ function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
   )
 }
 
-function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; name: string; loadouts?: [string[], string[]]; onExit: () => void; onRematch: (l: [string[], string[]]) => void; onNewDraft: () => void }) {
+function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; name: string; loadouts?: [string[], string[]]; onExit: () => void; onRematch: (l?: [string[], string[]]) => void; onNewDraft: () => void }) {
   const names: [string, string] = [name, mode === 'cpu' ? `CPU ${level}` : mode === 'practice' ? 'Target' : 'Player 2']
   const [draft, setDraft] = useState<Draft>(() => {
     const d = createDraft(seed, options.packs)
@@ -280,6 +286,8 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
     } else if (quick) draftRandom(d)
     return d
   })
+  // Loadouts nobody hand-picked are rolled again on a rematch.
+  const autoLoadout = useRef(quick && !loadouts)
   const [, bump] = useReducer((n: number) => n + 1, 0)
   const rng = useMemo(() => new Rng(seed + 1), [seed])
   const done = mode === 'practice' || draftDone(draft)
@@ -296,7 +304,9 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
   const ctl = useMemo(() => {
     if (!done) return null
     const state = createGame(seed, options, names, draft.picks, mode === 'practice')
-    return new MatchController(state, mode === 'cpu' ? level : null)
+    const c = new MatchController(state, mode === 'cpu' ? level : null)
+    if (mode === 'practice') c.weapon = new Rng(seed).pick(state.tanks[0].weapons)
+    return c
   }, [done])
 
   if (!ctl)
@@ -310,11 +320,12 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
           bump()
         }}
         onRandom={() => {
+          autoLoadout.current = draft.picks[0].length + draft.picks[1].length === 0
           draftRandom(draft)
           bump()
         }}
         onExit={onExit}
-        packs={options.packs}
+        options={options}
         onRestock={draft.picks[0].length + draft.picks[1].length === 0 ? () => setDraft({ ...createDraft(newSeed(), options.packs), seed }) : undefined}
       />
     )
@@ -322,7 +333,7 @@ function LocalMatch({ mode, options, level, quick, seed, name, loadouts, onExit,
     <Battle
       ctl={ctl}
       onExit={onExit}
-      onRematch={() => onRematch(draft.picks)}
+      onRematch={() => onRematch(autoLoadout.current ? undefined : draft.picks)}
       onNewDraft={onNewDraft}
       onReset={
         mode === 'practice'
@@ -413,7 +424,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
         onPick={(weapon) => session.send({ t: 'pick', weapon })}
         onRandom={() => session.send({ t: 'random' })}
         onExit={onExit}
-        packs={room.options.packs}
+        options={room.options}
       />
     )
 
@@ -432,6 +443,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
     )
   }
 
+  setTeamPair(0)
   const link = `${location.origin}/?room=${room.code}`
   const host = session.seat === 0
   const copy = async () => {

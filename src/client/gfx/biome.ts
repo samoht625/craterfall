@@ -31,6 +31,8 @@ export interface Biome {
   mote: string
   moteKind: 'leaf' | 'dust' | 'snow' | 'firefly'
   swatch: string
+  /** Loosen the fixed sky layout for a randomized background. */
+  vary?: boolean
 }
 
 export const BIOMES: Record<BiomeId, Biome> = {
@@ -250,8 +252,47 @@ export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderin
   return [c, c.getContext('2d')!]
 }
 
-export const TEAM = ['#ff7a45', '#3fb8ff']
-export const TEAM_PAL = [
-  { base: '#f2683a', light: '#ffb36b', spec: '#ffe0b0', dark: '#a8361f', deep: '#5c1c16', trim: '#ffd27a' },
-  { base: '#2f8cf0', light: '#6fd3ff', spec: '#d2f4ff', dark: '#1b4fa8', deep: '#0f2558', trim: '#9ff0ff' },
+interface TankPal {
+  base: string
+  light: string
+  spec: string
+  dark: string
+  deep: string
+  trim: string
+}
+
+function tankPal(c: string): TankPal {
+  return { base: mix(c, '#000000', 0.08), light: mix(c, '#ffffff', 0.35), spec: mix(c, '#ffffff', 0.75), dark: mix(c, '#140c24', 0.4), deep: mix(c, '#0c0814', 0.68), trim: mix(c, '#ffffff', 0.55) }
+}
+
+/** Contrasting, readable tank color pairs. The first is the classic pair. */
+const TEAM_SETS: { colors: [string, string]; pals: [TankPal, TankPal] }[] = [
+  {
+    colors: ['#ff7a45', '#3fb8ff'],
+    pals: [
+      { base: '#f2683a', light: '#ffb36b', spec: '#ffe0b0', dark: '#a8361f', deep: '#5c1c16', trim: '#ffd27a' },
+      { base: '#2f8cf0', light: '#6fd3ff', spec: '#d2f4ff', dark: '#1b4fa8', deep: '#0f2558', trim: '#9ff0ff' },
+    ],
+  },
+  ...(
+    [
+      ['#ffc83d', '#b47cff'],
+      ['#ff4d6d', '#2ee6c5'],
+      ['#3fb8ff', '#ff7a45'],
+      ['#ff6ad5', '#5cd6ff'],
+    ] as [string, string][]
+  ).map((colors) => ({ colors, pals: [tankPal(colors[0]), tankPal(colors[1])] as [TankPal, TankPal] })),
 ]
+
+/** Colors of the two players in the match on screen. */
+export const TEAM = [...TEAM_SETS[0].colors]
+export const TEAM_PAL = [...TEAM_SETS[0].pals]
+
+/** Switch the shared player colors to one of the pairs. */
+export function setTeamPair(i: number) {
+  const set = TEAM_SETS[i] ?? TEAM_SETS[0]
+  for (let k = 0; k < 2; k++) {
+    TEAM[k] = set.colors[k]
+    TEAM_PAL[k] = set.pals[k]
+  }
+}
