@@ -2127,21 +2127,18 @@ button.wrow[aria-disabled='true'] {
 .turn-pair > .step {
   width: auto;
   height: 44px;
-  gap: 5px;
-  padding: 0 6px;
+  padding: 0;
   border-radius: 7px;
-  font-size: 13px;
-  font-weight: 700;
   color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, var(--c) 58%, #3c4452), color-mix(in srgb, var(--c) 28%, #1d222b));
   border-color: color-mix(in srgb, var(--c) 35%, #000);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
     0 3px 0 #0b0e13;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 .turn-pair > .step svg {
   flex-shrink: 0;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6));
 }
 .turn-pair > .step:hover:not(:disabled) {
   background: linear-gradient(180deg, color-mix(in srgb, var(--c) 68%, #4c5566), color-mix(in srgb, var(--c) 36%, #272d38));
@@ -2545,10 +2542,6 @@ button.wrow[aria-disabled='true'] {
   .inst-angle .inst-col {
     width: auto;
   }
-  .turn-pair > .step {
-    padding: 0 3px;
-    gap: 3px;
-  }
 }
 @media (min-width: 700px) and (max-width: 960px) and (min-height: 501px) {
   .console-grid {
@@ -2576,14 +2569,6 @@ button.wrow[aria-disabled='true'] {
   }
   .turn-pair {
     gap: 4px;
-  }
-  .turn-pair > .step {
-    flex-direction: column;
-    gap: 1px;
-    font-size: 11px;
-  }
-  .turn-pair > .step:last-child {
-    flex-direction: column-reverse;
   }
   .move-label svg {
     display: none;
@@ -2702,19 +2687,12 @@ button.wrow[aria-disabled='true'] {
     gap: 6px;
     padding-bottom: 3px;
   }
-  .turn-pair > .step,
-  .turn-pair > .step:last-child {
+  .turn-pair > .step {
     height: auto;
-    flex-direction: column;
-    gap: 4px;
-    padding: 0 2px;
-  }
-  .turn-pair > .step:last-child {
-    flex-direction: column-reverse;
   }
   .turn-pair > .step svg {
-    width: 20px;
-    height: 20px;
+    width: 26px;
+    height: 26px;
   }
   .inst-move {
     align-self: center;
@@ -2865,17 +2843,13 @@ button.wrow[aria-disabled='true'] {
     gap: 4px;
     padding-bottom: 2px;
   }
-  .turn-pair > .step,
-  .turn-pair > .step:last-child {
+  .turn-pair > .step {
+    min-width: 40px;
     height: 26px;
-    padding: 0 3px;
-    flex-direction: row;
-    gap: 2px;
-    font-size: 10px;
   }
   .turn-pair > .step svg {
-    width: 12px;
-    height: 12px;
+    width: 15px;
+    height: 15px;
   }
   .inst-power {
     gap: 2px;
@@ -2943,14 +2917,9 @@ button.wrow[aria-disabled='true'] {
   .angle-val {
     font-size: clamp(19px, 5vw, 22px);
   }
-  .turn-pair > .step,
-  .turn-pair > .step:last-child {
-    gap: 2px;
-    font-size: 12px;
-  }
   .turn-pair > .step svg {
-    width: 17px;
-    height: 17px;
+    width: 24px;
+    height: 24px;
   }
   .move-step {
     width: 24px;
@@ -3604,9 +3573,6 @@ button.wrow[aria-disabled='true'] {
   .turn-pair {
     gap: 6px;
   }
-  .turn-pair > .step {
-    flex-direction: column;
-  }
   .inst-move {
     position: static;
     align-self: center;
@@ -3672,20 +3638,13 @@ button.wrow[aria-disabled='true'] {
     width: auto;
     height: 30px;
   }
-  .turn-pair > .step,
-  .turn-pair > .step:last-child {
+  .turn-pair > .step {
     width: auto;
     height: 44px;
-    gap: 2px;
-    padding: 0 2px;
-    font-size: 11.5px;
-  }
-  .turn-pair > .step:last-child {
-    flex-direction: column-reverse;
   }
   .turn-pair > .step svg {
-    width: 17px;
-    height: 17px;
+    width: 22px;
+    height: 22px;
   }
   .power-gauge,
   .power-gauge input[type='range'],
@@ -3770,8 +3729,7 @@ button.wrow[aria-disabled='true'] {
   .angle-readout {
     justify-content: center;
   }
-  .turn-pair > .step,
-  .turn-pair > .step:last-child {
+  .turn-pair > .step {
     height: 40px;
   }
   .inst-power {
@@ -3815,8 +3773,7 @@ button.wrow[aria-disabled='true'] {
   [data-layout='book'] .move-label svg {
     display: none;
   }
-  [data-layout='book'] .turn-pair > .step,
-  [data-layout='book'] .turn-pair > .step:last-child {
+  [data-layout='book'] .turn-pair > .step {
     height: 40px;
   }
 }
@@ -4096,16 +4053,13 @@ button.wrow[aria-disabled='true'] {
   .turn-pair {
     gap: 4px;
   }
-  .turn-pair > .step,
-  .turn-pair > .step:last-child {
+  .turn-pair > .step {
     width: auto;
     height: 42px;
-    gap: 2px;
-    font-size: 11px;
   }
   .turn-pair > .step svg {
-    width: 15px;
-    height: 15px;
+    width: 20px;
+    height: 20px;
   }
   .inst-power .power-row > .step {
     height: 34px;
