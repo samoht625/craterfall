@@ -2777,10 +2777,6 @@ button.wrow[aria-disabled='true'] {
   .turn-pair > .step {
     height: auto;
   }
-  .turn-pair > .step svg {
-    width: 26px;
-    height: 26px;
-  }
   .inst-move {
     align-self: center;
     justify-self: stretch;
@@ -2935,8 +2931,8 @@ button.wrow[aria-disabled='true'] {
     height: 26px;
   }
   .turn-pair > .step svg {
-    width: 15px;
-    height: 15px;
+    width: 20px;
+    height: 20px;
   }
   .inst-power {
     gap: 2px;
@@ -3003,10 +2999,6 @@ button.wrow[aria-disabled='true'] {
   }
   .angle-val {
     font-size: clamp(19px, 5vw, 22px);
-  }
-  .turn-pair > .step svg {
-    width: 24px;
-    height: 24px;
   }
   .move-step {
     width: 24px;
