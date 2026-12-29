@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
 import { MAX_MOVES, VOLLEYS, isBuried, pivot, sidesSwapped, teamPairFor, winner } from '../shared/game'
 import { weapon } from '../shared/weapons'
 import { ArsenalBrowser, EquipCard, WeaponRow } from './Arsenal'
@@ -6,6 +6,7 @@ import { iconColor } from './armory'
 import type { MatchController } from './controller'
 import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
+import { PowerControl } from './PowerControl'
 import { Renderer, TEAM } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { onViewport, viewport } from './viewport'
@@ -113,17 +114,6 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
       <circle cx="50" cy="50" r="9" fill="#4a5363" stroke="#05080d" strokeWidth="2" />
       <circle cx="50" cy="50" r="4.5" fill={color} />
     </svg>
-  )
-}
-
-function PowerGauge({ power, color, disabled, onChange }: { power: number; color: string; disabled: boolean; onChange: (p: number) => void }) {
-  return (
-    <div className={`power-gauge ${disabled ? 'off' : ''}`} style={{ '--p': power / 100, '--c': color } as CSSProperties}>
-      <div className="power-track">
-        <div className="power-fill" />
-      </div>
-      <input aria-label="Power" type="range" min={0} max={100} value={power} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
-    </div>
   )
 }
 
@@ -438,21 +428,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
             </div>
           </div>
 
-          <div className="inst inst-power" style={{ gridArea: 'power' }}>
-            <div className="readout">
-              <span className="lbl">Power</span>
-              <span className="val num">{ctl.power}</span>
-            </div>
-            <div className="power-row">
-              <Repeat label="Less power" disabled={!can} onStep={() => ctl.setAim(ctl.angle, ctl.power - 1)}>
-                <Icon name="minus" size={13} stroke={3} />
-              </Repeat>
-              <PowerGauge power={ctl.power} color={team} disabled={!can} onChange={(p) => ctl.setAim(ctl.angle, p)} />
-              <Repeat label="More power" disabled={!can} onStep={() => ctl.setAim(ctl.angle, ctl.power + 1)}>
-                <Icon name="plus" size={13} stroke={3} />
-              </Repeat>
-            </div>
-          </div>
+          <PowerControl power={ctl.power} disabled={!can} onStep={(d) => ctl.setAim(ctl.angle, ctl.power + d)} onChange={(p) => ctl.setAim(ctl.angle, p)} />
 
           <div className="fire-bay" style={{ gridArea: 'fire' }}>
             <button className={`fire ${can ? 'ready' : ''} ${firing ? 'firing' : ''}`} disabled={!can} onClick={() => ctl.fire()} data-testid="fire">
