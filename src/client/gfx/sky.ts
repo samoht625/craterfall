@@ -1,16 +1,19 @@
 import { Rng, clamp } from '../../shared/math'
 import { H, W } from '../../shared/terrain'
-import { canvas, fbm, fbmTile, hash, hex, mix, noise, rgb, rgba, sample, type Biome, type RGB } from './biome'
-import { LAGOON, paintLandmarks } from './landmarks'
+import { canvas, fbmTile, hash, hex, mix, rgba, sample, type Biome, type RGB } from './biome'
+import { SPAN, buildRidge, type Ridge } from './ridges'
 
-interface Ridge {
-  img: HTMLCanvasElement
-  x: number
-  y: number
-  w: number
-  h: number
-  depth: number
-  color: string
+interface RangeCache {
+  cv: HTMLCanvasElement
+  x0: number
+  x1: number
+  top: number
+  bottom: number
+  cover: number
+  s: number
+  k: number
+  cw: number
+  open?: boolean
 }
 
 interface Cloud {
@@ -39,7 +42,6 @@ export interface Cam {
   ch: number
 }
 
-const SPAN = 3200
 const MOTION: Record<Biome['moteKind'], number> = { snow: 0.45, leaf: 0.22, dust: 0.05, firefly: 0, ember: -0.5 }
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 
@@ -75,7 +77,9 @@ export class SkyLayer {
   private biome!: Biome
   private rays: HTMLCanvasElement | null = null
   private upper: HTMLCanvasElement | null = null
-  private fog: HTMLCanvasElement | null = null
+  private layers: RangeCache[] = []
+  private lastView = ''
+  private sharedKey = ''
   private disc: HTMLCanvasElement | null = null
   private flare: HTMLCanvasElement | null = null
   private twin: HTMLCanvasElement | null = null
@@ -111,14 +115,13 @@ export class SkyLayer {
     const farCount = Math.round(7 * cover)
     const sprites = [0, 1, 2].map((k) => this.cloudSprite(seed + k * 97))
     this.upper = this.upperSky(seed)
-    this.fog = this.fogSprite(seed)
     this.disc = this.discSprite()
     this.flare = this.flareSprite()
     this.twin = biome.focal === 'twinmoons' ? this.twinSprite() : null
     this.halo = this.haloSprite(biome.glow)
     this.corona = this.coronaSprite(seed)
     this.starfield = biome.stars ? this.starSprite(seed) : null
-    this.ridges = biome.ridges.map((color, i) => this.ridge(color, i, rng, seed))
+    this.ridges = biome.ridges.map((_, i) => buildRidge(biome, i, rng, seed, this.lightDir, this.skyline))
     this.clouds = Array.from({ length: cloudCount }, (_, i) => {
       const far = i < farCount
       return {
@@ -172,9 +175,11 @@ export class SkyLayer {
   }
 
   dispose() {
-    const imgs = [this.fly, this.rays, this.upper, this.fog, this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, ...this.ridges.map((r) => r.img), ...this.clouds.map((c) => c.img)]
+    const imgs = [this.fly, this.rays, this.upper, ...this.layers.map((l) => l.cv), this.disc, this.flare, this.twin, this.halo, this.corona, this.starfield, ...this.clouds.map((c) => c.img)]
     for (const img of new Set(imgs)) if (img) img.width = img.height = 0
-    this.fly = this.rays = this.upper = this.fog = this.disc = this.flare = this.twin = this.halo = this.corona = this.starfield = null
+    this.layers = []
+    this.sharedKey = ''
+    this.fly = this.rays = this.upper = this.disc = this.flare = this.twin = this.halo = this.corona = this.starfield = null
     this.ridges = []
     this.clouds = []
   }
@@ -424,27 +429,6 @@ export class SkyLayer {
     return img
   }
 
-  private fogSprite(seed: number) {
-    const w = 512
-    const h = 96
-    const [img, c] = canvas(w, h)
-    const im = c.createImageData(w, h)
-    const t = fbmTile(23, 4, 4)
-    const col = hex(this.biome.haze)
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const n = sample(t, (x >> 1) + seed, (y >> 0) + seed)
-        const v = Math.sin((y / h) * Math.PI) * clamp((n - 0.3) * 2, 0, 1)
-        const k = (y * w + x) * 4
-        im.data[k] = col[0]
-        im.data[k + 1] = col[1]
-        im.data[k + 2] = col[2]
-        im.data[k + 3] = v * 200
-      }
-    c.putImageData(im, 0, 0)
-    return img
-  }
-
   private discSprite() {
     const b = this.biome
     const S = 256
@@ -518,251 +502,6 @@ export class SkyLayer {
     c.fillStyle = g
     c.fillRect(0, 0, 64, 64)
     return img
-  }
-
-  private ridge(color: string, i: number, rng: Rng, seed: number): Ridge {
-    const b = this.biome
-    const h = 460
-    const res = matchMedia('(pointer: coarse)').matches ? 0.6 : 0.75
-    const iw = Math.round(SPAN * res)
-    const ih = Math.round(h * res)
-    const [img, c] = canvas(iw, ih)
-    const base = [300, 330, 360, 395][i]
-    const hills = b.ridgeStyle === 'hills'
-    const style = b.ridgeStyle
-    const shape = style === 'hills' ? 0.62 : style === 'terraces' ? 0.75 : style === 'spires' ? 1.1 : 1.05
-    let amp = Math.min(270, [215, 155, 104, 66][i] * shape * this.skyline)
-    if (b.landmark === 'lagoon') amp *= i === 0 ? 1.1 : 0.8
-    const off = rng.range(0, 100)
-    const mesa = b.ridgeStyle === 'mesa'
-    const far = i < 2
-    const peaks: { x: number; h: number; w: number; flat: number }[] = []
-    for (let x = -200; x < SPAN + 200; x += rng.range(150, 300) * (1 - i * 0.12)) {
-      peaks.push({ x, h: rng.range(0.45, 1) * amp, w: rng.range(220, 380) * (1 - i * 0.12), flat: rng.range(0.35, 0.6) })
-    }
-    const islands = b.landmark === 'lagoon' && i > 0
-    const height = (x: number) => {
-      let m = 0
-      for (const p of peaks) {
-        const d = Math.abs(x - p.x) / p.w
-        if (d >= 1) continue
-        let v: number
-        if (mesa) {
-          // Stepped buttes: a cliff band above a talus skirt.
-          const e = (d - p.flat) / (1 - p.flat)
-          v = e <= 0 ? 1 : e < 0.08 ? 1 - e * 5 : Math.max(0, 0.6 * (1 - (e - 0.08) / 0.92) ** 1.6)
-        } else if (style === 'spires') {
-          const q = 1 - d
-          v = Math.pow(q, 2.6) + 0.25 * q
-        } else if (!far || hills || style === 'terraces') v = Math.cos(d * Math.PI) * 0.5 + 0.5
-        else v = Math.pow(1 - d, 1.5)
-        m = Math.max(m, v * p.h)
-      }
-      const rolling = mesa || islands ? 0 : (fbm(x * 0.004 + off, i * 1.7, seed & 255, 3) - 0.3) * amp * 0.7
-      const rough = (fbm(x * 0.03 + off, i * 3.1, seed & 255, 3) - 0.5) * (mesa ? 5 : far ? 26 : 12)
-      let up = Math.max(m, rolling) + rough + 20
-      if (islands) up = Math.max(0, (noise(x * 0.004 + off, i * 7, seed & 255) - 0.52) * 5 * amp) + rough * 0.3 + 10
-      if (style === 'terraces' && i > 0) {
-        const st = 9 + i * 3
-        const q = up / st
-        const fl = q - Math.floor(q)
-        up = (Math.floor(q) + fl ** 4) * st
-      }
-      return base - up
-    }
-    const top = new Float32Array(iw)
-    for (let x = 0; x < iw; x += 2) top[x] = height(x / res) * res
-    top[iw - 1] = height((iw - 1) / res) * res
-    for (let x = 1; x < iw - 1; x += 2) top[x] = (top[x - 1] + top[x + 1]) / 2
-    const at = (x: number) => top[clamp((x * res) | 0, 0, iw - 1)] / res
-
-    // Heightfield relief for shading.
-    const t1 = fbmTile(41, 4, 5)
-    const t2 = fbmTile(77, 8, 4)
-    const im = c.createImageData(iw, ih)
-    const d = im.data
-    const body = hex(color)
-    const glow = hex(b.glow)
-    const haze = hex(b.haze)
-    const dark = lerp3(body, hex(b.sky[0]), 0.35).map((v) => v * 0.72) as RGB
-    const lit = lerp3(body, glow, b.moon ? 0.22 : 0.38)
-    const snow = b.snow ? hex(b.snow) : null
-    const snowDark = snow ? lerp3(snow, dark, 0.45) : null
-    const L = this.lightDir
-    const baseR = base * res
-    const topR = (base - amp - 20) * res
-    const so = (seed + i * 61) & 255
-    const smooth = new Float32Array(iw)
-    for (let x = 0; x < iw; x++) {
-      let acc = 0
-      for (let k = -8; k <= 8; k += 4) acc += top[clamp(x + k, 0, iw - 1)]
-      smooth[x] = acc / 5
-    }
-    const contrast = [0.7, 0.95, 0.9, 0.8][i]
-    const leaf = b.woods.color
-    const leafy = b.woods.kind === 'pine' || b.woods.kind === 'round' || b.woods.kind === 'palm'
-    // Each farther range dissolves further into the haze.
-    const atmos = [0.32, 0.2, 0.09, 0][i] * b.hazeAmt
-    const vein = b.geology === 'basalt' ? [255, 120, 40] as RGB : b.geology === 'alien' ? [70, 255, 220] as RGB : null
-    for (let x = 0; x < iw; x++) {
-      const yt = top[x]
-      const xl = clamp(x - 10, 0, iw - 1)
-      const xr = clamp(x + 10, 0, iw - 1)
-      const slope = (smooth[xr] - smooth[xl]) / 20
-      // slope > 0 means the surface descends to the right.
-      for (let y = Math.max(0, Math.floor(yt)); y < ih; y++) {
-        const depth = y - yt
-        // Warp the relief downward along the slope to suggest gullies.
-        const gx = mesa ? (x * 1.5) | 0 : (x + depth * 0.25 * L) | 0
-        const gy = mesa ? (y * 3) | 0 : (y * 0.55) | 0
-        const n1 = sample(t1, gx + so, gy + so)
-        const n1r = sample(t1, gx + so + L * 2, gy + so - 1)
-        const n2 = sample(t2, x * 2 + so, y + so)
-        let facet = (n1 - n1r) * 9 + (slope * L) * 1.6 * Math.exp(-depth / 90)
-        if (mesa) facet = (n1 - n1r) * 5 + slope * L * 2.2
-        const f = clamp(0.5 + facet * contrast, 0, 1)
-        let r: number
-        let g: number
-        let bl: number
-        if (f < 0.5) {
-          const k = f * 2
-          r = dark[0] + (body[0] - dark[0]) * k
-          g = dark[1] + (body[1] - dark[1]) * k
-          bl = dark[2] + (body[2] - dark[2]) * k
-        } else {
-          const k = (f - 0.5) * 2
-          r = body[0] + (lit[0] - body[0]) * k
-          g = body[1] + (lit[1] - body[1]) * k
-          bl = body[2] + (lit[2] - body[2]) * k
-        }
-        if (mesa) {
-          const band = Math.sin(y * 0.35 + n1 * 4) > 0.7 ? 0.9 : Math.sin(y * 0.9) > 0.85 ? 1.05 : 1
-          r *= band
-          g *= band
-          bl *= band
-        }
-        if (snow && snowDark && (far || b.id === 'arctic')) {
-          const line = (y - topR) / (baseR - topR)
-          const cover = clamp((0.62 - line + (n1 - 0.5) * 0.8 + (n2 - 0.5) * 0.3) * 4, 0, 1) * (Math.abs(slope) > 1.6 ? 0.5 : 1) * (i === 0 ? 1 : 0.8)
-          if (cover > 0) {
-            const sr = snowDark[0] + (snow[0] - snowDark[0]) * f
-            const sg = snowDark[1] + (snow[1] - snowDark[1]) * f
-            const sb = snowDark[2] + (snow[2] - snowDark[2]) * f
-            r += (sr - r) * cover
-            g += (sg - g) * cover
-            bl += (sb - bl) * cover
-          }
-        }
-        if (style === 'terraces' && i > 0) {
-          const tk = ((y / res + n1 * 3) % (9 + i * 3)) < 1.6 ? 1.12 : 1
-          r *= tk
-          g *= tk
-          bl *= tk
-        }
-        if (vein && i > 0) {
-          const vk = clamp(1 - Math.abs(n1 - 0.5) * 90, 0, 1) * 0.3 * (depth > 4 ? 1 : 0)
-          r += (vein[0] - r) * vk
-          g += (vein[1] - g) * vk
-          bl += (vein[2] - bl) * vk
-        }
-        if (leafy && !far && b.dressing !== 'snow') {
-          // Patchy woodland on the mid hills.
-          const wood = clamp((sample(t1, x + 100 + so, (y * 1.4) | 0) - 0.5) * 6, 0, 1)
-          const k = wood * (0.25 + i * 0.08)
-          r += (leaf[0] - r) * k
-          g += (leaf[1] - g) * k
-          bl += (leaf[2] - bl) * k
-        }
-        // Atmospheric fade toward the foot of the range.
-        const hz = Math.min(1, atmos + clamp((y - (baseR - 110 * res)) / (ih - baseR + 110 * res), 0, 1) * (0.68 - i * 0.1))
-        const rim = depth < 2 ? (2 - depth) * 0.12 : 0
-        r += (glow[0] - r) * rim
-        g += (glow[1] - g) * rim
-        bl += (glow[2] - bl) * rim
-        const o = (y * iw + x) * 4
-        d[o] = r + (haze[0] - r) * hz
-        d[o + 1] = g + (haze[1] - g) * hz
-        d[o + 2] = bl + (haze[2] - bl) * hz
-        d[o + 3] = depth < 1 ? 120 : 255
-      }
-    }
-    c.putImageData(im, 0, 0)
-    c.scale(res, res)
-    paintLandmarks(c, b, i, color, SPAN, at, new Rng(seed + i * 131), L)
-    if (i >= 2 && leafy) {
-      const tr = new Rng(seed + i)
-      const count = i === 3 ? 1400 : 700
-      for (let k = 0; k < count; k++) {
-        const x = tr.range(0, SPAN)
-        if (!islands && noise(x * 0.012, i * 5) < 0.47) continue
-        const y = at(x) + tr.range(2, i === 3 ? 40 : 22)
-        if (islands && (y > LAGOON[i] - 2 || tr.next() < 0.3)) continue
-        const th = tr.range(6, 13) * (i === 3 ? 1.15 : 0.75)
-        const tc = b.woods.accent && tr.next() < 0.45 ? b.woods.accent : leaf
-        const tint = islands || b.woods.kind === 'round' ? tc : dark
-        const sh = rgb(lerp3(lerp3(tint, dark, 0.35), body, tr.range(0, 0.4)))
-        const li = rgb(lerp3(lerp3(tint, body, 0.3), lit, 0.55))
-        if (b.woods.kind === 'palm') {
-          c.strokeStyle = sh
-          c.lineWidth = th * 0.1
-          const hgt = th * 1.5
-          c.beginPath()
-          c.moveTo(x, y)
-          c.quadraticCurveTo(x + 1, y - hgt * 0.6, x + hgt * 0.15, y - hgt)
-          for (let f = 0; f < 5; f++) {
-            const a = Math.PI + 0.3 + f * 0.63
-            c.moveTo(x + hgt * 0.15, y - hgt)
-            c.quadraticCurveTo(x + hgt * 0.15 + Math.cos(a) * hgt * 0.3, y - hgt - hgt * 0.2, x + hgt * 0.15 + Math.cos(a) * hgt * 0.5, y - hgt + hgt * 0.1)
-          }
-          c.stroke()
-        } else if (b.woods.kind === 'round' || (b.id === 'highland' && tr.next() < 0.35)) {
-          c.fillStyle = sh
-          c.beginPath()
-          c.arc(x, y - th * 0.45, th * 0.38, 0, Math.PI * 2)
-          c.arc(x + th * 0.25, y - th * 0.3, th * 0.28, 0, Math.PI * 2)
-          c.arc(x - th * 0.22, y - th * 0.28, th * 0.28, 0, Math.PI * 2)
-          c.fill()
-          c.fillStyle = li
-          c.beginPath()
-          c.arc(x + L * th * 0.12, y - th * 0.58, th * 0.2, 0, Math.PI * 2)
-          c.fill()
-        } else {
-          c.fillStyle = sh
-          c.beginPath()
-          for (let tier = 0; tier < 3; tier++) {
-            const ty = y - th + tier * th * 0.25
-            const tw = th * (0.18 + tier * 0.08)
-            c.moveTo(x, ty)
-            c.lineTo(x + tw, ty + th * 0.45)
-            c.lineTo(x - tw, ty + th * 0.45)
-          }
-          c.fill()
-          c.fillStyle = b.id === 'arctic' ? rgba('#f0f6fa', 0.5) : li
-          c.beginPath()
-          c.moveTo(x, y - th)
-          c.lineTo(x + L * th * 0.22, y - th * 0.4)
-          c.lineTo(x, y - th * 0.4)
-          c.fill()
-        }
-      }
-    }
-    if (i === 3 && mesa) {
-      c.fillStyle = rgb(lerp3(dark, body, 0.2))
-      for (let x = 0; x < SPAN; x += rng.range(30, 120)) {
-        const y = at(x) + 3
-        const hh = rng.range(6, 12)
-        c.fillRect(x, y - hh, 2, hh)
-        c.fillRect(x - 2.5, y - hh * 0.6, 7, 1.6)
-      }
-    }
-    // Blend the bottom edge into a flat foot color.
-    const foot = islands ? hex('#6ae8e0') : lerp3(body, haze, Math.min(1, atmos + 0.68 - i * 0.1))
-    const fg = c.createLinearGradient(0, h - 60, 0, h)
-    fg.addColorStop(0, rgb(foot, 0))
-    fg.addColorStop(1, rgb(foot, 1))
-    c.fillStyle = fg
-    c.fillRect(0, h - 60, SPAN, 60)
-    return { img, x: W / 2 - SPAN / 2, y: [20, 40, 60, 80][i], w: SPAN, h, depth: [0.08, 0.24, 0.46, 0.74][i], color: rgb(foot) }
   }
 
   /** Cumulus built from a density field and lit toward the sun. */
@@ -953,32 +692,7 @@ export class SkyLayer {
     }
     c.globalAlpha = 1
 
-    for (let i = 0; i < this.ridges.length; i++) {
-      const r = this.ridges[i]
-      const s = anchor.scale + (cam.scale - anchor.scale) * r.depth
-      const rs = Math.max(s, 0.6)
-      const cx = cw / 2 + (cam.ox + (W / 2) * cam.scale - cw / 2) * r.depth
-      const baseY = anchor.oy + r.y * anchor.scale + (cam.oy - anchor.oy) * r.depth * 0.5
-      const x = cx + (r.x - W / 2) * rs
-      const y = baseY - (rs - anchor.scale) * 300
-      const w = r.w * rs
-      const h = r.h * rs
-      c.drawImage(r.img, x, y, w, h)
-      if (x > 0) c.drawImage(r.img, x - w, y, w, h)
-      if (x + w < cw) c.drawImage(r.img, x + w, y, w, h)
-      c.fillStyle = r.color
-      c.fillRect(0, y + h - 1, cw, ch)
-      if (this.fog && i < 3) {
-        const fw = Math.max(cw, 700)
-        const fh = 90 * rs
-        const off = (((time * (0.12 + i * 0.06) + wind * 0.1 * time * 0.1 + i * 200) % fw) + fw) % fw
-        c.globalAlpha = Math.min(1, (0.5 - i * 0.08) * b.hazeAmt)
-        const fy = y + (250 + i * 34) * rs
-        c.drawImage(this.fog, off - fw, fy, fw, fh)
-        c.drawImage(this.fog, off, fy, fw, fh)
-        c.globalAlpha = 1
-      }
-    }
+    this.drawRanges(c, cam, anchor)
 
     if (this.birds.length) {
       c.strokeStyle = b.id === 'mesa' ? 'rgba(60,20,40,0.55)' : 'rgba(30,40,55,0.5)'
@@ -1015,6 +729,130 @@ export class SkyLayer {
     hz.addColorStop(1, rgba(b.haze, 0))
     c.fillStyle = hz
     c.fillRect(0, horizon - 160 * anchor.scale, cw, 160 * anchor.scale + 40)
+  }
+
+  /**
+   * Renders the skyline as vectors at the canvas's own pixel density.
+   * A fixed camera shares one cached image; a travelling camera keeps one image per range,
+   * padded past the view so panning only shifts it, and redraws once a new zoom settles.
+   */
+  private drawRanges(c: CanvasRenderingContext2D, cam: Cam, anchor: Cam) {
+    const { cw, ch } = cam
+    const target = c.canvas
+    const k = target.width / Math.max(1, cw)
+    const view = `${cam.scale},${cam.ox},${cam.oy}`
+    const moving = view !== this.lastView
+    this.lastView = view
+    const shared = cam.scale === anchor.scale && cam.ox === anchor.ox && cam.oy === anchor.oy && cw >= ch
+    const placed = this.ridges.map((r) => {
+      const rs = Math.max(anchor.scale + (cam.scale - anchor.scale) * r.depth, 0.6)
+      const cx = cw / 2 + (cam.ox + (W / 2) * cam.scale - cw / 2) * r.depth
+      const baseY = anchor.oy + r.y * anchor.scale + (cam.oy - anchor.oy) * r.depth * 0.5
+      return { r, rs, x: cx + (r.x - W / 2) * rs, y: baseY - (rs - anchor.scale) * 300 }
+    })
+    const paintRange = (g: CanvasRenderingContext2D, r: Ridge, s: number, x0: number, x1: number, top: number) => {
+      for (let t = Math.floor(x0 / r.w); t * r.w < x1; t++) {
+        const o = t * r.w
+        g.setTransform(s, 0, 0, s, (o - x0) * s, -top * s)
+        r.draw(g, x0 - o, x1 - o, 1 / s)
+      }
+    }
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    if (shared) {
+      const key = `${target.width}x${target.height}:${view}`
+      let L = this.layers[0]
+      if (!L || this.layers.length !== 1 || this.sharedKey !== key) {
+        for (const o of this.layers) o.cv.width = o.cv.height = 0
+        const spans = placed.map(({ r, rs, x, y }) => {
+          const [top] = r.bounds(-x / rs, (cw - x) / rs)
+          return y + top * rs
+        })
+        const last = placed[placed.length - 1]
+        const y0 = clamp(Math.floor(Math.min(...spans) * k), 0, target.height - 1)
+        const y1 = clamp(Math.ceil((last.y + last.r.h * last.rs) * k) + 1, y0 + 1, target.height)
+        const [cv, g] = canvas(target.width, y1 - y0)
+        for (const { r, rs, x, y } of placed) {
+          const s = rs * k
+          paintRange(g, r, s, -x / rs, (cw - x) / rs, (y0 / k - y) / rs)
+          const fy = (y + r.h * rs) * k - y0
+          g.setTransform(1, 0, 0, 1, 0, 0)
+          g.fillStyle = r.color
+          g.fillRect(0, fy - 1, cv.width, cv.height)
+        }
+        L = this.layers[0] = { cv, x0: 0, x1: 0, top: y0, bottom: y1, cover: 0, s: 0, k, cw }
+        this.layers.length = 1
+        this.sharedKey = key
+      }
+      c.drawImage(L.cv, 0, L.top)
+      if (L.bottom < target.height) {
+        c.fillStyle = this.ridges[this.ridges.length - 1].color
+        c.fillRect(0, L.bottom, target.width, target.height - L.bottom)
+      }
+      c.restore()
+      return
+    }
+    if (this.sharedKey) {
+      for (const o of this.layers) o.cv.width = o.cv.height = 0
+      this.layers = []
+      this.sharedKey = ''
+    }
+    const slack = clamp((4608 / k - cw) / 2, 8, 64)
+    placed.forEach(({ r, rs, x, y }, i) => {
+      // Left edge of the view in range units.
+      const left = -x / rs
+      const right = left + cw / rs
+      const s = rs * k
+      let L = this.layers[i]
+      const sameScale = L && Math.abs(L.s - s) < 1e-4
+      const ahead = placed[i + 1]
+      const covered = !L || L.bottom >= r.h || (ahead ? ahead.y + L.cover * ahead.rs <= y + L.bottom * rs : y + L.bottom * rs >= ch)
+      const fitsTop = !L || L.open || y + L.top * rs <= 0
+      const inside = L && left >= L.x0 && right <= L.x1 && covered && fitsTop
+      const reuse = inside && L.cw === cw && (sameScale || (moving && L.k === k && Math.abs(L.s / s - 1) < 0.35))
+      if (!reuse) {
+        const x0 = left - slack / rs
+        const x1 = right + slack / rs
+        const [peak, low] = r.bounds(x0, x1)
+        const viewTop = -y / rs - 80
+        const top = Math.max(peak, viewTop)
+        let bottom = Math.min(r.h, (ch - y) / rs + 80)
+        let cover = 0
+        if (ahead) {
+          // The next range hides everything below its lowest crest.
+          const nl = (x + x0 * rs - ahead.x) / ahead.rs
+          const nr = (x + x1 * rs - ahead.x) / ahead.rs
+          cover = ahead.r.bounds(nl - 400, nr + 400)[1]
+          const hidden = (ahead.y + cover * ahead.rs - y) / rs + 80
+          bottom = clamp(Math.max(hidden, low), top + 1, r.h)
+        }
+        bottom = clamp(bottom, top + 1, Math.max(top + 1, r.h))
+        const w = Math.ceil((x1 - x0) * s)
+        const h = Math.ceil((bottom - top) * s)
+        const cv = L?.cv ?? document.createElement('canvas')
+        if (cv.width !== w) cv.width = w
+        if (cv.height !== h) cv.height = h
+        const g = cv.getContext('2d')!
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.clearRect(0, 0, w, h)
+        paintRange(g, r, s, x0, x1, top)
+        L = this.layers[i] = { cv, x0, x1, top, bottom, cover, s, k, cw, open: top === peak }
+      }
+      const dx = (x + L.x0 * rs) * k
+      const dy = (y + L.top * rs) * k
+      if (Math.abs(L.s - s) < 1e-4) {
+        c.drawImage(L.cv, Math.round(dx), Math.round(dy))
+      } else {
+        const f = s / L.s
+        c.drawImage(L.cv, dx, dy, L.cv.width * f, L.cv.height * f)
+      }
+      const fy = Math.round((y + L.bottom * rs) * k)
+      if (fy < target.height) {
+        c.fillStyle = r.color
+        c.fillRect(0, fy - 1, target.width, target.height - fy + 1)
+      }
+    })
+    c.restore()
   }
 
   /** Subtle lens ghosts drawn over the finished scene. */

@@ -1,4 +1,4 @@
-import type { Rng } from '../../shared/math'
+import { Rng } from '../../shared/math'
 import { mix, rgba, type Biome } from './biome'
 
 const TAU = Math.PI * 2
@@ -6,7 +6,17 @@ const TAU = Math.PI * 2
 export const LAGOON = [0, 262, 290, 322]
 
 /** Paints a biome's distant landmark onto a ridge layer, in world units. */
-export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number, color: string, span: number, at: (x: number) => number, rng: Rng, L: number) {
+export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number, color: string, span: number, at: (x: number) => number, seed: number, L: number, x0 = 0, x1 = span) {
+  const place = new Rng(seed)
+  let rng = place
+  const near = (spotsAt: number[], r: number) => {
+    const out: [number, Rng][] = []
+    for (const x of spotsAt) {
+      const k = place.int(1 << 30)
+      if (x + r > x0 && x - r < x1) out.push([x, new Rng(k)])
+    }
+    return out
+  }
   const lm = b.landmark
   const lit = mix(color, b.glow, 0.3)
   const dark = mix(color, '#000000', 0.25)
@@ -32,8 +42,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
   const mid = span / 2
   const spots = (gap: number) => {
     const out: number[] = []
-    for (let x = mid + rng.range(-0.3, 0.3) * gap; x < span + gap; x += gap * rng.range(0.8, 1.2)) out.push(x)
-    for (let x = out[0] - gap; x > -gap; x -= gap * rng.range(0.8, 1.2)) out.push(x)
+    for (let x = mid + place.range(-0.3, 0.3) * gap; x < span + gap; x += gap * place.range(0.8, 1.2)) out.push(x)
+    for (let x = out[0] - gap; x > -gap; x -= gap * place.range(0.8, 1.2)) out.push(x)
     return out
   }
   const base = (x: number, w: number) => Math.max(at(x - w / 2), at(x), at(x + w / 2)) + 8
@@ -46,7 +56,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
         if (i === 2 || i === 3) {
           c.strokeStyle = rgba('#ff8a3a', 0.55)
           c.lineWidth = 1.6
-          for (const x of spots(160)) {
+          for (const [x, own] of near(spots(160), 60)) {
+            rng = own
             const y = at(x) + 2
             c.beginPath()
             c.moveTo(x, y)
@@ -60,7 +71,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
         }
         return
       }
-      for (const x of spots(900)) {
+      for (const [x, own] of near(spots(900), 300)) {
+        rng = own
         const y = Math.max(base(x, 200), 290)
         const top = y - 180
         glow(x, top, 120, '#ff7a2a', 0.6)
@@ -100,24 +112,29 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
         f.addColorStop(0, rgba(topC, 0))
         f.addColorStop(1, rgba(topC, 1))
         c.fillStyle = f
-        c.fillRect(0, y - 10, span, 11)
+        c.fillRect(x0, y - 10, x1 - x0, 11)
       }
       g.addColorStop(0, topC)
       g.addColorStop(0.5, i === 1 ? '#1a90c0' : '#18b0c0')
       g.addColorStop(1, '#6ae8e0')
       c.fillStyle = g
-      c.fillRect(0, y, span, 460 - y)
+      c.fillRect(x0, y, x1 - x0, 462 - y)
       c.fillStyle = 'rgba(255,255,255,0.55)'
+      c.beginPath()
       for (let k = 0; k < 500; k++) {
         const sy = y + rng.next() ** 2 * 70
-        c.fillRect(rng.range(0, span), sy, rng.range(4, 18), 0.9)
+        const sx = rng.range(0, span)
+        const sw = rng.range(4, 18)
+        if (sx > x0 - 20 && sx < x1) c.rect(sx, sy, sw, 0.8)
       }
-      if (i === 1) rect(0, y, span, 1.5, 'rgba(255,255,255,0.3)')
+      c.fill()
+      if (i === 1) rect(x0, y, x1 - x0, 1.5, 'rgba(255,255,255,0.3)')
       return
     }
     case 'pagoda':
       if (i < 1 || i > 2) return
-      for (const x of spots(i === 1 ? 700 : 1100)) {
+      for (const [x, own] of near(spots(i === 1 ? 700 : 1100), 80)) {
+        rng = own
         const y = base(x, 40)
         let w = i === 1 ? 26 : 32
         let yy = y
@@ -134,7 +151,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
       return
     case 'ruins':
       if (i < 1) return
-      for (const x of spots(i === 3 ? 520 : 380)) {
+      for (const [x, own] of near(spots(i === 3 ? 520 : 380), 200)) {
+        rng = own
         const s = 0.6 + i * 0.3
         const y = base(x, 120 * s)
         const n = 3 + rng.int(5)
@@ -142,7 +160,7 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
         for (let k = 0; k < n; k++) {
           const cx = x + (k - n / 2) * 20 * s
           const h = (rng.next() < 0.3 ? rng.range(20, 50) : 70) * s
-          rect(cx - 4 * s, y - h, 8 * s, h + 20, body)
+          rect(cx - 4 * s, y - h, 8 * s, h + 30, body)
           rect(cx + (L < 0 ? -4 * s : 1.5 * s), y - h, 2.5 * s, h, lit)
           rect(cx - 6 * s, y - h - 4 * s, 12 * s, 4 * s, body)
         }
@@ -152,7 +170,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
       }
       return
     case 'spires':
-      for (const x of spots(120 + i * 40)) {
+      for (const [x, own] of near(spots(120 + i * 40), 60)) {
+        rng = own
         const y = base(x, 20) + 10
         const h = rng.range(50, 140) * (1.3 - i * 0.15)
         const w = rng.range(6, 14)
@@ -169,7 +188,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
       return
     case 'glacier':
       if (i !== 2) return
-      for (const x of spots(700)) {
+      for (const [x, own] of near(spots(700), 260)) {
+        rng = own
         const y = base(x, 200) + 20
         const top = y - 70
         const pts: [number, number][] = [[x - 200, y + 40], [x - 190, y]]
@@ -197,7 +217,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
       return
     case 'butte':
       if (i !== 1 && i !== 2) return
-      for (const x of spots(650)) {
+      for (const [x, own] of near(spots(650), 120)) {
+        rng = own
         const y = base(x, 60) + 10
         for (let k = 0; k < 3; k++) {
           const bx = x + k * 26
@@ -209,7 +230,8 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
       return
     case 'windmill':
       if (i !== 2) return
-      for (const x of spots(900)) {
+      for (const [x, own] of near(spots(900), 300)) {
+        rng = own
         const y = base(x, 20)
         poly([[x - 10, y + 6], [x - 6, y - 40], [x + 6, y - 40], [x + 10, y + 6]], mix(color, '#fff0d0', 0.3))
         poly([[x - 9, y - 40], [x, y - 52], [x + 9, y - 40]], dark)
