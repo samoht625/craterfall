@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useState, useSyncExternalStore, type Re
 import { aiDraftPick } from '../shared/ai'
 import { DEFAULT_OPTIONS, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, sanitizeOptions, type Draft, type MatchOptions } from '../shared/game'
 import { Rng } from '../shared/math'
-import { cleanCode, cleanName } from '../shared/protocol'
+import { cleanCode, localNames } from '../shared/protocol'
 import { WEAPONS } from '../shared/weapons'
 import { ArsenalBrowser } from './Arsenal'
 import { arsenalSize, packsLabel } from './armory'
@@ -57,6 +57,7 @@ const MODES: { id: Choice; title: string; desc: string; icon: IconName; color: s
 
 export function App() {
   const [name, setName] = useState(() => localStorage.getItem('pt-name') ?? '')
+  const [name2, setName2] = useState(() => localStorage.getItem('pt-name-2') ?? '')
   const [options, setOptionsState] = useState<MatchOptions>(savedPacks)
   const setOptions = (o: MatchOptions) => {
     setOptionsState(o)
@@ -83,6 +84,10 @@ export function App() {
   const saveName = (n: string) => {
     setName(n)
     localStorage.setItem('pt-name', n)
+  }
+  const saveName2 = (n: string) => {
+    setName2(n)
+    localStorage.setItem('pt-name-2', n)
   }
 
   const home = () => {
@@ -167,7 +172,14 @@ export function App() {
                     />
                   ) : (
                     <>
-                      {mode !== 'practice' && (
+                      {mode === 'local' && (
+                        <div className="versus pass-play">
+                          <NameFighter i={0} value={name} onChange={saveName} />
+                          <span className="vs head">VS</span>
+                          <NameFighter i={1} value={name2} onChange={saveName2} />
+                        </div>
+                      )}
+                      {mode === 'cpu' && (
                         <div className="versus">
                           <div className="fighter" style={{ ['--c' as string]: TEAM[0] }}>
                             <TankPortrait i={0} width={96} />
@@ -176,7 +188,7 @@ export function App() {
                           <span className="vs head">VS</span>
                           <div className="fighter" style={{ ['--c' as string]: TEAM[1] }}>
                             <TankPortrait i={1} width={96} />
-                            <span className="callsign fixed-name">{mode === 'cpu' ? `CPU ${level}` : 'Player 2'}</span>
+                            <span className="callsign fixed-name">{`CPU ${level}`}</span>
                           </div>
                         </div>
                       )}
@@ -211,7 +223,7 @@ export function App() {
         <LocalMatch
           key={screen.seed}
           {...screen}
-          name={cleanName(name, 'Player 1')}
+          names={localNames(screen.mode, name, name2, screen.level)}
           onExit={home}
           // A rematch always starts at once with a fresh loadout.
           onRematch={(avoid) => setScreen({ ...screen, seed: matchSeed(screen.options), quick: true, avoid })}
@@ -225,6 +237,35 @@ export function App() {
       return never
     }
   }
+}
+
+/** A Pass & Play tank whose name can be edited. */
+function NameFighter({ i, value, onChange }: { i: 0 | 1; value: string; onChange: (n: string) => void }) {
+  const label = `Player ${i + 1}`
+  return (
+    <label className="fighter" style={{ ['--c' as string]: TEAM[i] }}>
+      <TankPortrait i={i} width={96} />
+      <input
+        type="text"
+        className="callsign"
+        placeholder={label}
+        aria-label={`${label} name`}
+        maxLength={16}
+        autoComplete="off"
+        autoCapitalize="words"
+        enterKeyHint={i === 0 ? 'next' : 'done'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          const next = i === 0 ? e.currentTarget.closest('.versus')?.querySelectorAll('input')[1] : undefined
+          if (next) next.focus()
+          else e.currentTarget.blur()
+        }}
+      />
+    </label>
+  )
 }
 
 /** Battlefield choices, with collapsible weather and arsenal settings. */
@@ -277,8 +318,7 @@ function Shell({ children, wide }: { children: ReactNode; wide?: boolean }) {
   )
 }
 
-function LocalMatch({ mode, options, level, quick, seed, name, avoid, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; name: string; avoid?: string[]; onExit: () => void; onRematch: (avoid: string[]) => void; onNewDraft: () => void }) {
-  const names: [string, string] = [name, mode === 'cpu' ? `CPU ${level}` : mode === 'practice' ? 'Target' : 'Player 2']
+function LocalMatch({ mode, options, level, quick, seed, names, avoid, onExit, onRematch, onNewDraft }: { mode: Mode; options: MatchOptions; level: number; quick: boolean; seed: number; names: [string, string]; avoid?: string[]; onExit: () => void; onRematch: (avoid: string[]) => void; onNewDraft: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => {
     const d = createDraft(seed, options.packs, avoid)
     if (quick) draftRandom(d)

@@ -52,3 +52,20 @@ export function cleanName(s: unknown, fallback: string): string {
   const n = s.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16)
   return n || fallback
 }
+
+/** The two names a local match shows. Only Pass & Play takes a custom second name. */
+export function localNames(mode: 'cpu' | 'local' | 'practice', name: string, name2: string, level: number): [string, string] {
+  const first = cleanName(name, 'Player 1')
+  switch (mode) {
+    case 'cpu':
+      return [first, `CPU ${level}`]
+    case 'local':
+      return [first, cleanName(name2, 'Player 2')]
+    case 'practice':
+      return [first, 'Target']
+    default: {
+      const never: never = mode
+      return never
+    }
+  }
+}
