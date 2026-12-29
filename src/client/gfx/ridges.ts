@@ -23,6 +23,11 @@ export interface Ridge {
   /** Highest and lowest points of the range profile between two x positions. */
   bounds: (x0: number, x1: number) => [number, number]
   draw: (c: CanvasRenderingContext2D, x0: number, x1: number, px: number) => void
+  /** Whether the range continues past its span instead of repeating. */
+  endless?: boolean
+  dispose?: () => void
+  /** Bakes ahead of time the stretch a travelling camera can reach. */
+  warm?: (x0: number, x1: number, px: number) => void
 }
 
 export const SPAN = 3200
