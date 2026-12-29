@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import type { WebSocket } from 'ws'
-import { createDraft, createGame, draftDone, draftPick, draftRandom, moveTank, sanitizeOptions, snapshot, stateHash, validateShot, type Draft, type GameState, type MatchOptions } from '../shared/game'
+import { createDraft, createGame, draftDone, freshSeed, draftPick, draftRandom, moveTank, sanitizeOptions, snapshot, stateHash, validateShot, type Draft, type GameState, type MatchOptions } from '../shared/game'
 import { CODE_ALPHABET, cleanCode, cleanName, type ClientMsg, type RoomInfo, type RoomPhase, type ServerMsg } from '../shared/protocol'
 import { playShot } from '../shared/sim'
 import { isWeapon } from '../shared/weapons'
@@ -132,7 +132,7 @@ export class RoomManager {
   }
 
   private begin(r: Room, quick: boolean) {
-    const seed = randomInt(1, 2 ** 31)
+    const seed = freshSeed(r.options, () => randomInt(1, 2 ** 31), r.game?.seed)
     r.quick = quick
     r.redraft = false
     r.draft = createDraft(seed, r.options.packs)

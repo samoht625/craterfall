@@ -100,7 +100,7 @@ export function iconColor(id: string) {
 }
 
 export const packsLabel = (packs?: readonly string[]) => {
-  if (!packs?.length || packs.length === PACKS.length) return 'All packs'
+  if (!packs?.length || packs.length === PACKS.length) return 'Random'
   const set = new Set(packs)
   const same = (ids: string[]) => ids.length === set.size && ids.every((i) => set.has(i))
   for (const p of PRESETS) if (p.id !== 'all' && same(p.packs)) return p.name
@@ -109,7 +109,7 @@ export const packsLabel = (packs?: readonly string[]) => {
 }
 
 export const PRESETS: { id: string; name: string; packs: string[] }[] = [
-  { id: 'all', name: 'All packs', packs: PACKS.map((p) => p.id) },
+  { id: 'all', name: 'Random', packs: PACKS.map((p) => p.id) },
   { id: 'classic', name: 'PC Classic', packs: PACKS.filter((p) => p.era === 'classic').map((p) => p.id) },
   { id: 'deluxe', name: 'Original + Deluxe', packs: ['original', 'deluxe'] },
   { id: 'original', name: 'Original 30', packs: ['original'] },

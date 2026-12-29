@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
-import { MAX_MOVES, VOLLEYS, isBuried, pivot, winner } from '../shared/game'
+import { MAX_MOVES, VOLLEYS, isBuried, pivot, sidesSwapped, teamPairFor, winner } from '../shared/game'
 import { weapon } from '../shared/weapons'
 import { ArsenalBrowser, EquipCard, WeaponRow } from './Arsenal'
 import { iconColor } from './armory'
 import type { MatchController } from './controller'
+import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
 import { Renderer, TEAM } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
@@ -303,13 +304,15 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const win = winner(s)
   const buried = can && isBuried(s, s.turn)
   const firing = !!ctl.sim || ctl.pending
+  setTeamPair(teamPairFor(s.seed, s.options))
+  const left = sidesSwapped(s.seed, s.options) ? 1 : 0
   const team = TEAM[s.turn]
 
   const corner = (i: number) => {
     const t = s.tanks[i]
     const on = s.turn === i && !s.over
     return (
-      <div className={`corner ${i === 1 ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i] }}>
+      <div className={`corner ${i !== left ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i] }}>
         <div className="corner-score num" data-testid={`score-${i}`}>
           <Counter value={t.score} />
         </div>
@@ -331,8 +334,8 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     const t = s.tanks[i]
     const on = s.turn === i && !s.over
     return (
-      <div className={`side ${i === 1 ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i], gridArea: i ? 'p2' : 'p1' }} aria-hidden>
-        <TankPortrait i={i} width={112} angle={on ? ctl.angle : t.angle} />
+      <div className={`side ${i !== left ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i], gridArea: i !== left ? 'p2' : 'p1' }} aria-hidden>
+        <TankPortrait i={i} right={i !== left} width={112} angle={on ? ctl.angle : t.angle} />
         <div className="side-name head">{t.name}</div>
       </div>
     )
@@ -358,7 +361,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
         <div ref={hud} className="hud">
           <div className="hud-row">
-            {corner(0)}
+            {corner(left)}
             <div className="roundel">
               <div className="roundel-main">
                 {s.practice ? (
@@ -378,7 +381,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                 <WindMeter wind={s.wind} on={s.options.wind} />
               </div>
             </div>
-            {corner(1)}
+            {corner(1 - left)}
           </div>
           <span className="sr-only" data-testid="turn">
             {s.practice ? 'Target Practice' : `${active.name}'s turn`}
