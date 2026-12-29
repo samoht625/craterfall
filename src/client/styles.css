@@ -1881,6 +1881,13 @@ button.wrow[aria-disabled='true'] {
 }
 
 /* ---------- Battle ---------- */
+/* Edge shading over the battlefield, composited by the browser instead of repainted each frame. */
+.scene-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 74.2% 74.2% at 50% 48%, rgba(8, 10, 20, 0) 36.8%, rgba(8, 10, 20, 0.12) 74.7%, rgba(6, 8, 16, 0.45) 100%);
+}
 .field-view {
   position: relative;
   flex: 1;
@@ -4955,4 +4962,120 @@ button[aria-disabled='true'] {
 [data-layout='upright'] .brief:has(.setting-row[aria-expanded='true']) .field-picker,
 [data-layout='compact'] .brief:has(.setting-row[aria-expanded='true']) .field-picker {
   display: none;
+}
+
+/* ---------- Desktop title: brand and modes beside a two-column setup ---------- */
+@media (min-width: 1100px) and (min-height: 640px) {
+  [data-layout='base'] {
+    .safe:has(> .title-layout) {
+      overflow-x: hidden;
+    }
+    .title-shade {
+      background: linear-gradient(90deg, rgba(6, 9, 15, 0.86), rgba(6, 9, 15, 0.66) 45%, rgba(6, 9, 15, 0.28) 78%, rgba(6, 9, 15, 0.08));
+    }
+    .title-layout {
+      position: relative;
+      grid-template-columns: 340px minmax(0, 700px);
+      grid-template-rows: 1fr auto auto 1fr;
+      grid-template-areas:
+        '. .'
+        'brand brief'
+        'rail brief'
+        '. .';
+      gap: 0 28px;
+      padding: 24px 120px 24px clamp(28px, 3.5vw, 56px);
+    }
+    .title-layout > .top-tools {
+      position: absolute;
+      top: 16px;
+      right: 24px;
+    }
+    .title-brand {
+      margin-bottom: 18px;
+    }
+    .wordmark {
+      font-size: clamp(56px, calc(var(--uh) * 0.09), 74px);
+    }
+    .wordmark span,
+    .wordmark em {
+      display: block;
+      width: max-content;
+    }
+    .brand-tag {
+      display: flex;
+      width: fit-content;
+      max-width: 100%;
+      margin-top: 12px;
+      padding: 5px 8px;
+      gap: 4px;
+      font-size: 9px;
+      letter-spacing: 0.03em;
+    }
+    .mode-item {
+      padding: 9px 12px;
+    }
+    .brief {
+      grid-row: 1 / -1;
+      align-self: center;
+    }
+    .brief-head {
+      padding: 9px 16px;
+    }
+    .brief-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      grid-template-rows: auto auto auto 1fr auto;
+      align-items: start;
+      gap: 12px 16px;
+      padding: 14px 16px 16px;
+    }
+    .brief-body > * {
+      grid-column: 1;
+      margin: 0 !important;
+      min-width: 0;
+    }
+    .brief-body > .well {
+      grid-column: 2;
+      grid-row: 1 / -1;
+      max-height: calc(var(--uh) - 120px);
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .brief-body > :last-child {
+      grid-row: 5;
+      align-self: end;
+    }
+    .brief .fighter {
+      padding: 14px 8px 10px;
+    }
+    .brief .btn-lg {
+      padding: 13px 12px;
+      font-size: 15px;
+    }
+    .brief .swatch {
+      height: 32px;
+    }
+    .brief-body:has(> form) > :last-child {
+      grid-row: 4;
+      align-self: start;
+    }
+    /* Practice has only the battlefield choices and its start button. */
+    .brief-body:has(> .well:first-child) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
+    }
+    .brief-body:has(> .well:first-child) > * {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    .brief-body:has(> .well:first-child) > .well {
+      max-height: calc(var(--uh) - 190px);
+    }
+    .brief-body:has(> .well:first-child) .terrain-seg {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .brief-body:has(> .well:first-child) .backdrop-seg {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+  }
 }
