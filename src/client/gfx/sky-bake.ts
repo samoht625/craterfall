@@ -139,7 +139,7 @@ export function bakeCloud(b: Biome, seed: number, L: number) {
     }
     puffs.set([1.11, 0.8, 0.11, 7.5], 60)
     if (!flat) {
-      puffs.set([0.3 + peak * 1.62, 0.42, 0.17, 1.1], 56)
+      puffs.set([0.3 + peak * 1.62, 0.45, 0.16, 1.1], 56)
       puffs.set([0.3 + peak * 1.62 + rng.range(-0.3, 0.3), 0.52, 0.15, 1.1], 52)
     }
     const hi = lerp3(hex(b.cloud[0]), hex(b.glow), 0.2)
@@ -184,7 +184,7 @@ void main() {
       float env = smoothstep(0.3, 0.65, tfbm(vec2(x * 4.0, 20.0 + fk), 4.0, 2));
       float len = 0.08 + 0.2 * rays;
       float v = d < 0.0 ? exp(d * 60.0) : exp(-d / len);
-      v *= (0.35 + rays) * env;
+      v *= (0.55 + rays * 0.75) * env;
       vec3 c = mix(uA, uB, smoothstep(0.02, 0.3, d));
       c = mix(c, uC, exp(-abs(d) * 50.0) * 0.5);
       float w = v * (k == 0 ? 1.0 : 0.6);
@@ -366,7 +366,7 @@ void main() {
   } else if (iKind == 7 || iKind == 2) {
     float hr = iKind == 7 ? 2.2 : 1.9;
     float ring = exp(-sq((r - hr) * 3.5));
-    c = mix(uB, uA, smoothstep(hr - 0.3, hr + 0.3, r)) * ring * (iKind == 7 ? 0.14 : 0.1);
+    c = mix(uB, uA, smoothstep(hr - 0.3, hr + 0.3, r)) * ring * (iKind == 7 ? 0.1 : 0.08);
     c += uA * exp(-out1 * 3.0) * 0.25 * step(0.92, r);
   } else {
     float lowSun = (iKind == 1 || iKind == 6 || iKind == 4) ? 1.0 : 0.0;
