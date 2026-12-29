@@ -3,6 +3,7 @@ import { weaponInfo } from '../shared/weaponinfo'
 import { weapon } from '../shared/weapons'
 import { audio } from './audio'
 import { category, categoryColor, iconColor, packOf } from './armory'
+import { TEAM } from './gfx/biome'
 import { drawTank } from './gfx/tank'
 import { Icon } from './icons'
 import { WeaponIcon } from './WeaponIcon'
@@ -43,10 +44,11 @@ export function PackTag({ id }: { id: string }) {
 }
 
 /** Drawn portrait of a team's tank for menus and consoles. */
-export function TankPortrait({ i, width = 96, angle, className = '' }: { i: number; width?: number; angle?: number; className?: string }) {
+export function TankPortrait({ i, width = 96, angle, className = '', right = i === 1 }: { i: number; width?: number; angle?: number; className?: string; right?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const height = Math.round(width * 0.62)
-  const a = angle ?? (i === 0 ? 28 : 152)
+  const a = angle ?? (right ? 152 : 28)
+  const color = TEAM[i]
   useEffect(() => {
     const cv = ref.current!
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -56,8 +58,8 @@ export function TankPortrait({ i, width = 96, angle, className = '' }: { i: numb
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     c.clearRect(0, 0, width, height)
     const scale = width / 52
-    drawTank(c, i, { x: width / 2, y: height - 2.5 * scale, tilt: 0, angle: a, recoil: 0, hit: 0, roll: 0, scale, time: 20, facing: i === 0 ? 1 : -1, wind: i === 0 ? 2 : -2, lamp: 0.4 })
-  }, [i, width, height, a])
+    drawTank(c, i, { x: width / 2, y: height - 2.5 * scale, tilt: 0, angle: a, recoil: 0, hit: 0, roll: 0, scale, time: 20, facing: right ? -1 : 1, wind: right ? -2 : 2, lamp: 0.4 })
+  }, [i, right, color, width, height, a])
   return <canvas ref={ref} className={className} style={{ width, height }} aria-hidden />
 }
 

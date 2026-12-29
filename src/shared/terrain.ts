@@ -15,8 +15,15 @@ export const METAL = 8
 export const LEAF = 9
 export const CANDY = 10
 
-export type TerrainPreset = 'hill' | 'valley' | 'cliff' | 'flats' | 'random'
-export const TERRAIN_PRESETS: TerrainPreset[] = ['hill', 'valley', 'cliff', 'flats', 'random']
+export type TerrainProfile = 'hill' | 'valley' | 'cliff' | 'flats' | 'rolling'
+export type TerrainPreset = 'random' | TerrainProfile
+export const TERRAIN_PROFILES: TerrainProfile[] = ['hill', 'valley', 'cliff', 'flats', 'rolling']
+export const TERRAIN_PRESETS: TerrainPreset[] = ['random', ...TERRAIN_PROFILES]
+
+/** The shape a preset produces for a given RNG state. Random picks one of the profiles. */
+export function terrainProfile(preset: TerrainPreset, seed: number): TerrainProfile {
+  return preset === 'random' ? new Rng(Math.imul(seed ^ 0x2545f491, 0x9e3779b1)).pick(TERRAIN_PROFILES) : preset
+}
 
 export interface Rect {
   x0: number
@@ -194,17 +201,26 @@ export class Terrain {
 
 export function generateTerrain(preset: TerrainPreset, rng: Rng): Terrain {
   const t = new Terrain()
+  const profile = terrainProfile(preset, rng.state)
   const phase = rng.range(0, 360)
-  const amp = rng.range(0.85, 1.15)
+  let amp = rng.range(0.85, 1.15)
   const flip = rng.next() < 0.5
   const waves = [0, 1, 2, 3].map((i) => ({ f: (i + 1) * rng.range(0.6, 1.4), p: rng.range(0, 360), a: 70 / (i + 1) }))
+  let rough = 1
+  let tilt = 0
+  if (preset === 'random') {
+    amp *= rng.range(0.75, 1.1)
+    rough = rng.range(0.4, 2)
+    // A gentle lean stays fair: at most about 15px apart over the whole field on each side.
+    tilt = rng.range(-14, 14)
+  }
   for (let x = 0; x < W; x++) {
     const u = x / (W - 1)
     const c = (u - 0.5) * 2
     const bump = 1 - c * c
-    const wobble = sinDeg(u * 720 + phase) * 5 + sinDeg(u * 1700 + phase * 2) * 2
+    const wobble = (sinDeg(u * 720 + phase) * 5 + sinDeg(u * 1700 + phase * 2) * 2) * rough
     let h: number
-    switch (preset) {
+    switch (profile) {
       case 'hill':
         h = 150 + 170 * amp * bump * bump
         break
@@ -220,16 +236,16 @@ export function generateTerrain(preset: TerrainPreset, rng: Rng): Terrain {
       case 'flats':
         h = 170 + sinDeg(u * 360 + phase) * 8
         break
-      case 'random':
+      case 'rolling':
         h = 210
-        for (const w of waves) h += w.a * sinDeg(u * 360 * w.f + w.p)
+        for (const w of waves) h += w.a * (preset === 'random' ? amp : 1) * sinDeg(u * 360 * w.f + w.p)
         break
       default: {
-        const never: never = preset
+        const never: never = profile
         throw new Error(`Unknown terrain ${never}`)
       }
     }
-    const top = clamp(Math.round(H - h + wobble), 90, H - 50)
+    const top = clamp(Math.round(H - h - tilt * c + wobble), 90, H - 50)
     for (let y = top; y < H; y++) t.data[y * W + x] = SOIL
   }
   t.mark(0, 0, W, H)

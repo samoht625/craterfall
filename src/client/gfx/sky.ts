@@ -67,6 +67,11 @@ export class SkyLayer {
     const right = rng.next() < 0.4
     this.sunX = right ? rng.range(0.68, 0.8) : rng.range(0.2, 0.32)
     this.sunY = biome.id === 'mesa' ? 0.5 : biome.id === 'arctic' ? 0.46 : rng.range(0.2, 0.3)
+    if (biome.vary) {
+      this.sunX += rng.range(-0.06, 0.06)
+      this.sunY = clamp(this.sunY + rng.range(-0.08, 0.12), 0.16, 0.62)
+    }
+    const fewer = biome.vary && biome.cloudAlpha < 0.5
     const sprites = [0, 1, 2].map((k) => this.cloudSprite(seed + k * 97))
     this.upper = this.upperSky(seed)
     this.fog = this.fogSprite(seed)
@@ -85,6 +90,7 @@ export class SkyLayer {
         a: far ? 0.6 : 0.95,
       }
     })
+    if (fewer) this.clouds = this.clouds.filter((_, i) => i % 2 === 0)
     this.stars = biome.stars ? Array.from({ length: 220 }, () => ({ x: rng.next(), y: rng.next() ** 1.4 * 0.75, r: rng.range(0.4, 1.5), p: rng.range(0, 6.28) })) : []
     const count = biome.moteKind === 'snow' ? 90 : biome.moteKind === 'firefly' ? 28 : 44
     if (biome.moteKind === 'firefly') {
@@ -99,6 +105,7 @@ export class SkyLayer {
     }
     this.motes = Array.from({ length: count }, () => ({ x: rng.range(-200, W + 200), y: rng.range(-100, H), s: rng.range(0.5, 1.8), p: rng.range(0, 6.28) }))
     this.birds = biome.id === 'highland' || biome.id === 'mesa' ? Array.from({ length: 5 }, (_, k) => ({ x: 0.1 + k * 0.018 + rng.range(0, 0.01), y: 0.3 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) })) : []
+    if (biome.vary && !biome.moon && rng.next() < 0.4) this.birds = this.birds.length ? [] : Array.from({ length: 4 }, (_, k) => ({ x: 0.55 + k * 0.018 + rng.range(0, 0.01), y: 0.26 + (k % 2) * 0.02 + k * 0.008, s: rng.range(0.8, 1.2), p: rng.range(0, 6) }))
     const [rc, r] = canvas(512, 512)
     r.filter = 'blur(12px)'
     r.translate(256, 256)
@@ -240,7 +247,8 @@ export class SkyLayer {
     const ih = Math.round(h * res)
     const [img, c] = canvas(iw, ih)
     const base = [300, 330, 360, 395][i]
-    const amp = [210, 150, 100, 64][i]
+    const hills = b.ridgeStyle === 'hills'
+    const amp = [210, 150, 100, 64][i] * (hills ? 0.62 : 1)
     const off = rng.range(0, 100)
     const mesa = b.ridgeStyle === 'mesa'
     const far = i < 2
@@ -258,7 +266,7 @@ export class SkyLayer {
           // Stepped buttes: a cliff band above a talus skirt.
           const e = (d - p.flat) / (1 - p.flat)
           v = e <= 0 ? 1 : e < 0.08 ? 1 - e * 5 : Math.max(0, 0.6 * (1 - (e - 0.08) / 0.92) ** 1.6)
-        } else if (!far) v = Math.cos(d * Math.PI) * 0.5 + 0.5
+        } else if (!far || hills) v = Math.cos(d * Math.PI) * 0.5 + 0.5
         else v = Math.pow(1 - d, 1.5)
         m = Math.max(m, v * p.h)
       }

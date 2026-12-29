@@ -1,11 +1,11 @@
-import { BARREL, pivot, type GameState, type Tank } from '../shared/game'
+import { BARREL, pivot, themeFor, type GameState, type Tank } from '../shared/game'
 import { Rng, clamp, dirOf } from '../shared/math'
 import { GRAVITY, WIND_ACCEL, launchSpeed, type ShotSim, type SimEvent } from '../shared/sim'
 import { H, W } from '../shared/terrain'
 import { isWeapon, weapon } from '../shared/weapons'
 import { isTracer } from './armory'
 import { audio } from './audio'
-import { BIOMES, BIOME_IDS, TEAM, canvas, mix, rgba, type Biome } from './gfx/biome'
+import { BIOMES, TEAM, canvas, mix, rgba, type Biome } from './gfx/biome'
 import { Fx } from './gfx/fx'
 import { SkyLayer, type Cam } from './gfx/sky'
 import { drawTank, visualPivot, type TankPose } from './gfx/tank'
@@ -24,8 +24,13 @@ export interface View {
 
 export function biomeFor(state: GameState): Biome {
   const t = state.options.theme
-  if (t && t !== 'auto') return BIOMES[t]
-  return BIOMES[BIOME_IDS[new Rng(state.seed ^ 0xabcdef).int(BIOME_IDS.length)]]
+  const biome = BIOMES[themeFor(state.seed, t)]
+  if (t && t !== 'auto') return biome
+  // Randomized backgrounds also vary the sky and the distant skyline.
+  const r = new Rng(Math.imul(state.seed ^ 0x5c1e, 0x27d4eb2d))
+  const cover = r.pick([0.35, 0.7, 1, 1.25])
+  const hills = biome.ridgeStyle === 'peaks' && r.next() < 0.35
+  return { ...biome, cloudAlpha: Math.min(1, biome.cloudAlpha * cover), ridgeStyle: hills ? 'hills' : biome.ridgeStyle, vary: true }
 }
 
 export class Renderer {

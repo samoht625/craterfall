@@ -1,5 +1,5 @@
 import { Rng, clamp, normAngle } from './math'
-import { H, TERRAIN_PRESETS, Terrain, W, decodeTerrain, encodeTerrain, generateTerrain, type TerrainPreset } from './terrain'
+import { H, TERRAIN_PRESETS, Terrain, W, decodeTerrain, encodeTerrain, generateTerrain, terrainProfile, type TerrainPreset } from './terrain'
 import { WEAPONS, arsenal, isPack, isWeapon } from './weapons'
 
 export const VOLLEYS = 10
@@ -11,12 +11,20 @@ export const BARREL = 20
 
 export type ThemeId = 'auto' | 'highland' | 'mesa' | 'twilight' | 'arctic'
 export const THEMES: ThemeId[] = ['auto', 'highland', 'mesa', 'twilight', 'arctic']
+export type BiomeTheme = Exclude<ThemeId, 'auto'>
+export const BIOME_THEMES = THEMES.filter((t): t is BiomeTheme => t !== 'auto')
+/** Number of tank color pairs the client can draw. */
+export const TEAM_PAIRS = 5
 
 export interface MatchOptions {
-  /** Visual theme only; has no effect on gameplay. */
+  /** Visual theme only; has no effect on gameplay. 'auto' or absent rolls one per match. */
   theme?: ThemeId
   terrain: TerrainPreset
   wind: boolean
+  /** Roll mild wind settings each match, overriding the wind fields below. */
+  randomWind?: boolean
+  /** Vary starting sides, spacing and tank colors each match. */
+  variety?: boolean
   /** Maximum wind strength, 0-10. */
   windSpeed: number
   /** How much wind shifts between turns, 0-10. 0 keeps it steady. */
@@ -30,8 +38,11 @@ export interface MatchOptions {
 }
 
 export const DEFAULT_OPTIONS: MatchOptions = {
-  terrain: 'hill',
+  theme: 'auto',
+  terrain: 'random',
   wind: false,
+  randomWind: true,
+  variety: true,
   windSpeed: 5,
   windVariability: 4,
   windEvery: 1,
@@ -45,8 +56,10 @@ export function sanitizeOptions(raw: unknown): MatchOptions {
   return {
     ...(THEMES.includes(o.theme as ThemeId) ? { theme: o.theme } : {}),
     ...(Array.isArray(o.packs) && o.packs.some(isPack) ? { packs: [...new Set(o.packs.filter(isPack))] } : {}),
-    terrain: TERRAIN_PRESETS.includes(o.terrain as TerrainPreset) ? (o.terrain as TerrainPreset) : 'hill',
+    terrain: TERRAIN_PRESETS.includes(o.terrain as TerrainPreset) ? (o.terrain as TerrainPreset) : DEFAULT_OPTIONS.terrain,
     wind: o.wind === true,
+    ...(o.randomWind === true ? { randomWind: true } : {}),
+    ...(o.variety === true ? { variety: true } : {}),
     windSpeed: num(o.windSpeed, 1, 10, DEFAULT_OPTIONS.windSpeed),
     windVariability: num(o.windVariability, 0, 10, DEFAULT_OPTIONS.windVariability),
     windEvery: num(o.windEvery, 1, 10, DEFAULT_OPTIONS.windEvery),
@@ -96,10 +109,53 @@ export function pivot(t: Tank): { x: number; y: number } {
   return { x: t.x, y: t.y - 11 }
 }
 
-export function createGame(seed: number, options: MatchOptions, names: [string, string], loadouts: [string[], string[]], practice = false): GameState {
+const salted = (seed: number, salt: number) => new Rng(Math.imul(seed ^ salt, 0x85ebca6b))
+
+export function themeFor(seed: number, theme: ThemeId | undefined): BiomeTheme {
+  if (theme && theme !== 'auto') return theme
+  return salted(seed, 0xabcdef).pick(BIOME_THEMES)
+}
+
+/** Whether player 1 starts on the right. */
+export function sidesSwapped(seed: number, options: MatchOptions): boolean {
+  return options.variety === true && salted(seed, 0x51de).next() < 0.5
+}
+
+export function teamPairFor(seed: number, options: MatchOptions): number {
+  return options.variety ? salted(seed, 0xc0102).int(TEAM_PAIRS) : 0
+}
+
+/** A fresh match seed that avoids repeating the previous match's rolled terrain and background. */
+export function freshSeed(options: MatchOptions, roll: () => number, prev?: number): number {
+  let seed = roll()
+  if (prev === undefined) return seed
+  const repeats = (s: number) =>
+    s === prev ||
+    (options.terrain === 'random' && terrainProfile('random', s) === terrainProfile('random', prev)) ||
+    ((!options.theme || options.theme === 'auto') && themeFor(s, 'auto') === themeFor(prev, 'auto'))
+  for (let n = 0; n < 50 && repeats(seed); n++) seed = roll()
+  return seed
+}
+
+function rollWind(seed: number, options: MatchOptions): MatchOptions {
+  if (!options.randomWind) return options
+  const r = salted(seed, 0x3a1d)
+  const wind = r.next() < 0.65
+  return { ...options, randomWind: false, wind, windSpeed: 2 + r.int(4), windVariability: 2 + r.int(3), windEvery: 1 + r.int(3) }
+}
+
+export function createGame(seed: number, chosen: MatchOptions, names: [string, string], loadouts: [string[], string[]], practice = false): GameState {
+  const options = rollWind(seed, chosen)
   const rng = new Rng(seed)
   const terrain = generateTerrain(options.terrain, rng)
-  const xs = [Math.round(rng.range(90, 190)), Math.round(rng.range(W - 190, W - 90))]
+  let xs = [Math.round(rng.range(90, 190)), Math.round(rng.range(W - 190, W - 90))]
+  if (options.variety) {
+    // Both tanks share one spacing per match, with a little personal jitter.
+    const inset = rng.range(70, 220)
+    xs = [Math.round(inset + rng.range(-25, 25)), Math.round(W - inset + rng.range(-25, 25))]
+  }
+  const flipped = sidesSwapped(seed, options)
+  if (flipped) xs.reverse()
   const make = (i: number): Tank => {
     const x = xs[i]
     return {
@@ -107,7 +163,7 @@ export function createGame(seed: number, options: MatchOptions, names: [string, 
       y: groundAt(terrain, x, 0),
       vx: 0,
       vy: 0,
-      angle: i === 0 ? 45 : 135,
+      angle: x < W / 2 ? 45 : 135,
       power: 60,
       score: 0,
       moves: MAX_MOVES,
