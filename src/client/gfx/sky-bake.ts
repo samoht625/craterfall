@@ -393,18 +393,25 @@ void main() {
   vec2 p = uvTop() * 2.0 - 1.0;
   float r = length(p);
   float ang = atan(p.y, p.x);
-  float n = fn(vec2(ang * 9.0, uSeed)) * 0.65 + fn(vec2(ang * 23.0, uSeed + 5.0)) * 0.35;
-  float shaft = smoothstep(0.4, 0.85, n);
-  float down = smoothstep(0.25, 0.6, ang) * smoothstep(2.9, 2.55, ang);
-  float fall = smoothstep(0.03, 0.15, r) * pow(max(1.0 - r / 0.94, 0.0), 1.6);
-  float a = clamp(shaft * down * fall * 0.7, 0.0, 1.0);
+  // Separate soft shafts of uneven width, reach and strength.
+  float shaft = 0.0;
+  for (int i = 0; i < 12; i++) {
+    float f = float(i);
+    float at = 0.3 + (f + h11(f * 3.1 + 1.0) * 0.8) / 12.0 * 2.5;
+    float w = 0.025 + h11(f * 7.7 + 2.0) * 0.05;
+    float reach = 0.75 + h11(f * 5.3 + 3.0) * 0.19;
+    float s = exp(-sq((ang - at) / w)) * pow(max(1.0 - r / reach, 0.0), 0.8);
+    shaft += s * (0.7 + 0.3 * h11(f * 9.1 + 4.0));
+  }
+  shaft *= 0.75 + 0.5 * fn(vec2(ang * 60.0, uSeed));
+  float a = clamp(shaft * smoothstep(0.03, 0.12, r) * 0.95, 0.0, 1.0);
   if (a < 0.01) a = 0.0;
   outColor = vec4(uA * a, a);
 }
 `
 
 export function bakeRays(b: Biome, seed: number) {
-  return tryBake((bk) => bk.paint(RAYS_FRAG, 512, 512, { uSeed: (seed % 60) + 0.5, uA: col3(b.glow) }))
+  return tryBake((bk) => bk.paint(RAYS_FRAG, 512, 512, { uSeed: (seed % 60) + 0.5, uA: col3(lerp3(hex(b.glow), [255, 255, 255], 0.35)) }))
 }
 
 const AIR_FRAG = `${HEAD}
