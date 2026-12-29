@@ -1976,7 +1976,7 @@ button.wrow[aria-disabled='true'] {
   position: relative;
   flex-shrink: 0;
   z-index: 2;
-  padding: 10px max(10px, var(--sar)) max(10px, var(--sab)) max(10px, var(--sal));
+  padding: 8px max(10px, var(--sar)) max(9px, var(--sab)) max(10px, var(--sal));
   background: var(--grain), linear-gradient(180deg, #4a5362 0, #2c333f 6px, #222831 40%, #161a21);
   border-top: 2px solid #000;
   box-shadow:
@@ -1987,12 +1987,12 @@ button.wrow[aria-disabled='true'] {
   display: grid;
   max-width: 1400px;
   margin: 0 auto;
-  gap: 8px 12px;
+  gap: 6px 12px;
   align-items: center;
-  grid-template-columns: 120px auto minmax(220px, 1fr) 120px minmax(220px, 1fr) auto 120px;
+  grid-template-columns: 112px auto minmax(0, 1fr) 112px auto 112px;
   grid-template-areas:
-    'p1 move power fire angle sys p2'
-    'p1 weapon weapon fire angle sys p2';
+    'p1 angle power fire move p2'
+    'p1 angle weapon fire sys p2';
 }
 .side {
   display: flex;
@@ -2049,13 +2049,6 @@ button.wrow[aria-disabled='true'] {
   justify-content: space-between;
   gap: 10px;
 }
-.inst-angle .pair > .step {
-  height: 36px;
-}
-.inst-move .step {
-  width: 32px;
-  height: 36px;
-}
 .readout .val {
   min-width: 58px;
   padding: 2px 8px;
@@ -2067,27 +2060,99 @@ button.wrow[aria-disabled='true'] {
     inset 0 2px 3px rgba(0, 0, 0, 0.8),
     0 1px 0 rgba(255, 255, 255, 0.1);
 }
-.pair {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.pair > .step {
-  flex: 1;
-}
+/* Angle: the primary aiming module. */
 .inst-angle {
+  --dial: 138px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 14px;
+  align-self: stretch;
+  gap: 12px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 140% at 0% 50%, color-mix(in srgb, var(--c) 24%, transparent), transparent 60%),
+    linear-gradient(180deg, #343c4a, #1b2029);
+  border: 1px solid color-mix(in srgb, var(--c) 70%, #000);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 0 1px #000,
+    0 3px 0 #0b0e13,
+    0 0 18px -6px color-mix(in srgb, var(--c) 70%, transparent);
+}
+.inst-angle.off {
+  border-color: #3a4250;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px #000,
+    0 3px 0 #0b0e13;
 }
 .inst-angle .inst-col {
-  max-width: 170px;
   flex: 1;
+  width: 176px;
+  max-width: 230px;
+}
+.angle-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #04060a;
+  border: 1px solid #000;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 2px 5px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.angle-readout .lbl {
+  font-size: 11px;
+  color: color-mix(in srgb, var(--c) 75%, #fff);
+}
+.angle-val {
+  white-space: nowrap;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #fff;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.turn-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-bottom: 3px;
+}
+
+.turn-pair > .step {
+  width: auto;
+  height: 44px;
+  gap: 5px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 58%, #3c4452), color-mix(in srgb, var(--c) 28%, #1d222b));
+  border-color: color-mix(in srgb, var(--c) 35%, #000);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 3px 0 #0b0e13;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.turn-pair > .step svg {
+  flex-shrink: 0;
+}
+.turn-pair > .step:hover:not(:disabled) {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 68%, #4c5566), color-mix(in srgb, var(--c) 36%, #272d38));
+}
+.turn-pair > .step:active:not(:disabled) {
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 .dial {
-  width: 116px;
-  height: 116px;
+  width: var(--dial, 116px);
+  height: var(--dial, 116px);
   flex-shrink: 0;
   touch-action: none;
   cursor: grab;
@@ -2102,7 +2167,12 @@ button.wrow[aria-disabled='true'] {
 .inst-power {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
+  padding: 2px 7px 4px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.18));
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .power-row {
   display: flex;
@@ -2176,32 +2246,90 @@ button.wrow[aria-disabled='true'] {
   border: 1px solid #000;
   background: #e5e9f0;
 }
+/* Move: a small, recessed tank-repositioning control. */
 .inst-move {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: stretch;
+  align-items: center;
+  align-self: end;
+  justify-self: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.move-step {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #aab4c4;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+.move-step:hover:not(:disabled) {
+  color: #eef2f8;
+  background: rgba(255, 255, 255, 0.13);
+}
+.move-step:active:not(:disabled) {
+  color: var(--c, #fff);
+  background: rgba(0, 0, 0, 0.4);
+}
+.move-step:disabled {
+  opacity: 0.35;
 }
 .moves {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
-  min-width: 38px;
-  line-height: 1.05;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 2px;
+  line-height: 1;
+}
+.move-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-head);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #a3aebf;
+}
+.move-label svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.move-label .num {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cdd5e1;
 }
 .pips {
-  display: grid;
-  grid-auto-flow: column;
+  display: flex;
   gap: 3px;
 }
 .pips i {
-  height: 4px;
-  border-radius: 1px;
-  background: rgba(0, 0, 0, 0.5);
+  width: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
 }
 .pips i.on {
-  background: #7fd18b;
-  box-shadow: 0 0 5px rgba(127, 209, 139, 0.6);
+  background: rgba(170, 200, 178, 0.62);
+  box-shadow: none;
 }
 .inst-weapon {
   display: flex;
@@ -2286,7 +2414,8 @@ button.wrow[aria-disabled='true'] {
 }
 .sys {
   display: flex;
-  flex-direction: column;
+  align-self: start;
+  justify-content: center;
   gap: 8px;
 }
 .fire-bay {
@@ -2403,14 +2532,61 @@ button.wrow[aria-disabled='true'] {
     display: none;
   }
   .console-grid {
-    grid-template-columns: auto minmax(180px, 1fr) 110px auto 38px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 104px auto;
     grid-template-areas:
-      'move power fire angle sys'
-      'weapon weapon fire angle sys';
+      'angle power fire move'
+      'angle weapon fire sys';
+    column-gap: 10px;
   }
-  .dial {
-    width: 100px;
-    height: 100px;
+  .inst-angle {
+    --dial: 124px;
+    gap: 10px;
+  }
+  .inst-angle .inst-col {
+    width: auto;
+  }
+  .turn-pair > .step {
+    padding: 0 3px;
+    gap: 3px;
+  }
+}
+@media (min-width: 700px) and (max-width: 960px) and (min-height: 501px) {
+  .console-grid {
+    grid-template-columns: minmax(230px, 1fr) minmax(0, 1.1fr) 92px auto;
+    gap: 6px 8px;
+  }
+  .inst-angle {
+    --dial: 96px;
+    gap: 8px;
+    padding-right: 6px;
+  }
+  .angle-val {
+    font-size: 22px;
+    line-height: 1;
+  }
+  .angle-readout {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 6px;
+  }
+  .angle-readout .lbl {
+    font-size: 9px;
+    line-height: 1;
+  }
+  .turn-pair {
+    gap: 4px;
+  }
+  .turn-pair > .step {
+    flex-direction: column;
+    gap: 1px;
+    font-size: 11px;
+  }
+  .turn-pair > .step:last-child {
+    flex-direction: column-reverse;
+  }
+  .move-label svg {
+    display: none;
   }
 }
 
@@ -2485,32 +2661,89 @@ button.wrow[aria-disabled='true'] {
     padding: 8px max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal));
   }
   .console-grid {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) 132px;
     grid-template-areas:
-      'angle move'
+      'angle angle'
       'power power'
+      'weapon move'
       'weapon fire';
-    gap: 8px;
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    gap: 7px;
   }
   .inst-angle {
-    justify-content: flex-start;
-    gap: 10px;
+    --dial: 82px;
+    gap: 8px;
+    margin: 0 1px;
+    padding: 4px 7px 4px 4px;
   }
   .inst-angle .inst-col {
+    display: grid;
+    width: auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    align-items: stretch;
     max-width: none;
+    gap: 7px;
+    height: calc(var(--dial) - 4px);
   }
-  .dial {
-    width: 74px;
-    height: 74px;
+  .angle-readout {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 2px 4px;
+  }
+  .angle-readout .lbl {
+    font-size: 9.5px;
+    line-height: 1;
+  }
+  .angle-val {
+    font-size: clamp(20px, 6vw, 26px);
+  }
+  .turn-pair {
+    gap: 6px;
+    padding-bottom: 3px;
+  }
+  .turn-pair > .step,
+  .turn-pair > .step:last-child {
+    height: auto;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 2px;
+  }
+  .turn-pair > .step:last-child {
+    flex-direction: column-reverse;
+  }
+  .turn-pair > .step svg {
+    width: 20px;
+    height: 20px;
   }
   .inst-move {
     align-self: center;
-    padding-left: 8px;
-    border-left: 1px solid rgba(0, 0, 0, 0.5);
+    justify-self: stretch;
+    gap: 1px;
+    padding: 2px;
   }
-  .inst-move .step {
-    width: 40px;
-    height: 46px;
+  .move-step {
+    width: 26px;
+    height: 26px;
+  }
+  .moves {
+    gap: 2px;
+    padding: 0;
+  }
+  .move-label {
+    gap: 3px;
+    font-size: 8.5px;
+    letter-spacing: 0.03em;
+  }
+  .move-label svg {
+    width: 12px;
+    height: 12px;
+  }
+  .move-label .num {
+    font-size: 10px;
+  }
+  .pips i {
+    width: 9px;
   }
   .power-gauge input[type='range'] {
     height: 32px;
@@ -2526,11 +2759,32 @@ button.wrow[aria-disabled='true'] {
     width: 14px;
   }
   .inst-power {
-    gap: 3px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 3px 6px 4px 8px;
   }
   .readout .val {
     min-width: 50px;
     font-size: 15px;
+  }
+  .inst-power .readout {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .inst-power .lbl {
+    font-size: 8.5px;
+    line-height: 1;
+    text-align: center;
+  }
+  .inst-power .readout .val {
+    min-width: 44px;
+    padding: 0 5px;
+    font-size: 14px;
+    line-height: 1.2;
+    text-align: center;
   }
   .step {
     width: 34px;
@@ -2547,12 +2801,19 @@ button.wrow[aria-disabled='true'] {
     display: none;
   }
   .fire {
-    width: 96px;
-    min-height: 44px;
+    min-height: 36px;
     font-size: 20px;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.45),
+      inset 0 -4px 0 rgba(70, 5, 0, 0.45),
+      0 3px 0 #5a1007;
   }
   .fire-bay {
     padding: 4px;
+  }
+  .inst-weapon {
+    justify-content: center;
+    align-self: stretch;
   }
   .rack {
     display: none;
@@ -2576,25 +2837,49 @@ button.wrow[aria-disabled='true'] {
     padding-bottom: max(6px, var(--sab));
   }
   .console-grid {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.1fr) 84px 28px;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.3fr) 80px 28px;
     grid-template-areas: 'angle power weapon fire sys';
     gap: 8px;
   }
-  .dial {
-    width: 56px;
-    height: 56px;
-  }
   .inst-angle {
-    gap: 6px;
+    --dial: 58px;
+    gap: 5px;
+    padding: 1px 4px 1px 1px;
+    border-radius: 8px;
   }
   .inst-angle .inst-col {
+    width: auto;
     gap: 4px;
   }
-  .inst-angle .lbl {
+  .angle-readout .lbl {
     display: none;
+  }
+  .angle-readout {
+    justify-content: center;
+    padding: 1px 6px;
+  }
+  .angle-val {
+    font-size: 16px;
+  }
+  .turn-pair {
+    gap: 4px;
+    padding-bottom: 2px;
+  }
+  .turn-pair > .step,
+  .turn-pair > .step:last-child {
+    height: 26px;
+    padding: 0 3px;
+    flex-direction: row;
+    gap: 2px;
+    font-size: 10px;
+  }
+  .turn-pair > .step svg {
+    width: 12px;
+    height: 12px;
   }
   .inst-power {
     gap: 2px;
+    padding: 1px 5px 3px;
   }
   .rack,
   .weapon-sub {
@@ -2608,6 +2893,8 @@ button.wrow[aria-disabled='true'] {
     padding: 3px;
   }
   .sys {
+    align-self: center;
+    flex-direction: column;
     gap: 4px;
   }
   .sys .icon-btn {
@@ -2617,11 +2904,10 @@ button.wrow[aria-disabled='true'] {
   .inst-move {
     position: absolute;
     grid-area: auto !important;
-    left: max(8px, var(--sal));
-    bottom: calc(100% + 8px);
-    padding: 4px;
-    border-radius: 6px;
-    background: rgba(22, 26, 33, 0.88);
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(100% + 6px);
+    background: rgba(16, 19, 25, 0.86);
     border: 1px solid #000;
     z-index: 1;
   }
@@ -2642,24 +2928,35 @@ button.wrow[aria-disabled='true'] {
   .val {
     font-size: 13px;
   }
-  .inst-angle .pair > .step,
-  .inst-move .step {
-    height: 26px;
-  }
-  .inst-move .pips {
-    display: none;
+  .move-label svg {
+    display: block;
   }
 }
 
 
 @media (max-width: 699px) and (max-height: 700px) {
-  .dial {
-    width: 60px;
-    height: 60px;
+  .inst-angle {
+    --dial: 70px;
+    padding-top: 3px;
+    padding-bottom: 3px;
   }
-  .step,
-  .inst-angle .pair > .step,
-  .inst-move .step {
+  .angle-val {
+    font-size: clamp(19px, 5vw, 22px);
+  }
+  .turn-pair > .step,
+  .turn-pair > .step:last-child {
+    gap: 2px;
+    font-size: 12px;
+  }
+  .turn-pair > .step svg {
+    width: 17px;
+    height: 17px;
+  }
+  .move-step {
+    width: 24px;
+    height: 24px;
+  }
+  .step {
     height: 30px;
   }
   .console-grid {
@@ -2670,6 +2967,28 @@ button.wrow[aria-disabled='true'] {
   }
   .weapon-row > .step {
     height: auto;
+  }
+}
+@media (max-width: 400px) {
+  .inst-angle .inst-col {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr);
+  }
+}
+/* Wider short screens fit Details beside the weapon, so Move takes the corner under Fire. */
+@media (min-width: 450px) and (max-width: 699px) and (max-height: 700px) {
+  .console-grid {
+    grid-template-columns: minmax(0, 1fr) 128px;
+    grid-template-areas:
+      'angle angle'
+      'power fire'
+      'weapon move';
+    grid-template-rows: auto;
+  }
+  .inst-power .power-row {
+    gap: 4px;
+  }
+  .fire {
+    min-height: 38px;
   }
 }
 @media (max-width: 759px) and (max-height: 700px) {
@@ -3238,13 +3557,14 @@ button.wrow[aria-disabled='true'] {
     width: calc(var(--fold-x) - var(--sal) - var(--crease) / 2);
   }
 
-  /* Battle console: aim on the left thumb, fire on the right thumb. */
+  /* Battle console: aim and power on the left page, weapon, move and fire on the right. */
   .console {
     --pl: max(10px, var(--sal));
     --pr: max(10px, var(--sar));
-    --mv: 130px;
-    --fw: clamp(92px, calc(var(--uw) * 0.115), 112px);
-    padding: 8px var(--pr) max(8px, var(--sab)) var(--pl);
+    --half: calc(var(--fold-x) - var(--pl) - var(--crease) / 2);
+    --pw: clamp(140px, calc(var(--half) * 0.38), 190px);
+    --fw: clamp(90px, calc(var(--uw) * 0.11), 108px);
+    padding: 7px var(--pr) max(7px, var(--sab)) var(--pl);
   }
   .side {
     display: none;
@@ -3254,75 +3574,91 @@ button.wrow[aria-disabled='true'] {
     margin: 0;
     column-gap: 0;
     row-gap: 6px;
-    grid-template-columns: calc(var(--fold-x) - var(--pl) - var(--crease) / 2 - var(--mv)) var(--mv) minmax(0, 1fr) var(--fw);
+    grid-template-columns: calc(var(--half) - var(--pw)) var(--pw) auto minmax(0, 1fr) var(--fw);
+    grid-template-rows: auto auto;
     grid-template-areas:
-      'angle move power fire'
-      'angle sys weapon fire';
+      'angle power weapon weapon fire'
+      'angle power move sys fire';
   }
   .inst-angle {
-    justify-content: flex-start;
-    gap: 10px;
-    margin-right: 12px;
+    --dial: min(102px, calc(var(--half) * 0.23));
+    gap: 8px;
+    margin: 0 8px 0 1px;
+    padding: 0 7px 0 0;
   }
   .inst-angle .inst-col {
+    width: auto;
     max-width: none;
-    gap: 8px;
+    gap: 6px;
   }
-  .inst-angle .lbl {
+  .angle-readout {
+    padding: 2px 7px;
+  }
+  .angle-readout .lbl {
     display: inline;
+    font-size: 9.5px;
   }
-  .dial {
-    width: 96px;
-    height: 96px;
+  .angle-val {
+    font-size: clamp(22px, calc(var(--half) * 0.059), 28px);
+  }
+  .turn-pair {
+    gap: 6px;
+  }
+  .turn-pair > .step {
+    flex-direction: column;
   }
   .inst-move {
     position: static;
-    padding: 0;
-    background: none;
-    border: 0;
-    gap: 6px;
+    align-self: center;
+    margin-left: var(--crease);
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.32);
+    border: 1px solid rgba(0, 0, 0, 0.6);
   }
-  .inst-move .pips {
-    display: grid;
+  .move-step {
+    width: 32px;
+    height: 32px;
+  }
+  .move-label svg {
+    display: block;
   }
   .sys {
+    align-self: center;
     flex-direction: row;
+    justify-content: flex-end;
     gap: 6px;
+    margin: 0 8px;
   }
   .sys .icon-btn {
-    flex: 1;
-    width: auto;
+    width: 38px;
     height: 36px;
   }
-  .inst-power,
   .inst-weapon {
     margin-left: var(--crease);
     margin-right: 8px;
   }
   .inst-power {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 6px;
-  }
-  .inst-power .step {
-    width: 32px;
-  }
-  .inst-power .power-row {
-    gap: 4px;
+    align-self: stretch;
+    justify-content: center;
+    gap: 3px;
+    padding: 2px 6px 5px;
   }
   .inst-power .readout {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
+    gap: 6px;
   }
-  .inst-power .lbl {
-    text-align: center;
-    font-size: 9px;
+  .inst-power .power-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 6px;
+  }
+  .inst-power .power-gauge {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
   .inst-power .readout .val {
-    min-width: 44px;
-    padding: 1px 5px;
+    min-width: 48px;
+    padding: 0 6px;
     text-align: center;
   }
   .val {
@@ -3332,22 +3668,34 @@ button.wrow[aria-disabled='true'] {
     width: 36px;
     height: 38px;
   }
-  .inst-angle .pair > .step,
-  .inst-move .step {
-    height: 40px;
+  .inst-power .power-row > .step {
+    width: auto;
+    height: 30px;
   }
-  .inst-move .step {
-    width: 40px;
+  .turn-pair > .step,
+  .turn-pair > .step:last-child {
+    width: auto;
+    height: 44px;
+    gap: 2px;
+    padding: 0 2px;
+    font-size: 11.5px;
+  }
+  .turn-pair > .step:last-child {
+    flex-direction: column-reverse;
+  }
+  .turn-pair > .step svg {
+    width: 17px;
+    height: 17px;
   }
   .power-gauge,
   .power-gauge input[type='range'],
   .power-gauge input[type='range']::-webkit-slider-runnable-track {
-    height: 38px;
+    height: 28px;
   }
   .power-gauge input[type='range']::-webkit-slider-thumb {
-    height: 34px;
+    height: 28px;
     width: 16px;
-    margin-top: 2px;
+    margin-top: 0;
   }
   .rack {
     display: none;
@@ -3410,9 +3758,24 @@ button.wrow[aria-disabled='true'] {
   .setting-row {
     padding: 8px 12px;
   }
-  .dial {
-    width: 84px;
-    height: 84px;
+  .inst-angle {
+    --dial: min(86px, calc(var(--half) * 0.23));
+  }
+  .angle-val {
+    font-size: 21px;
+  }
+  .angle-readout .lbl {
+    display: none;
+  }
+  .angle-readout {
+    justify-content: center;
+  }
+  .turn-pair > .step,
+  .turn-pair > .step:last-child {
+    height: 40px;
+  }
+  .inst-power {
+    gap: 5px;
   }
   .fire {
     min-height: 76px;
@@ -3427,6 +3790,34 @@ button.wrow[aria-disabled='true'] {
   .stock-list .taken-mark {
     width: 24px;
     height: 24px;
+  }
+}
+
+@media (max-width: 900px) {
+  [data-layout='book'] .angle-readout {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px 4px 3px;
+  }
+  [data-layout='book'] .angle-readout .lbl {
+    font-size: 8.5px;
+    line-height: 1;
+  }
+  [data-layout='book'] .inst-angle .angle-val {
+    font-size: clamp(17px, 2.3vw, 21px);
+    line-height: 1;
+  }
+  [data-layout='book'] .console {
+    --pw: clamp(120px, calc(var(--half) * 0.34), 190px);
+    --fw: 88px;
+  }
+  [data-layout='book'] .move-label svg {
+    display: none;
+  }
+  [data-layout='book'] .turn-pair > .step,
+  [data-layout='book'] .turn-pair > .step:last-child {
+    height: 40px;
   }
 }
 
@@ -3632,40 +4023,106 @@ button.wrow[aria-disabled='true'] {
     padding: 10px max(12px, var(--sar)) max(10px, var(--sab)) max(12px, var(--sal));
   }
   .console-grid {
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 140px;
+    grid-template-rows: auto auto;
     grid-template-areas:
       'angle weapon move'
       'power power fire';
-    gap: 10px 12px;
+    gap: 8px 10px;
   }
-  .dial {
-    width: 84px;
-    height: 84px;
+  .inst-angle {
+    --dial: 88px;
+    gap: 8px;
+    padding: 4px 7px 4px 4px;
   }
-  .inst-move {
-    padding-left: 0;
-    border-left: 0;
+  .inst-angle .inst-col {
+    display: flex;
+    height: auto;
+    gap: 6px;
+  }
+  .angle-readout {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 3px 7px;
+  }
+  .angle-val {
+    font-size: 20px;
+  }
+  .angle-readout .lbl {
+    font-size: 8.5px;
+    letter-spacing: 0.06em;
+  }
+  .moves {
+    gap: 5px;
+  }
+  .move-label {
+    flex-direction: column;
+    gap: 3px;
+    font-size: 9px;
+  }
+  .move-label svg {
+    width: 18px;
+    height: 18px;
+  }
+  .move-label .num {
+    font-size: 11px;
+  }
+  .move-step {
+    width: 30px;
+    height: 30px;
+  }
+  .inst-power {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 2px 8px 4px;
+  }
+  .inst-power .readout {
+    flex-direction: row;
+    align-items: center;
+  }
+  .inst-power .lbl {
+    font-size: 10px;
+  }
+  .inst-power .readout .val {
+    min-width: 48px;
+    padding: 0 8px;
+    font-size: 15px;
   }
   .console .step {
     width: 38px;
     height: 38px;
   }
-  .inst-angle .pair > .step {
-    height: 40px;
+  .turn-pair {
+    gap: 4px;
   }
-  .inst-move .step {
-    width: 40px;
-    height: 52px;
+  .turn-pair > .step,
+  .turn-pair > .step:last-child {
+    width: auto;
+    height: 42px;
+    gap: 2px;
+    font-size: 11px;
+  }
+  .turn-pair > .step svg {
+    width: 15px;
+    height: 15px;
+  }
+  .inst-power .power-row > .step {
+    height: 34px;
+  }
+  .power-gauge,
+  .power-gauge input[type='range'],
+  .power-gauge input[type='range']::-webkit-slider-runnable-track {
+    height: 34px;
   }
   .weapon-row > .step {
     width: 30px;
     height: auto;
   }
   .weapon-btn {
-    min-height: 60px;
+    min-height: 58px;
   }
   .fire {
-    width: 124px;
     min-height: 58px;
     font-size: 24px;
   }
