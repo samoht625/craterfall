@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { weaponInfo } from '../shared/weaponinfo'
 import { PACKS, weapon } from '../shared/weapons'
-import { CATEGORIES, categoryColor, categoryOf, iconColor, matches, type Category } from './armory'
+import { CATEGORIES, categoryColor, categoryOf, iconColor, matches, packOf, type Category } from './armory'
 import { Icon } from './icons'
-import { PackTag, WeaponDetail } from './ui'
+import { WeaponDetail } from './ui'
 import { useTouch, WeaponCard, weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
-/** One compact, scannable line for a weapon. */
+/** One compact, scannable line for a weapon, with its category and pack beneath the name. */
 export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, showPack = true, showDesc = false, hint = false, equipped = false }: { id: string; equipped?: boolean; selected?: boolean; disabled?: boolean; onClick?: (e: MouseEvent<HTMLButtonElement>) => void; onFocus?: () => void; testId?: string; showPack?: boolean; showDesc?: boolean; hint?: boolean }) {
   const w = weapon(id)
+  const cat = categoryOf(w)
+  const pack = packOf(id)
   return (
     <button
       type="button"
@@ -26,11 +28,15 @@ export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, sh
       <WeaponIcon id={id} size={showDesc ? 38 : 28} />
       <span className="min-w-0 flex-1">
         <span className="wrow-name">{w.name}</span>
-        {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{weaponInfo(w).about}</span>}
+        <span className="wrow-meta">
+          <span className="wrow-cat" style={{ ['--cat' as string]: categoryColor(id) }} aria-hidden />
+          <span className="wrow-pack" style={{ ['--pack' as string]: showPack ? pack.color : categoryColor(id) }}>
+            {!showPack ? cat : pack.mixed ? 'Mobile' : pack.name}
+          </span>
+          {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{weaponInfo(w).about}</span>}
+        </span>
       </span>
       {equipped && <span className="wrow-eq">Loaded</span>}
-      <span className="wrow-cat" style={{ background: categoryColor(id) }} />
-      {showPack && <PackTag id={id} />}
     </button>
   )
 }
