@@ -11,6 +11,15 @@ const guard = {
   onContextMenu: (e: SyntheticEvent) => e.preventDefault(),
 }
 
+/**
+ * Mobile browsers snap a touch that lands in a gap onto the nearest control.
+ * Only accept a press whose actual position is inside the control.
+ */
+function outside(e: PointerEvent<HTMLElement>) {
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
+
 function PowerStep({ label, icon, disabled, onStep }: { label: string; icon: 'minus' | 'plus'; disabled: boolean; onStep: () => void }) {
   const timer = useRef<number | null>(null)
   const pointer = useRef<number | null>(null)
@@ -41,7 +50,7 @@ function PowerStep({ label, icon, disabled, onStep }: { label: string; icon: 'mi
       {...guard}
       onPointerDown={(e) => {
         e.stopPropagation()
-        if (disabled || pointer.current !== null || e.button !== 0) return
+        if (disabled || pointer.current !== null || e.button !== 0 || outside(e)) return
         e.preventDefault()
         pointer.current = e.pointerId
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -90,7 +99,7 @@ function PowerMeter({ power, disabled, onChange }: { power: number; disabled: bo
   }, [disabled])
   const down = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation()
-    if (disabled || pointer.current !== null || e.button !== 0) return
+    if (disabled || pointer.current !== null || e.button !== 0 || outside(e)) return
     e.preventDefault()
     pointer.current = e.pointerId
     e.currentTarget.setPointerCapture(e.pointerId)
