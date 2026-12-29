@@ -11,7 +11,7 @@ import { onViewport, viewport } from './viewport'
 import { useTouch, WeaponInfoButton, weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
-function Repeat({ onStep, disabled, label, children }: { onStep: () => void; disabled: boolean; label: string; children: ReactNode }) {
+function Repeat({ onStep, disabled, label, title, children }: { onStep: () => void; disabled: boolean; label: string; title?: string; children: ReactNode }) {
   const timer = useRef<number | null>(null)
   const fn = useRef(onStep)
   fn.current = onStep
@@ -24,6 +24,7 @@ function Repeat({ onStep, disabled, label, children }: { onStep: () => void; dis
     <button
       className="step touch-none"
       aria-label={label}
+      title={title}
       disabled={disabled}
       onPointerDown={(e) => {
         e.preventDefault()
@@ -409,13 +410,11 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                 </span>
               </div>
               <div className="turn-pair">
-                <Repeat label="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
-                  <Icon name="turnLeft" size={16} stroke={2.6} />
-                  <span className="num">+1°</span>
+                <Repeat label="Increase angle" title="Increase angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle + 1, ctl.power)}>
+                  <Icon name="turnLeft" size={22} stroke={2.6} />
                 </Repeat>
-                <Repeat label="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
-                  <span className="num">−1°</span>
-                  <Icon name="turnRight" size={16} stroke={2.6} />
+                <Repeat label="Decrease angle" title="Decrease angle" disabled={!can} onStep={() => ctl.setAim(ctl.angle - 1, ctl.power)}>
+                  <Icon name="turnRight" size={22} stroke={2.6} />
                 </Repeat>
               </div>
             </div>
