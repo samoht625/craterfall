@@ -5105,17 +5105,29 @@ button[aria-disabled='true'] {
     min-height: 34px;
   }
 }
-/* On phones, give each name the full width of its card. */
+/* On phones, shrink the tanks so both name fields stay wide. */
 @media (max-width: 539px) {
+  .brief .versus.pass-play {
+    gap: 4px;
+  }
+  .brief .pass-play .vs {
+    font-size: 14px;
+  }
   .brief .pass-play .fighter {
-    flex-direction: column;
-    gap: 2px;
-    padding: 4px 6px 6px;
+    gap: 3px;
+    padding: 4px;
   }
   .brief .pass-play .fighter canvas {
-    width: 52px !important;
+    width: 34px !important;
   }
   .brief .pass-play input.callsign {
-    font-size: 12.5px;
+    min-height: 32px;
+    padding: 3px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .brief .pass-play .fighter canvas {
+    display: none;
   }
 }
