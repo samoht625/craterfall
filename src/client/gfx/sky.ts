@@ -41,6 +41,30 @@ export interface Cam {
 const SPAN = 3200
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 
+/** Tint the sky of a randomized background. Mutates the per-match copy so the ground picks up the same light. */
+function varyBiome(b: Biome, seed: number) {
+  if (b.varied) return
+  b.varied = true
+  const r = new Rng(Math.imul(seed ^ 0x71a7, 0x9e3779b1))
+  const tints: Record<Biome['id'], readonly string[]> = {
+    highland: ['#ffffff', '#ffb36b', '#7fe0d0', '#c3a6ff', '#ffd27a'],
+    mesa: ['#ffffff', '#ff5f8f', '#ffb347', '#8a6cff', '#ff8a5c'],
+    twilight: ['#ffffff', '#3fd0c0', '#ff6fa8', '#5f8dff', '#b07cff'],
+    arctic: ['#ffffff', '#9fd0ff', '#ffb8a0', '#a6f0d8', '#c8b0ff'],
+  }
+  const tint = r.pick(tints[b.id])
+  const amount = tint === '#ffffff' ? 0 : r.range(0.16, 0.3)
+  if (amount) {
+    b.sky = b.sky.map((c, i) => mix(c, tint, amount * (0.6 + i * 0.2))) as Biome['sky']
+    b.cloud = [mix(b.cloud[0], tint, amount * 0.6), mix(b.cloud[1], tint, amount)]
+    b.ridges = b.ridges.map((c, i) => mix(c, tint, amount * (0.7 - i * 0.15))) as Biome['ridges']
+    b.haze = mix(b.haze, tint, amount)
+    b.glow = mix(b.glow, tint, amount)
+    b.sun = mix(b.sun, tint, amount * 0.5)
+  }
+  b.cloudAlpha = clamp(r.range(0.55, 1.1), 0, 1)
+}
+
 export class SkyLayer {
   private ridges: Ridge[] = []
   private clouds: Cloud[] = []
@@ -50,6 +74,8 @@ export class SkyLayer {
   private birds: { x: number; y: number; s: number; p: number }[] = []
   sunX = 0.3
   private sunY = 0.2
+  private sunSize = 1
+  private skyline = 1
   private biome!: Biome
   private rays: HTMLCanvasElement | null = null
   private upper: HTMLCanvasElement | null = null
@@ -62,35 +88,44 @@ export class SkyLayer {
   }
 
   setup(biome: Biome, seed: number) {
+    if (biome.vary) varyBiome(biome, seed)
     this.biome = biome
     const rng = new Rng(seed ^ 0x51ab)
-    const right = rng.next() < 0.4
+    const right = rng.next() < (biome.vary ? 0.5 : 0.4)
     this.sunX = right ? rng.range(0.68, 0.8) : rng.range(0.2, 0.32)
     this.sunY = biome.id === 'mesa' ? 0.5 : biome.id === 'arctic' ? 0.46 : rng.range(0.2, 0.3)
+    this.sunSize = 1
+    this.skyline = 1
+    let cover = 1
+    let puffs = 1
     if (biome.vary) {
-      this.sunX += rng.range(-0.06, 0.06)
-      this.sunY = clamp(this.sunY + rng.range(-0.08, 0.12), 0.16, 0.62)
+      this.sunX = right ? rng.range(0.58, 0.86) : rng.range(0.14, 0.42)
+      this.sunY = rng.range(0.14, 0.6)
+      this.sunSize = rng.range(0.65, 1.5)
+      this.skyline = rng.range(0.6, 1.25)
+      cover = rng.pick([0.3, 0.6, 1, 1.5])
+      puffs = rng.range(0.75, 1.4)
     }
-    const fewer = biome.vary && biome.cloudAlpha < 0.5
+    const cloudCount = Math.round(16 * cover)
+    const farCount = Math.round(7 * cover)
     const sprites = [0, 1, 2].map((k) => this.cloudSprite(seed + k * 97))
     this.upper = this.upperSky(seed)
     this.fog = this.fogSprite(seed)
     this.disc = this.discSprite()
     this.flare = this.flareSprite()
     this.ridges = biome.ridges.map((color, i) => this.ridge(color, i, rng, seed))
-    this.clouds = Array.from({ length: 16 }, (_, i) => {
-      const far = i < 7
+    this.clouds = Array.from({ length: cloudCount }, (_, i) => {
+      const far = i < farCount
       return {
         i,
         x: rng.range(-SPAN / 2, SPAN / 2) + W / 2,
         y: far ? rng.range(100, 190) : rng.range(-260, 110),
-        s: far ? rng.range(0.5, 0.8) : rng.range(1, 1.8),
+        s: far ? rng.range(0.5, 0.8) : biome.vary ? Math.max(0.92, rng.range(1, 1.8) * puffs) : rng.range(1, 1.8),
         v: far ? 0.03 : rng.range(0.06, 0.13),
         img: sprites[i % 3],
         a: far ? 0.6 : 0.95,
       }
     })
-    if (fewer) this.clouds = this.clouds.filter((_, i) => i % 2 === 0)
     this.stars = biome.stars ? Array.from({ length: 220 }, () => ({ x: rng.next(), y: rng.next() ** 1.4 * 0.75, r: rng.range(0.4, 1.5), p: rng.range(0, 6.28) })) : []
     const count = biome.moteKind === 'snow' ? 90 : biome.moteKind === 'firefly' ? 28 : 44
     if (biome.moteKind === 'firefly') {
@@ -248,7 +283,7 @@ export class SkyLayer {
     const [img, c] = canvas(iw, ih)
     const base = [300, 330, 360, 395][i]
     const hills = b.ridgeStyle === 'hills'
-    const amp = [210, 150, 100, 64][i] * (hills ? 0.62 : 1)
+    const amp = Math.min(270, [210, 150, 100, 64][i] * (hills ? 0.62 : 1) * this.skyline)
     const off = rng.range(0, 100)
     const mesa = b.ridgeStyle === 'mesa'
     const far = i < 2
@@ -530,7 +565,7 @@ export class SkyLayer {
     const unit = Math.min(cw, ch)
     const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05
     const sy = Math.max(cw < ch ? 150 : 100, this.sunY * horizon)
-    const R = Math.max(16, Math.min(44, unit * 0.048))
+    const R = Math.max(16, Math.min(44, unit * 0.048)) * this.sunSize
     // Broad atmospheric scattering across the whole sky.
     const wide = c.createRadialGradient(sx, sy, 0, sx, sy, Math.max(cw, ch) * 0.9)
     wide.addColorStop(0, rgba(b.glow, b.moon ? 0.18 : 0.32))

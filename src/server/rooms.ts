@@ -129,9 +129,10 @@ export class RoomManager {
 
   private begin(r: Room, quick: boolean) {
     const seed = freshSeed(r.options, () => randomInt(1, 2 ** 31), r.game?.seed)
+    const avoid = r.game && r.draft ? [...r.draft.picks[0], ...r.draft.picks[1]] : []
     r.quick = quick
     r.redraft = false
-    r.draft = createDraft(seed, r.options.packs)
+    r.draft = createDraft(seed, r.options.packs, avoid)
     r.game = null
     for (const s of r.seats) if (s) s.rematch = false
     if (quick) {
@@ -244,7 +245,8 @@ export class RoomManager {
         if (r.phase !== 'over') return err('Match is still running')
         me.rematch = true
         if (m.draft === true) r.redraft = true
-        if (r.seats.every((s) => s?.rematch)) return this.begin(r, r.redraft ? false : r.quick)
+        // A plain rematch starts at once with a fresh loadout; New Draft reopens the shop.
+        if (r.seats.every((s) => s?.rematch)) return this.begin(r, !r.redraft)
         return this.broadcast(r, { t: 'room', room: this.info(r) })
       }
       case 'leave':
