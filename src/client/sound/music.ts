@@ -163,6 +163,19 @@ export const themeOf = (biome: string): Theme => BY_BIOME[biome] ?? 'pastoral'
 
 const RHYTHMS = ['x...x.x.x.......', 'x.....x...x.x...', '..x.x...x.......', 'x..x..x.....x...', 'x.......x...x...', '....x.x.x..x....']
 
+const RECIPES = new Map<string, () => Buf>([
+  ...(Object.keys(INST) as Inst[]).flatMap((i) => INST[i].roots.map((r): [string, () => Buf] => [i + r, () => INST[i].make(hz(r))])),
+  ...(Object.keys(DRUMS) as Drum[]).map((d): [string, () => Buf] => [d, DRUMS[d]]),
+])
+
+/** Keys of every instrument sample. */
+export const instrumentKeys = () => [...RECIPES.keys()]
+
+export function renderInstrument(key: string): Buf {
+  reseed(key.length * 131 + key.charCodeAt(1))
+  return RECIPES.get(key)!()
+}
+
 export class Music {
   private out: GainNode
   private send: GainNode
@@ -243,12 +256,13 @@ export class Music {
     return this.seed / 2147483647
   }
 
-  /** Rendering jobs for every instrument, to run ahead of time. */
-  jobs() {
-    return [
-      ...(Object.keys(INST) as Inst[]).flatMap((i) => INST[i].roots.map((r) => () => this.buffer(i + r, () => INST[i].make(hz(r))))),
-      ...(Object.keys(DRUMS) as Drum[]).map((d) => () => this.buffer(d, DRUMS[d])),
-    ]
+  has(key: string) {
+    return this.bank.has(key)
+  }
+
+  /** Keeps a sample rendered ahead of time. */
+  store(key: string, d: Buf) {
+    this.buffer(key, () => d)
   }
 
   private fadeOut(sec: number) {

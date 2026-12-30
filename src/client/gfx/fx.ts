@@ -2,14 +2,14 @@ import type { GameState } from '../../shared/game'
 import { dirOf } from '../../shared/math'
 import type { BeamStyle, BlastStyle, Entity, FieldKind, ShotSim, SimEvent } from '../../shared/sim'
 import { EMPTY, H, W } from '../../shared/terrain'
-import { weapon, type WeaponDef } from '../../shared/weapons'
+import { isWeapon, weapon, type WeaponDef } from '../../shared/weapons'
 import { categoryOf, isTracer, type Category } from '../armory'
-import { platform } from '../platform'
-import { TEAM, hex, mix, rgba, type Biome } from './biome'
+import { isBusy, markBusy, platform } from '../platform'
+import { TEAM, hex, mix, rgba, type Biome, type RGB } from './biome'
 import { SoftLayer } from './cache'
 import { Batch, Xform, easeOut, fade, polyline, ribbon } from './fx-draw'
 import * as S from './fx-sprites'
-import { Look, lampOf, rgbOf, type GpuFx } from './gpu-fx'
+import { Look, lampOf, rgbOf, shockTint, type GpuFx } from './gpu-fx'
 import { Swarm } from './gpu-swarm'
 import type { Layers } from './layers'
 import { ANCHORED, drawShape } from './shapes'
@@ -138,21 +138,37 @@ function warm(color: string) {
   return r >= g && r >= b && r - b > 60
 }
 
+const isHex = (c: string) => c[0] === '#' && c.length === 7
+
+/** Sprites waiting to be uploaded to the GPU between frames. */
+let uploads: Img[] = []
+let uploader: GpuFx | null = null
+
 let warming = false
-let busyUntil = 0
 /** Prepares the remaining sprites between frames while no shot is in flight. */
-function scheduleWarmup() {
+function scheduleWarmup(delay = 200) {
   if (warming || typeof setTimeout === 'undefined') return
   warming = true
   const tick = () => {
-    if (performance.now() < busyUntil) return void setTimeout(tick, 250)
+    if (isBusy()) {
+      // Sprites the shot in flight is about to need are still worth one slice at a time.
+      if (S.warmingSoon()) S.warmUp()
+      return void setTimeout(tick, S.warmingSoon() ? 50 : 250)
+    }
     const t0 = performance.now()
     let more = true
-    while (more && performance.now() - t0 < 6) more = S.warmUp()
-    if (more) setTimeout(tick, 30)
+    while (more && performance.now() - t0 < 4) {
+      const img = uploads.pop()
+      if (img) uploader?.preload(img)
+      else more = S.warmUp() || uploads.length > 0
+    }
+    if (more) setTimeout(tick, 20)
+    else warming = false
   }
-  setTimeout(tick, 200)
+  setTimeout(tick, delay)
 }
+
+const RAINBOW = ['#ff5a5a', '#ffa53d', '#ffe14d', '#6ee36e', '#4dc3ff', '#a77bff', '#ff6fd8']
 
 export class Fx {
   private ps: P[] = []
@@ -181,6 +197,66 @@ export class Fx {
     this.pipeline = g
     this.swarm = g ? new Swarm(g) : null
     if (this.swarm && this.biome) this.swarm.reset(this.biome)
+    uploader = g
+    this.prepared.clear()
+    if (g) {
+      uploads = S.onWarmed((img) => uploads.push(img)).slice()
+      this.uploadCommon()
+    } else {
+      S.onWarmed(null)
+      uploads = []
+    }
+  }
+
+  private uploadCommon() {
+    if (!this.pipeline || !this.atm) return
+    const a = this.atm
+    uploads.push(...a.rocks, ...a.dust, ...a.soot, ...a.smoke, ...a.steam, S.haloMaster(), S.shockMaster(), S.muzzleSprite(null))
+    scheduleWarmup()
+  }
+
+  /** A sprite to run the GPU pipeline with before the first shot. */
+  get sample() {
+    return S.haloMaster()
+  }
+
+  private prepared = new Set<string>()
+  /** Bakes the sprites a weapon will need before it lands. */
+  prepareFor(id: string | undefined) {
+    if (!id || this.prepared.has(id) || !this.atm || !isWeapon(id)) return
+    this.prepared.add(id)
+    const def = weapon(id)
+    const col = def.color
+    if (!isHex(col)) return
+    const spec = def.spec
+    const text = spec ? JSON.stringify(spec) : ''
+    const has = (s: string) => text.includes(`"${s}"`)
+    const pack = def.kind === 'pack'
+    const cat = categoryOf(def)
+    S.warmSoon(() => S.glowSprite(col))
+    if (cat === 'Energy') {
+      S.warmSoon(() => S.muzzleSprite(col))
+      S.warmSoon(() => S.jetSprite(col))
+    }
+    if (has('nuke') || has('lucky')) S.warmMushroom()
+    if (has('plasma') || def.kind === 'crazyivan' || has('nova') || has('vortex')) {
+      S.warmSoon(() => Object.values(S.plasmaSprites(col)))
+      S.warmSoon(() => S.flareSprite(col))
+      S.warmSoon(() => S.vapor(tintOf(col, '#3a3050', 0.45)))
+    }
+    if (has('firework')) for (const c of [col, ...RAINBOW]) S.warmSoon(() => S.fireworkFrames(c))
+    if (has('zap') || has('lightning') || has('electric')) {
+      S.warmSoon(() => S.boltSprites(col))
+      if (pack) S.warmSoon(() => S.boltSprites(tintOf('#8fd0ff', col, 0.5)))
+      S.warmSoon(() => S.flareSprite(col))
+    }
+    if (has('laser')) {
+      S.warmSoon(() => [S.beamSprite(col), S.pulseSprite(col), S.flareSprite(col)])
+    }
+    if (has('tornado')) S.warmSoon(() => S.vapor(tintOf(col, '#9aa0aa', 0.4)))
+    if (has('wave')) S.warmSoon(() => S.vapor(tintOf(col, '#ffffff', 0.6)))
+    if (has('dirt') && has('beam')) S.warmSoon(() => S.spraySprite(col))
+    scheduleWarmup(30)
   }
 
   private get extra() {
@@ -260,6 +336,11 @@ export class Fx {
     S.muzzleSprite(null)
     S.jetSprite(null)
     S.shockSprite('#ffd9a0')
+    S.vaporRing()
+    const dirt = biome.dirt
+    S.warmSoon(() => S.ejectaFrames(dirt))
+    this.prepared.clear()
+    this.uploadCommon()
     scheduleWarmup()
     this.trails.clear()
     this.wakes.clear()
@@ -271,6 +352,8 @@ export class Fx {
   bind(state: GameState) {
     this.state = state
     this.swarm?.bind(state.terrain)
+    // A full practice arsenal is too long to prepare; those weapons are prepared as they are picked.
+    if (this.pipeline) for (const t of state.tanks) if (t.weapons.length <= 16) for (const id of t.weapons) this.prepareFor(id)
   }
 
   glow(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, a = 1) {
@@ -285,9 +368,10 @@ export class Fx {
   /** Soft colored light without a white core. */
   private halo(c: Ctx, x: number, y: number, r: number, color: string, a: number) {
     if (a <= 0.01) return
-    const s = S.haloSprite(color)
     const alpha = Math.min(1, a)
     // Real lights now carry the wide cast of each blast.
+    if (this.gpu?.additive && isHex(color) && this.gpu.halo(S.haloMaster(), x, y, r, rgbOf(color), alpha * 0.5)) return
+    const s = S.haloSprite(color)
     if (this.gpu?.image(s, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha * 0.5)) return
     if (this.gather.min !== Infinity && this.gather.add(s, x, y, r, alpha)) return
     c.globalAlpha = alpha
@@ -301,6 +385,13 @@ export class Fx {
     if (this.gather.min !== Infinity && this.gather.add(img, x, y, r, alpha)) return
     c.globalAlpha = alpha
     c.drawImage(img, x - r, y - r, r * 2, r * 2)
+  }
+
+  private shockRing(c: Ctx, color: string, x: number, y: number, r: number, a: number, gain = 0.75) {
+    if (a <= 0.01 || r <= 0) return
+    if (this.gpu?.additive && isHex(color) && this.gpu.tinted(S.shockMaster(), x, y, r, r, shockTint(color), Math.min(1, a) * gain)) return
+    if (gain === 1) this.sprite(c, S.shockSprite(color), x, y, r, a)
+    else this.lit(c, S.shockSprite(color), x, y, r, a)
   }
 
   /** Alpha-blended sprite, gathered at low resolution when that is cheaper. */
@@ -327,6 +418,11 @@ export class Fx {
   }
 
   dispose() {
+    if (this.pipeline && uploader === this.pipeline) {
+      uploader = null
+      uploads = []
+      S.onWarmed(null)
+    }
     this.soft.dispose()
     this.light.dispose()
   }
@@ -420,6 +516,8 @@ export class Fx {
       switch (e.type) {
         case 'fire': {
           this.def = weapon(e.weapon)
+          markBusy()
+          this.prepareFor(e.weapon)
           this.owner = e.tank
           this.cat = categoryOf(this.def)
           this.recoil[e.tank] = 1
@@ -572,7 +670,9 @@ export class Fx {
     const grounded = this.nearGround(x, y, R)
     const atm = this.atm
     if (FIREWORKS.has(kind) && style !== 'dirt') this.fireworks(x, y, R, this.def!.color)
-    this.extra?.explode(x, y, R, main, style, grounded)
+    // Stacked detonations feed the same mushroom cloud.
+    const prev = style === 'nuke' ? this.blasts.find((o) => o.style === 'nuke' && o.max - o.life < 60 && Math.abs(o.x - x) < o.r && Math.abs(o.y - y) < o.r) : undefined
+    this.extra?.explode(x, y, R, main, style, grounded, !!prev)
     if (r >= 70 && style !== 'dirt' && style !== 'water') {
       this.flash = Math.max(this.flash, Math.min(0.4, r / 240))
       this.flashColor = style === 'nuke' ? '#fff0d0' : main
@@ -625,8 +725,6 @@ export class Fx {
         break
       }
       case 'nuke': {
-        // Stacked detonations feed the same mushroom cloud.
-        const prev = this.blasts.find((o) => o.style === 'nuke' && o.max - o.life < 60 && Math.abs(o.x - x) < o.r && Math.abs(o.y - y) < o.r)
         if (prev) {
           if (prev.r < 100) prev.r = Math.max(prev.r, R) + R * 0.25
           else prev.r = Math.max(prev.r, R)
@@ -794,7 +892,7 @@ export class Fx {
     this.def = sim.def
     this.cat = categoryOf(sim.def)
     this.observed = this.time
-    busyUntil = performance.now() + 1500
+    markBusy()
     this.crowd = sim.entities.length
     const st = sim.state
     const kind = sim.def.kind
@@ -1273,6 +1371,7 @@ export class Fx {
     this.flash *= 0.88
     if (this.flash < 0.01) this.flash = 0
     if (!this.atm) return
+    if (this.blasts.length > 1 || this.beams.length || this.fields.length) markBusy(600)
     c.save()
     c.imageSmoothingQuality = 'low'
     c.lineCap = 'round'
@@ -1533,6 +1632,7 @@ export class Fx {
 
     // Score callouts at a constant screen size.
     const u = 1 / zoom
+    if (!this.popups.length) return
     const over = this.layers?.active ? this.layers : null
     const m = over ? c.getTransform() : null
     c.save()
@@ -1562,13 +1662,27 @@ export class Fx {
         g.textBaseline = 'middle'
       }
       g.globalAlpha = Math.min(1, p.life / 20)
-      g.font = `800 ${size * 1.15}px "Russo One", "Outfit", system-ui, sans-serif`
       g.lineJoin = 'round'
-      g.lineWidth = 5 * u
       g.strokeStyle = 'rgba(10,14,24,0.92)'
+      const fill = age < 5 ? '#ffffff' : p.points < 0 ? '#ff6b6b' : pts >= 60 ? '#ffb347' : pts >= 30 ? '#ffe066' : '#7dffa8'
+      if (g !== c) {
+        // One font size scaled by the transform spares the browser a new font every frame.
+        const k = (size * 1.15) / 40
+        g.translate(p.x + jolt, p.y)
+        g.scale(k, k)
+        g.font = '800 40px "Russo One", "Outfit", system-ui, sans-serif'
+        g.lineWidth = (5 * u) / k
+        g.strokeText(s, 0, (2 * u) / k)
+        g.strokeText(s, 0, 0)
+        g.fillStyle = fill
+        g.fillText(s, 0, 0)
+        continue
+      }
+      g.font = `800 ${size * 1.15}px "Russo One", "Outfit", system-ui, sans-serif`
+      g.lineWidth = 5 * u
       g.strokeText(s, p.x + jolt, p.y + 2 * u)
       g.strokeText(s, p.x + jolt, p.y)
-      g.fillStyle = age < 5 ? '#ffffff' : p.points < 0 ? '#ff6b6b' : pts >= 60 ? '#ffb347' : pts >= 30 ? '#ffe066' : '#7dffa8'
+      g.fillStyle = fill
       g.fillText(s, p.x + jolt, p.y)
     }
     prune(this.popups)
@@ -1745,7 +1859,7 @@ export class Fx {
     const shock = (color: string, reach: number, a: number, span = 0.6) => {
       if (b.lite || R <= 8 || t > span) return
       const q = t / span
-      this.lit(c, S.shockSprite(color), b.x, b.y, R * (0.7 + easeOut(q) * reach), (1 - q) ** 1.2 * a)
+      this.shockRing(c, color, b.x, b.y, R * (0.7 + easeOut(q) * reach), (1 - q) ** 1.2 * a)
     }
     switch (b.style) {
       case 'ring':
@@ -1780,7 +1894,7 @@ export class Fx {
         if (age < 14) this.lit(c, S.flareSprite('#ffc070'), b.x, b.y - R * 0.3, S0 * (1.5 + age * 0.1), (1 - age / 14) * 0.7)
         if (age < 45) {
           const w = age / 45
-          this.lit(c, S.shockSprite('#ffe2b0'), b.x, b.y, S0 * (0.8 + easeOut(w) * 2.6), (1 - w) ** 1.2 * 0.85)
+          this.shockRing(c, '#ffe2b0', b.x, b.y, S0 * (0.8 + easeOut(w) * 2.6), (1 - w) ** 1.2 * 0.85)
         }
         return
       }
@@ -1854,7 +1968,7 @@ export class Fx {
         case 'nova': {
           const ease = easeOut(t)
           this.op(c, true)
-          this.sprite(c, S.shockSprite(f.color), f.x, f.y, R * (0.25 + ease * 0.95), (1 - t) * 0.9)
+          this.shockRing(c, f.color, f.x, f.y, R * (0.25 + ease * 0.95), (1 - t) * 0.9, 1)
           this.op(c, false)
           this.sprite(c, S.plasmaSprites(f.color).shell, f.x, f.y, R * (0.2 + ease * 0.9), (1 - t) * 0.6)
           break
@@ -1958,6 +2072,21 @@ export class Fx {
     }
   }
 
+  private bolt(g: GpuFx, p: number[], w: number, fl: number, col: RGB, core: RGB, many: boolean) {
+    const day = this.atm.night < 1
+    for (let i = 2; i < p.length; i += 2) {
+      const x0 = p[i - 2], y0 = p[i - 1], x1 = p[i], y1 = p[i + 1]
+      if (day) g.line(x0, y0, x1, y1, 4.5 * w, col, fl * 0.6)
+      // The wide, faint glow spans two segments at a time.
+      if (!many && (i & 2)) {
+        const j = Math.min(p.length - 2, i + 2)
+        g.line(x0, y0, p[j], p[j + 1], 8 * w, col, fl * 0.25, 1.2)
+      }
+      g.line(x0, y0, x1, y1, 3.4 * w, col, fl * 0.8, many ? 2 : 1.6)
+      g.line(x0, y0, x1, y1, 1.6 * w, core, fl, 2.6)
+    }
+  }
+
   private drawBeams(c: CanvasRenderingContext2D) {
     const xf = this.xf
     const many = this.beams.length > 12
@@ -1979,17 +2108,8 @@ export class Fx {
             const g = this.gpu
             const col = rgbOf(b.color)
             const core = rgbOf(tintOf(b.color, '#ffffff', 0.7))
-            const run = (p: number[], k: number) => {
-              for (let i = 2; i < p.length; i += 2) {
-                const x0 = p[i - 2], y0 = p[i - 1], x1 = p[i], y1 = p[i + 1]
-                if (this.atm.night < 1) g.line(x0, y0, x1, y1, 4.5 * w * k, col, fl * 0.6)
-                g.line(x0, y0, x1, y1, 8 * w * k, col, fl * 0.25, 1.2)
-                g.line(x0, y0, x1, y1, 3.4 * w * k, col, fl * 0.8, 1.6)
-                g.line(x0, y0, x1, y1, 1.6 * w * k, core, fl, 2.6)
-              }
-            }
-            run(b.path, 1)
-            for (const f of b.forks) run(f, 0.55)
+            this.bolt(g, b.path, w, fl, col, core, many)
+            for (const f of b.forks) this.bolt(g, f, w * 0.55, fl, col, core, many)
             this.op(c, true)
             this.halo(c, b.x1, b.y1, 34, b.color, t * 0.8)
             this.halo(c, b.x0, b.y0, 18, b.color, t * 0.7)

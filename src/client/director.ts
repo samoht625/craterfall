@@ -67,6 +67,11 @@ export class Director {
   private slowUsed = false
   private stopUsed = 0
   private glow = 0
+  private glowColor = ''
+  private glowAt = 0
+  private glowX = 0
+  private glowY = 0
+  private raysAt = ''
   private hurt = 0
   private owner = 0
   private def: WeaponDef | null = null
@@ -202,7 +207,14 @@ export class Director {
   private light(x: number, y: number, color: string, a: number) {
     if (a < this.glow) return
     const p = this.r.toScreen(x, y)
-    this.stage.glow.style.background = `radial-gradient(circle at ${p.x}px ${p.y}px, ${color}, transparent 65%)`
+    // Each new gradient repaints the whole screen, so a flurry of blasts shares one.
+    if (color !== this.glowColor || this.clock - this.glowAt > 150 || Math.abs(p.x - this.glowX) + Math.abs(p.y - this.glowY) > 120) {
+      this.stage.glow.style.background = `radial-gradient(circle at ${Math.round(p.x)}px ${Math.round(p.y)}px, ${color}, transparent 65%)`
+      this.glowColor = color
+      this.glowAt = this.clock
+      this.glowX = p.x
+      this.glowY = p.y
+    }
     this.glow = a
   }
 
@@ -504,7 +516,8 @@ export class Director {
     }
     if (this.r.weather === 'rays') {
       const sun = this.r.sunAt
-      this.stage.rays.style.transform = `translate(${sun.sx.toFixed(1)}px, ${sun.sy.toFixed(1)}px)`
+      const at = `translate(${sun.sx.toFixed(1)}px, ${sun.sy.toFixed(1)}px)`
+      if (at !== this.raysAt) this.stage.rays.style.transform = this.raysAt = at
     }
     this.camera(k)
     return scale
@@ -544,8 +557,9 @@ export class Director {
       this.moved = false
       return
     }
-    const w = el.clientWidth
-    const h = el.clientHeight
+    // The renderer knows the size; asking the element would force a layout every frame.
+    const w = this.r.width
+    const h = this.r.height
     const z = Math.max(this.zoom + this.punch, 1 + (kick * 2.2) / Math.min(w, h))
     // Zoom about the focus, never exposing an edge.
     const tx = clamp(this.fx * (1 - z) + this.kickX, w * (1 - z), 0)
