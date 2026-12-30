@@ -47,7 +47,6 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
     let acc = 0
     let drawn = -Infinity
     const step = 1000 / 60
-    const ctx = cv.getContext('2d')!
     const loop = (now: number) => {
       if (!reduce) raf = requestAnimationFrame(loop)
       if (isPaused()) {
@@ -86,8 +85,12 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
           }
         }
       }
+      r.holding = !!shell
       r.frame({ state: st, sim: null, aim: null, showArc: false }, dt / step)
+    }
+    r.overlay = (ctx, gpu) => {
       if (shell) {
+        gpu?.lamp(shell.x, shell.y, 150, TEAM[shell.i], 0.8)
         const o = r.toWorld(0, 0)
         const u = r.toWorld(1, 0).x - o.x
         const dpr = cv.width / cv.clientWidth
@@ -121,7 +124,9 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
 
   return (
     <div className={`pointer-events-none fixed inset-0 ${hero ? 'backdrop-hero' : ''}`} aria-hidden>
-      <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      <div className="backdrop-scene absolute inset-0">
+        <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      </div>
       <div className="scene-vignette" />
     </div>
   )

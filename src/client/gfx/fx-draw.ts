@@ -1,4 +1,5 @@
 import { rgba } from './biome'
+import { Look, rgbOf, type GpuFx } from './gpu-fx'
 
 type Ctx = CanvasRenderingContext2D
 
@@ -8,6 +9,8 @@ export class Xform {
   x = 0
   y = 0
   private turned = false
+  /** Takes the sprites instead of the canvas while set. */
+  gpu: GpuFx | null = null
 
   read(c: Ctx) {
     const m = c.getTransform()
@@ -19,6 +22,7 @@ export class Xform {
 
   /** Draws `img` in a frame rotated by `a` around (x, y); the rect is in that frame. */
   draw(c: Ctx, img: CanvasImageSource, x: number, y: number, a: number, rx: number, ry: number, w: number, h: number) {
+    if (this.gpu?.image(img, x, y, a, rx, ry, w, h, c.globalAlpha)) return
     const co = Math.cos(a) * this.s
     const si = Math.sin(a) * this.s
     c.setTransform(co, si, -si, co, this.x + x * this.s, this.y + y * this.s)
@@ -46,6 +50,8 @@ const LEVELS = [0.3, 0.6, 0.95]
 /** Collects many small strokes or quads into a handful of paths. */
 export class Batch {
   private groups = new Map<string, { color: string; level: number; width: number; path: Path2D }>()
+  /** Takes the strokes instead of the canvas while set. */
+  gpu: GpuFx | null = null
 
   private group(color: string, a: number, width: number) {
     const level = a < 0.4 ? 0 : a < 0.75 ? 1 : 2
@@ -57,6 +63,11 @@ export class Batch {
 
   line(color: string, a: number, width: number, x0: number, y0: number, x1: number, y1: number) {
     if (a <= 0.05) return
+    if (this.gpu) {
+      if (this.gpu.additive) this.gpu.streak(x0, y0, x1 - x0, y1 - y0, width * 1.6, rgbOf(color), Math.min(1, a), 1.8)
+      else this.gpu.line(x0, y0, x1, y1, width, rgbOf(color), a)
+      return
+    }
     const p = this.group(color, a, width)
     p.moveTo(x0, y0)
     p.lineTo(x1, y1)
@@ -64,6 +75,7 @@ export class Batch {
 
   rect(color: string, a: number, x: number, y: number, w: number, h: number) {
     if (a <= 0.05) return
+    if (this.gpu) return this.gpu.shape(Look.Chip, x + w / 2, y + h / 2, w * 0.65, h * 0.65, x * 0.3, rgbOf(color), Math.min(1, a))
     this.group(color, a, 0).rect(x, y, w, h)
   }
 

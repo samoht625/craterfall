@@ -51,6 +51,8 @@ The deterministic simulation lives in `src/shared` and runs on both the client a
 
 All sound and music is synthesized in code (`src/client/sound`), so the game ships no audio files. `src/client/director.ts` stages each battle with sound, haptics, camera moves, slow motion and callouts, and `src/client/gfx/spectacle.ts` adds weather and lingering effects. None of this touches the simulation, and online matches skip slow motion. `?weather=storm` pins the weather for testing.
 
+While effects are on screen, `src/client/gfx/gpu-fx.ts` composites the frame with WebGL2. It relights the terrain, tanks and scenery from explosions, projectiles and beams, adds shockwave and heat distortion, bloom and the extra particles in `src/client/gfx/gpu-swarm.ts`, and draws the same effect sprites as the 2D path. Quality steps down when frames run long, and the game falls back to the 2D effects when WebGL2 is missing or its context is lost. `?fx=off` forces the 2D effects and `?fx=high`, `medium` or `low` pins a quality level.
+
 ## Branding
 
 `brand/` holds the source art for the logo: the mark, app icon, favicon, wordmark, lockups and social preview. `scripts/brand.mjs` draws them and exports the iOS app icon, launch logo, web icons, social preview image and the title screen art in `src/client/brand-art.ts`. Run `CHROME_PATH=/path/to/chrome npm run brand` after changing it.

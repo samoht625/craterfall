@@ -5,6 +5,8 @@ import { H, W } from '../../shared/terrain'
 import { platform } from '../platform'
 import { TEAM, canvas, mix, rgba, type Biome, type BiomeId, type PropKind } from './biome'
 import { release } from './cache'
+import { rgbOf, type GpuFx } from './gpu-fx'
+import type { Swarm } from './gpu-swarm'
 import { boltPath, flames, glowSprite, haloSprite, shockSprite, starSprite } from './fx-sprites'
 
 /** Living details layered over the battlefield: weather, wreckage, lingering fire and celebrations. */
@@ -122,6 +124,24 @@ export class Spectacle {
   private budget = platform.effects
   /** Lightning brightness for the screen flash. */
   glare = 0
+  /** The GPU pipeline and its extra effects while it takes this frame. */
+  gpu: GpuFx | null = null
+  swarm: Swarm | null = null
+
+  /** Whether anything worth waking the GPU for is on screen. */
+  get busy() {
+    return this.fires.length + this.rings.length + this.marks.length + this.rockets.length + this.party > 0 || this.bits.some((b) => b.kind === 'fire' || b.kind === 'star')
+  }
+
+  private shine(c: Ctx, img: HTMLCanvasElement, x: number, y: number, w: number, h: number) {
+    if (this.gpu) {
+      this.gpu.additive = true
+      const ok = this.gpu.image(img, 0, 0, 0, x, y, w, h, c.globalAlpha)
+      this.gpu.additive = false
+      if (ok) return
+    }
+    c.drawImage(img, x, y, w, h)
+  }
 
   constructor(private hooks: Hooks) {}
 
@@ -368,6 +388,7 @@ export class Spectacle {
         if (f.y >= H - 1) f.life = 0
         const k = Math.min(1, f.life / 120, (f.max - f.life) / 20)
         const s = f.s * (0.4 + 0.6 * k)
+        if (this.gpu) this.swarm?.smoulder(f.x, f.y, s, k)
         c.globalCompositeOperation = 'lighter'
         c.globalAlpha = 0.35 * k
         c.drawImage(glow, f.x - s * 3, f.y - s * 3.4, s * 6, s * 6)
@@ -445,14 +466,16 @@ export class Spectacle {
         if (this.time % 5 === 0) this.hooks.smoke(b.x, b.y, 2.2, 36, true)
         const r = b.size * 4
         c.globalAlpha = Math.min(1, b.life / 20)
-        c.drawImage(glowSprite(b.color), b.x - r, b.y - r, r * 2, r * 2)
+        this.shine(c, glowSprite(b.color), b.x - r, b.y - r, r * 2, r * 2)
+        this.gpu?.lamp(b.x, b.y, 60, '#ff9a3c', 0.4)
       }
     }
     this.drawStars(c)
     for (const r of this.rockets) {
       r.y += r.vy
       c.globalAlpha = 1
-      c.drawImage(glowSprite('#ffd9a0'), r.x - 6, r.y - 6, 12, 12)
+      this.shine(c, glowSprite('#ffd9a0'), r.x - 6, r.y - 6, 12, 12)
+      this.gpu?.lamp(r.x, r.y, 90, '#ffd9a0', 0.5)
       if (r.y <= r.top) {
         const n = Math.round(40 * this.budget)
         for (let i = 0; i < n; i++) {
@@ -463,21 +486,23 @@ export class Spectacle {
         this.rings.push({ x: r.x, y: r.y, r: 90, life: 24, max: 24, color: r.color, flat: 1 })
         this.marks.push({ x: r.x, y: r.y, life: 14, color: r.color })
         this.hooks.burst(r.x)
+        if (this.gpu) this.swarm?.burst(r.x, r.y, r.color)
       }
     }
     for (const r of this.rings) {
       r.life--
       const u = 1 - r.life / r.max
       const s = r.r * (0.25 + 0.75 * (1 - (1 - u) ** 3))
-      c.globalAlpha = (1 - u) * 0.7
-      c.drawImage(shockSprite(r.color), r.x - s, r.y - s * r.flat, s * 2, s * 2 * r.flat)
+      c.globalAlpha = (1 - u) * (this.gpu ? 0.45 : 0.7)
+      this.shine(c, shockSprite(r.color), r.x - s, r.y - s * r.flat, s * 2, s * 2 * r.flat)
     }
     for (const m of this.marks) {
       m.life--
       const u = m.life / 14
       const s = 26 + (1 - u) * 22
       c.globalAlpha = u
-      c.drawImage(starSprite(m.color), m.x - s * 1.4, m.y - s, s * 2.8, s * 2)
+      this.gpu?.lamp(m.x, m.y, 120, m.color, u)
+      this.shine(c, starSprite(m.color), m.x - s * 1.4, m.y - s, s * 2.8, s * 2)
     }
     c.restore()
     this.bits = this.bits.filter((b) => b.life > 0)
@@ -500,6 +525,17 @@ export class Spectacle {
       else groups.set(b.color, [b])
     }
     if (!groups.size) return
+    if (this.gpu) {
+      for (const [color, g] of groups) {
+        const col = rgbOf(color)
+        for (const b of g) {
+          const a = Math.min(1, (b.life / b.max) * 1.8)
+          this.gpu.line(b.x, b.y, b.x - b.vx * 6, b.y - b.vy * 6 + 0.5, 3, col, a * 0.8)
+          this.gpu.streak(b.x, b.y, -b.vx * 6, -b.vy * 6 + 0.5, 4, col, a, 1.6)
+        }
+      }
+      return
+    }
     c.globalCompositeOperation = 'source-over'
     for (const [color, g] of groups) {
       c.globalAlpha = Math.min(1, (g[0].life / g[0].max) * 1.8)
