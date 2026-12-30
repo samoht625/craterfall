@@ -584,7 +584,13 @@ export class GpuFx {
         this.image(sample, 0, 0, 0, x - 20, y - 20, 40, 40, 0.5, sample, 0.5)
         this.shape(Look.Billow, x, y, 20, 20, 0, white, 0.5, 0.2)
         this.shape(Look.Flame, x, y, 20, 20, 0, white, 0.5, 0.8)
-        this.image(sample, 0, 0, 0, x - 20, y - 20, 40, 40, 0.5)
+        for (const look of [Look.Body, Look.Fire, Look.Emit]) {
+          this.look = look
+          this.image(sample, 0, 0, 0, x - 20, y - 20, 40, 40, 0.5)
+        }
+        this.look = Look.Body
+        this.shape(Look.Chip, x, y, 4, 4, 0, white, 0.5)
+        this.line(x, y, x + 20, y, 2, white, 0.5)
         this.shape(Look.Glow, x, y, 10, 10, 0, white, 0.5)
         this.line(x, y, x + 20, y, 2, white, 0.5, 1)
         this.streak(x, y, 10, 0, 2, white, 0.5)
