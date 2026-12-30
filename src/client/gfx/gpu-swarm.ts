@@ -178,8 +178,8 @@ export class Swarm {
     const used = this.load / room
     // One blast alone may take a good part of the budget, never all of it.
     const want = n * this.gpu.density * size * size * 9
-    const own = want > room * 0.8 ? (room * 0.8) / want : 1
-    const left = used < 0.5 ? 1 : Math.max(0.12, 1 - (used - 0.5) * 1.2)
+    const own = want > room ? Math.max(0.5, room / want) : 1
+    const left = used < 0.6 ? 1 : Math.max(0.25, 1 - (used - 0.6))
     return this.count(n * own * left)
   }
 
@@ -303,7 +303,7 @@ export class Swarm {
     }
     if (rec.length > 40) rec.shift()
     rec.push({ x, y, r: R, t: this.time })
-    this.share = stacked ? 0.3 : style === 'nuke' ? 1 : Math.max(0.3, 1 / (1 + near * 0.35))
+    this.share = stacked ? 0.45 : style === 'nuke' ? 1 : Math.max(0.4, 1 / (1 + near * 0.25))
     this.burstAt(x, y, R, color, style, grounded, stacked)
     this.share = 1
   }
@@ -327,7 +327,7 @@ export class Swarm {
         this.spray(SPARK, x, y - 2, 70 * m, 4 * k, 10 * k, 18, 55, 1.1, HOT, 0.13, 0.955, up)
         this.spray(EMBER, x, y - R * 0.3, 26 * m, 0.5, 3.5 * k, 60, 150, 2.6, HOT, -0.004, 0.96, up * 0.8)
         // Billows roll out around the painted fireball.
-        const B = Math.min(R, 110)
+        const B = R > 110 ? 110 + (R - 110) * 0.5 : R
         const flames = Math.min(16, 4 + R / 4) * (nuke ? 1.5 : 1)
         const nf = this.billows(flames, B * 0.47 + 4)
         // Fewer billows each burn a little stronger.
