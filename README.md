@@ -57,7 +57,7 @@ All sound and music is synthesized in code (`src/client/sound`), so the game shi
 
 ## iOS app
 
-The iOS app in `ios/` is a native Swift shell around the same game. `npm run build:ios` bundles `src/client` and `src/shared` with the fonts into `ios/Game`, and the shell serves that bundle from inside the app, so play is fully offline. iOS offers vs CPU and Pass & Play; the iOS build leaves out online play and the server. `ios/Craterfall/Haptics.swift` plays Core Haptics patterns for each game moment; players can set haptics to Off, Light or Full in Settings.
+The iOS app in `ios/` is a native Swift shell around the same game. `npm run build:ios` bundles `src/client` and `src/shared` with the fonts into `ios/Game`, and the shell serves that bundle from inside the app, so play is fully offline. iOS offers vs CPU and Pass & Play; the iOS build leaves out online play and the server. `ios/Craterfall/Haptics.swift` plays Core Haptics patterns for damage dealt or taken and for winning, and `src/client/haptics.ts` spaces out the pulses of multi-hit weapons. Players can set haptics to Off, Light or Full in Settings.
 
 ```sh
 npm run ios             # build the game bundle and open Xcode

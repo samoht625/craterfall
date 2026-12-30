@@ -1,19 +1,11 @@
 import type { BlastStyle } from '../shared/sim'
-import { isPaused, onPause, platform, type Haptic } from './platform'
+import { isPaused, onPause, platform } from './platform'
 import { onSettings, settings, updateSettings } from './settings'
 import { Engine, type PlayOpts } from './sound/engine'
 import { themeOf, type Theme } from './sound/music'
 import type { Loop, Sfx } from './sound/sfx'
 
 export type { Sfx }
-
-/** The touch that goes with each sound. */
-const FEEL: Partial<Record<Sfx, Haptic>> = {
-  click: 'tap', select: 'select', back: 'tap', toggle: 'toggle', deny: 'warn', open: 'open', equip: 'equip', pick: 'pick', deploy: 'deploy',
-  tommy: 'burst', zap: 'zap', laser: 'laser', sniper: 'snipe', rumble: 'rumble', bounce: 'bounce', pop: 'pop', rocket: 'launch', charge: 'pulse',
-  move: 'tread', land: 'land', crumble: 'crumble',
-  turn: 'turn', final: 'final', start: 'start', win: 'win', lose: 'lose', draw: 'draw', big: 'crit', star: 'tick',
-}
 
 const AMBIENCE: Record<string, Loop> = {
   highland: 'forest', redwoods: 'forest', autumn: 'forest', sakura: 'forest', mesa: 'wind', ruins: 'wind', arctic: 'wind', antarctica: 'wind',
@@ -22,30 +14,30 @@ const AMBIENCE: Record<string, Loop> = {
 
 const WARM: Sfx[] = ['click', 'select', 'deploy', 'whoosh', 'start', 'cannon', 'boomM', 'boomS', 'boomL', 'hit', 'score', 'turn', 'move', 'tick', 'equip', 'pick', 'enemy']
 
-/** Sound, touch and weight of a blast. */
-export function blastFeel(r: number, style: BlastStyle = 'fire'): { sfx: Sfx; feel: Haptic; weight: number } {
+/** Sound and weight of a blast. */
+function blastFeel(r: number, style: BlastStyle = 'fire'): { sfx: Sfx; weight: number } {
   const weight = Math.max(0.15, Math.min(1, r / 70))
   switch (style) {
     case 'nuke':
-      return { sfx: 'nuke', feel: 'nuke', weight: 1 }
+      return { sfx: 'nuke', weight: 1 }
     case 'ice':
-      return { sfx: 'ice', feel: 'shatter', weight }
+      return { sfx: 'ice', weight }
     case 'electric':
-      return { sfx: 'shock', feel: 'shock', weight }
+      return { sfx: 'shock', weight }
     case 'plasma':
-      return { sfx: 'plasma', feel: 'pulse', weight }
+      return { sfx: 'plasma', weight }
     case 'acid':
-      return { sfx: 'acid', feel: 'splash', weight }
+      return { sfx: 'acid', weight }
     case 'water':
-      return { sfx: 'splash', feel: 'splash', weight }
+      return { sfx: 'splash', weight }
     case 'dirt':
-      return { sfx: 'dirt', feel: 'crumble', weight }
+      return { sfx: 'dirt', weight }
     case 'firework':
-      return { sfx: 'firework', feel: 'crackle', weight }
+      return { sfx: 'firework', weight }
     case 'tiny':
-      return { sfx: 'boomS', feel: 'boom', weight: Math.min(weight, 0.25) }
+      return { sfx: 'boomS', weight: Math.min(weight, 0.25) }
     case 'fire':
-      return { sfx: r < 18 ? 'boomS' : r < 48 ? 'boomM' : 'boomL', feel: 'boom', weight }
+      return { sfx: r < 18 ? 'boomS' : r < 48 ? 'boomM' : 'boomL', weight }
     default: {
       const never: never = style
       return never
@@ -129,21 +121,12 @@ class Audio {
     return !this.muted && this.ctx?.state === 'running' ? this.engine : null
   }
 
-  /** Plays a sound with its matching touch. */
   play(name: Sfx, o?: PlayOpts) {
-    const feel = FEEL[name]
-    if (feel) platform.haptic(feel, o?.vol ?? 1)
-    this.sound(name, o)
-  }
-
-  /** Plays a sound alone. */
-  sound(name: Sfx, o?: PlayOpts) {
     if (settings().sfx > 0) this.live?.play(name, o)
   }
 
   explode(r: number, style: BlastStyle = 'fire', x = 480) {
     const f = blastFeel(r, style)
-    platform.haptic(f.feel, f.weight)
     const e = this.live
     if (!e || settings().sfx === 0) return
     const pitched = f.sfx === 'boomS' || f.sfx === 'boomM' || f.sfx === 'boomL' || f.sfx === 'nuke'
@@ -157,7 +140,7 @@ class Audio {
     this.combo = now - this.comboAt < 1500 ? Math.min(this.combo + 1, 9) : 0
     this.comboAt = now
     const steps = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16]
-    this.sound('score', { pan: panAt(x), rate: 2 ** (steps[this.combo] / 12) })
+    this.play('score', { pan: panAt(x), rate: 2 ** (steps[this.combo] / 12) })
   }
 
   loop(slot: string, name: Loop, level: number, rate = 1, x = 480) {

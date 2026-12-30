@@ -326,7 +326,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const over = ctl.state.over && !ctl.sim && !finale
   useEffect(() => {
     if (!over) return
-    for (let i = 0; i < 12; i++) audio.sound('count', { delay: 0.25 + (i / 12) ** 1.5, rate: 1 + i * 0.05 })
+    for (let i = 0; i < 12; i++) audio.play('count', { delay: 0.25 + (i / 12) ** 1.5, rate: 1 + i * 0.05 })
   }, [over])
 
   useEffect(() => {

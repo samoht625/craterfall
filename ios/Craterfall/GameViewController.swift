@@ -215,10 +215,6 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             if active, let kind = body["kind"] as? String {
                 haptics.play(kind, strength: (body["strength"] as? NSNumber)?.doubleValue ?? 1)
             }
-        case "texture":
-            if active, let kind = body["kind"] as? String {
-                haptics.setTexture(kind, level: (body["level"] as? NSNumber)?.doubleValue ?? 0)
-            }
         case "hapticLevel":
             haptics.setLevel((body["level"] as? NSNumber)?.doubleValue ?? 1)
         case "match":
@@ -226,7 +222,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             UIApplication.shared.isIdleTimerDisabled = active && inMatch
             setNeedsUpdateOfHomeIndicatorAutoHidden()
             setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-            if inMatch { haptics.prepare() } else { haptics.endTexture() }
+            if inMatch { haptics.prepare() }
         case "save":
             match = body["data"] as? String
         case "reload":
@@ -253,7 +249,6 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // Reload and hand the running match back to the game.
-        haptics.endTexture()
         load()
     }
 

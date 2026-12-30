@@ -3,7 +3,7 @@ import { finishTurn, moveTank, restore, stateHash, validateShot, type GameState,
 import { Rng, clamp, normAngle } from '../shared/math'
 import { ShotSim } from '../shared/sim'
 import { audio, panAt } from './audio'
-import { isPaused, platform } from './platform'
+import { isPaused } from './platform'
 
 export interface OnlineLink {
   seat: 0 | 1
@@ -127,7 +127,7 @@ export class MatchController {
         shot = { weapon: this.state.tanks[this.state.turn].weapons[0], angle: this.angle, power: this.power }
       }
       this.weapon = shot.weapon
-      audio.sound('equip', { vol: 0.6 })
+      audio.play('equip', { vol: 0.6 })
       this.changed()
       this.aimCpu(shot)
     }, delay)
@@ -155,7 +155,7 @@ export class MatchController {
       this.angle = normAngle(Math.round(a0 + da * e))
       this.power = Math.round(p0 + dp * e)
       this.aimChanged()
-      if (i % 4 === 0) audio.sound('tick', { vol: 0.6, rate: 0.8 + u * 0.3 })
+      if (i % 4 === 0) audio.play('tick', { vol: 0.6, rate: 0.8 + u * 0.3 })
       this.aiTimer = window.setTimeout(next, i === steps ? 350 : 25)
     }
     this.aiTimer = window.setTimeout(next, 200)
@@ -204,24 +204,19 @@ export class MatchController {
       const d = ((a - this.angle + 540) % 360) - 180
       const crossed = (n: number) => Math.floor((this.angle + (d < 0 ? -1 : 0)) / n) !== Math.floor((this.angle + d + (d < 0 ? -1 : 0)) / n)
       if (crossed(45)) {
-        platform.haptic('detent')
-        audio.sound('tick', { vol: 2, rate: 0.7 })
+        audio.play('tick', { vol: 2, rate: 0.7 })
       } else if (slow || crossed(3)) {
-        platform.haptic('tick', 0.3)
-        audio.sound('tick', { rate: 0.9 })
+        audio.play('tick', { rate: 0.9 })
       }
     }
     if (p !== this.power) {
       const k = p / 100
       if (p === 0 || p === 100) {
-        platform.haptic('limit')
-        audio.sound('tick', { vol: 2.2, rate: 0.6 })
+        audio.play('tick', { vol: 2.2, rate: 0.6 })
       } else if (Math.floor(p / 25) !== Math.floor(this.power / 25) || p % 25 === 0) {
-        platform.haptic('detent')
-        audio.sound('tick', { vol: 1.8, rate: 0.8 + k })
+        audio.play('tick', { vol: 1.8, rate: 0.8 + k })
       } else if (slow || Math.floor(p / 2) !== Math.floor(this.power / 2)) {
-        platform.haptic('tick', 0.2 + k * 0.8)
-        audio.sound('tick', { rate: 0.8 + k })
+        audio.play('tick', { rate: 0.8 + k })
       }
     }
   }

@@ -8,7 +8,7 @@ import { Rng } from '../src/shared/math'
 import { ShotSim, playShot } from '../src/shared/sim'
 import { H, W, decodeTerrain, generateTerrain, worldRect } from '../src/shared/terrain'
 
-vi.mock('../src/client/audio', () => ({ audio: { play: () => {}, sound: () => {}, explode: () => {} }, panAt: () => 0 }))
+vi.mock('../src/client/audio', () => ({ audio: { play: () => {}, explode: () => {} }, panAt: () => 0 }))
 
 const flats = { ...DEFAULT_OPTIONS, terrain: 'flats' as const }
 const views: [number, number][] = [[430, 592], [466, 480], [951, 549], [1280, 626], [844, 314], [560, 702]]

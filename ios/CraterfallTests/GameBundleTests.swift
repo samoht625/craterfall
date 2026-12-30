@@ -45,9 +45,6 @@ final class HapticsTests: XCTestCase {
                 XCTAssertNoThrow(try score.pattern(gain: 1), kind)
             }
         }
-        for kind in ["flight", "dig", "beam", "burn"] {
-            XCTAssertNoThrow(try XCTUnwrap(HapticLibrary.texture(kind)).pattern(gain: 1), kind)
-        }
         XCTAssertNil(HapticLibrary.score("unknown", 1))
     }
 }
