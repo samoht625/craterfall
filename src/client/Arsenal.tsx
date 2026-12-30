@@ -131,7 +131,7 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
           <nav ref={railRef} className={`pack-rail scroll-thin ${searching ? 'dim' : ''}`} aria-label="Weapon packs">
             {packs.map((p, k) => (
               <div key={p.id} className="contents">
-                {(k === 0 || packs[k - 1].era !== p.era) && <div className="rail-label">{p.era === 'classic' ? 'Classic' : 'Bonus'}</div>}
+                {(k === 0 || packs[k - 1].era !== p.era) && <div className="rail-label">{p.era === 'classic' ? 'Main' : 'Bonus'}</div>}
                 <button
                   type="button"
                   className="rail-item"

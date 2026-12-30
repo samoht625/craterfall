@@ -3,6 +3,7 @@ import type { Effect, Mat, Spec } from '../../shared/arsenal/spec'
 import type { WeaponDef } from '../../shared/weapons'
 import { TILES, type TileName } from './classic'
 import { C, INK, Pen, polar, type Tone, type ToneName } from './draw'
+import { ICON_PINS } from './pins'
 import { AIMED, SUBJECTS, boom, type SubjectName } from './subjects'
 
 export type Cue = 'spread' | 'count' | 'bounce' | 'homing' | 'down' | 'up' | 'burst' | 'dig' | 'roll' | 'ghost' | 'back' | 'forward' | 'wrap' | 'none'
@@ -50,169 +51,6 @@ const MAT: Record<Mat, [ToneName, ToneName]> = {
   leaf: ['green', 'wood'],
   candy: ['pink', 'white'],
 }
-
-/** Name cues that pin a subject when the name is unmistakable. */
-const NAMED: [RegExp, SubjectName, ToneName?, ToneName?][] = [
-  [/cannon ball/, 'ball', 'iron', 'gold'],
-  [/bowling|trick shot/, 'ball'],
-  [/grenade towers/, 'tower', 'olive', 'gold'],
-  [/gravity grenade/, 'vortex'],
-  [/chaos grenade/, 'dice', 'pink', 'white'],
-  [/grenade/, 'grenade'],
-  [/solar flare|sunburn/, 'sun'],
-  [/acid rain/, 'raincloud', 'white', 'goo'],
-  [/quicksand/, 'sink', 'tan', 'red'],
-  [/crazy wall/, 'twinWalls', 'violet', 'gold'],
-  [/shock wave/, 'sound', 'blue', 'gold'],
-  [/flying wall/, 'shell'],
-  [/upheaval/, 'satellite', 'gold', 'orange'],
-  [/laser tracer/, 'trace', 'sky', 'pink'],
-  [/run 'n' gun|ricochet/, 'gun'],
-  [/gamma blaster|x-ray/, 'beam'],
-  [/bouncy dirt/, 'spring', 'pink', 'gold'],
-  [/bouncy bomb/, 'bomb', 'pink', 'gold'],
-  [/flash freeze|frostbite/, 'flake', 'ice', 'white'],
-  [/liquid nitrogen/, 'flask', 'ice', 'sky'],
-  [/snowdrift/, 'mound', 'white', 'ice'],
-  [/spike pit/, 'spikes', 'steel', 'dirt'],
-  [/magnet|lodestone|magna/, 'magnet'],
-  [/lemon/, 'lemon'],
-  [/popcorn/, 'popcorn', 'red', 'white'],
-  [/beehive/, 'hive', 'gold', 'iron'],
-  [/\bant\b|stinger|flea/, 'bugs'],
-  [/firefly|\bbee\b/, 'bee', 'gold'],
-  [/badger|ground hog/, 'moles', 'iron', 'white'],
-  [/robotic worm/, 'worm', 'steel', 'red'],
-  [/worm/, 'worm'],
-  [/gravity|graviton|matter blaster/, 'vortex'],
-  [/warp gate|portal/, 'portal', 'violet', 'sky'],
-  [/tornado|cyclone|whirlwind/, 'tornado'],
-  [/volcano|eruption/, 'volcano', 'tar'],
-  [/meteor|mass driver/, 'meteor'],
-  [/comet/, 'comet', 'ice', 'sky'],
-  [/shield|shelter|^bunker$/, 'shield'],
-  [/saucer|orbiter/, 'saucer'],
-  [/blimp/, 'blimp'],
-
-  [/turret|laser battery|matic/, 'turret'],
-  [/battery\b/, 'battery', 'green', 'gold'],
-  [/tesla|coil/, 'coil', 'sky', 'gold'],
-  [/lightning rod/, 'lightningRod', 'steel', 'gold'],
-  [/phantom|shadow/, 'ghost'],
-  [/lollipop/, 'lollipop', 'pink', 'white'],
-  [/cauldron/, 'cauldron', 'iron', 'goo'],
-  [/lock box|safe\b/, 'lock', 'pink', 'gold'],
-  [/yo-yo/, 'yoyo', 'red', 'white'],
-  [/paddle/, 'paddle', 'red', 'white'],
-  [/toaster/, 'toaster', 'steel', 'tan'],
-  [/blender/, 'blender', 'orange', 'red'],
-  [/mirror ball|disco/, 'disco', 'steel'],
-  [/phoenix/, 'phoenix', 'orange', 'gold'],
-  [/potato/, 'potato', 'wood'],
-  [/pie\b/, 'pie', 'dirt', 'tan'],
-  [/rainbow dirt/, 'rainbow'],
-  [/slingshot/, 'slingshot', 'wood', 'red'],
-  [/pillow/, 'pillow', 'white'],
-  [/puzzle/, 'puzzle', 'violet'],
-  [/charmed/, 'heart', 'pink'],
-  [/frog/, 'frog', 'green', 'lime'],
-  [/island/, 'island', 'tan', 'green'],
-  [/torpedo/, 'torpedo', 'sky', 'red'],
-  [/pipe/, 'pipe', 'steel', 'sky'],
-  [/wire|barbed/, 'wire', 'steel', 'red'],
-  [/bungee/, 'ball', 'lime', 'gold'],
-  [/rope|tether|whip/, 'rope'],
-  [/wrecker/, 'wrecker', 'iron', 'steel'],
-  [/anvil|sinker/, 'anvil', 'iron', 'steel'],
-  [/toy hammer/, 'hammer', 'pink', 'gold'],
-  [/hammer|pounder|slammer/, 'hammer'],
-  [/bulldozer|excavator|earth mover/, 'dozer'],
-  [/roller\b|steamroller/, 'wheel'],
-  [/snow cone/, 'cone', 'ice', 'pink'],
-  [/lead balloon/, 'balloon', 'steel', 'iron'],
-  [/balloon/, 'balloon'],
-  [/bubble|fuzz|fizz/, 'bubble'],
-  [/barrel|oil slick/, 'barrel'],
-  [/flare\b/, 'flare'],
-  [/time bomb/, 'clock', 'red', 'gold'],
-  [/six shooter/, 'revolver', 'steel', 'gold'],
-  [/mystery|chaos|grab bag|wacky/, 'mystery'],
-  [/lucky|clover/, 'clover', 'green', 'lime'],
-  [/golden bullet/, 'bullet', 'gold', 'gold'],
-  [/gold/, 'coins', 'gold', 'iron'],
-  [/heat lamp/, 'bulb', 'ember', 'red'],
-  [/forest|hedge|beans|bushwhack/, 'tree'],
-  [/flower|bloomer/, 'flower'],
-  [/funnel/, 'funnel'],
-  [/bridge/, 'bridge', 'wood', 'orange'],
-  [/cavern|tunnel/, 'cave'],
-  [/hover block/, 'hover', 'sky', 'white'],
-  [/elevator/, 'tower'],
-  [/pedestal|rampart/, 'platform', 'tan', 'dirt'],
-  [/claymore|ambush|strip mine/, 'mine'],
-  [/space laser|space cannon/, 'satellite'],
-  [/spectra|prism|collide/, 'prism', 'ice'],
-  [/grid|\bnet\b/, 'grid'],
-  [/laser/, 'laser'],
-  [/phaser|beam|ray\b/, 'beam'],
-  [/ion cannon/, 'beam', 'sky', 'violet'],
-  [/bots?\b|robot|explode-a/, 'bot'],
-  [/scrambler|sprinkler|sparkatron/, 'drone'],
-  [/web\b/, 'web', 'white', 'red'],
-  [/topsy|spiral/, 'spiral'],
-  [/drill|boring|digger|corkscrew|mineshaft/, 'drill'],
-  [/saw|shredder|mower|spinner|flywheel/, 'saw'],
-  [/flamethrower|blowtorch/, 'nozzle', 'iron', 'orange'],
-  [/fire hose|washer/, 'hose', 'red', 'sky'],
-  [/glue gun|paintball gun|bubble gun|glitter gun|stun gun|nail gun|minigun|railgun|zipper|cheap shot/, 'gun'],
-  [/bazooka|howitzer|cannon\b/, 'cannon'],
-  [/rocket|missile|bombard|barrage|sky strike|crash dive|dive bomb/, 'rocket'],
-    [/dynamite|sticks 'n stones/, 'dynamite'],
-  [/turn and burn/, 'jetpack', 'orange', 'white'],
-  [/napalm|bonfire|wildfire|blaze|hot foot|hot seat|\bchar\b|burn|scorch|fire wall|fire storm|fire in the hole|coal/, 'flame'],
-  [/fireball|fire bolt|zinger/, 'fireball', 'red', 'gold'],
-  [/lava|melt/, 'glob', 'ember', 'gold'],
-  [/snowball|avalanche|snowblower/, 'snowball'],
-  [/\bice\b|icicle|frost|freeze|glacier|nitrogen/, 'ice'],
-  [/wave|tide|flood|rapid/, 'wave'],
-  [/faithful|hot spring|geyser/, 'fountain', 'sky', 'tan'],
-  [/aqua|water|puddle/, 'drop', 'sky'],
-  [/acid/, 'flask', 'goo'],
-  [/goo|glue|slime|putty|foam|sticker/, 'goo'],
-  [/plastic|paint|\btar\b|mud|tar ball/, 'glob'],
-  [/smoke|dust|chalk|blackout|sand storm/, 'smoke'],
-  [/sand/, 'mound', 'tan', 'gold'],
-  [/\brain\b|acid rain/, 'raincloud'],
-  [/lightning|crackdown/, 'stormcloud', 'steel', 'gold'],
-  [/spark storm/, 'flame'],
-  [/zap|shock|electric|static|spark|power/, 'bolt'],
-  [/solar|sun|nova/, 'sun', 'gold', 'orange'],
-  [/dazzl|flash|neon|pulsar/, 'sunburst'],
-  [/roman candle/, 'candle', 'red', 'gold'],
-  [/popper/, 'popper', 'violet', 'gold'],
-  [/streamer|chroma|color|confetti/, 'fireworks'],
-  [/star/, 'star'],
-  [/orb\b|plasma/, 'orb'],
-  [/fission|particle|sonic/, 'ring'],
-  [/porc|quill|pin cushion|needle|spike/, 'spike'],
-  [/boomerang|skimmer/, 'blade'],
-  [/beach ball/, 'beachball', 'red', 'sky'],
-  [/bowling|cannon ball/, 'ball'],
-  [/bumper/, 'twinWalls', 'pink', 'gold'],
-  [/earthquake|roar|fracture/, 'quake', 'dirt', 'red'],
-  [/bounce house/, 'box', 'pink', 'gold'],
-  [/quantum cube/, 'cube', 'blue', 'ice'],
-  [/rock|coal|stones/, 'rock'],
-  [/dirt|mud/, 'dirtball'],
-  [/wall|blockade/, 'wall'],
-  [/jet|boost|retreat|backfire|breakout|blast off/, 'jetpack'],
-  [/dash/, 'dash'],
-  [/kick|fling|bump|knock/, 'arrow'],
-  [/shot\b|buckshot|flak|pothole|backtrack/, 'bullet'],
-  [/bomb/, 'dropBomb'],
-  [/crater|chasm|trench|pit/, 'pit'],
-  [/upheaval|sneak/, 'arrow'],
-]
 
 /** Default colour families for subjects whose identity depends on colour. */
 const FIXED: Partial<Record<SubjectName, [ToneName[], ToneName[]]>> = {
@@ -522,7 +360,7 @@ function hashOptions<T>(list: readonly T[], h: number) {
   return list[h % list.length]
 }
 
-/** Stand-ins that break up long runs of the same named subject. */
+/** Stand-ins that break up long runs of the same pinned subject. */
 const ALT: Partial<Record<SubjectName, SubjectName>> = { flame: 'fireball', bullet: 'shell', bolt: 'orb' }
 
 export interface History {
@@ -537,7 +375,7 @@ export function planIcon(d: WeaponDef, sp: Spec, hist: History): Plan {
   const h = hash(d.id)
   const f = sp.flight
   const fx = flatten([...sp.effects, ...f.trail, ...f.onBounce])
-  const name = d.name.toLowerCase()
+  const pin = ICON_PINS.get(d.id)
   // Prefer the most distinctive effect over a plain blast.
   const lead = fx.find((e) => e.op !== 'blast' && e.op !== 'stick' && !(e.op === 'build' && (e.shape === 'coat' || e.shape === 'rubble'))) ?? fx[0]
   let pick: Pick = lead ? effectPick(lead, sp) : { s: ['shell'] }
@@ -560,17 +398,9 @@ export function planIcon(d: WeaponDef, sp: Spec, hist: History): Plan {
     pick = { ...pick, s: [shaped, ...pick.s] }
   } else if (f.look === 'missile' && (lead.op === 'chain' || lead.op === 'shove')) pick = { ...pick, s: ['rocket'] }
 
-  let subject: SubjectName | undefined
-  let fa: ToneName | undefined
-  let fb: ToneName | undefined
-  for (const [re, s, a, b] of NAMED) {
-    if (re.test(name)) {
-      subject = s
-      fa = a
-      fb = b
-      break
-    }
-  }
+  let subject = pin?.subject
+  const fa = pin?.a
+  const fb = pin?.b
   if (!subject) subject = hashOptions(pick.s, h >>> 3)
   else if (!fa && ALT[subject]) {
     const seen = hist.seen.get(subject) ?? 0
@@ -594,14 +424,7 @@ export function planIcon(d: WeaponDef, sp: Spec, hist: History): Plan {
   else if (base && (builtLike || (pick.a && pick.s.includes(subject)))) palette = [base]
   else if (fixed) palette = fixed[0].includes(own) ? [own, ...fixed[0].filter((x) => x !== own)] : fixed[0]
   else palette = VIVID.includes(own) ? [own, ...VIVID.filter((x) => x !== own)] : VIVID.includes(STYLE_TONE[sp.style ?? 'fire']) ? [STYLE_TONE[sp.style ?? 'fire'], ...VIVID] : VIVID
-  if (subject === 'smoke' && /blackout/.test(name)) palette = ['tar']
-  if (subject === 'smoke' && /sand/.test(name)) palette = ['tan']
-  if (subject === 'glob' && /\btar\b|tar ball/.test(name)) palette = ['tar']
-  if (subject === 'glob' && /mud/.test(name)) palette = ['dirt']
-  if (subject === 'glob' && /paint|plastic/.test(name)) palette = ['pink', 'violet', 'sky']
-  if (subject === 'tree' && /black/.test(name)) palette = ['tar']
-  if (subject === 'wave' && /sand/.test(name)) palette = ['tan']
-  if (subject === 'wave' && /flood/.test(name)) palette = ['blue']
+  if (pin?.palette) palette = pin.palette
   if (subject === 'beam' || subject === 'laser' || subject === 'orb' || subject === 'rays' || subject === 'sunburst' || subject === 'worm' || subject === 'rocket') palette = fa ? [fa] : VIVID.includes(own) ? [own, ...VIVID.filter((x) => x !== own)] : VIVID
   if (subject === 'flask' && pick.a) palette = [pick.a]
   if (subject === 'flame' || subject === 'fireball') palette = fa ? [fa] : FIXED.flame![0]

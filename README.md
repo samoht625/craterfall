@@ -13,10 +13,10 @@ Controls: drag on the battlefield to aim, or use the console: drag the angle dia
 
 ## Arsenal
 
-- **Classic (30 packs, 320 weapons)**: the Original pack of 30 core weapons plus 29 themed packs, from Deluxe through Quantum.
-- **Bonus (9 packs, 71 weapons)**: eight smaller packs, from Puzzle through Danger, plus the mixed Wildcard pack.
+- **Main (30 packs, 320 weapons)**: the Starter pack of 30 core weapons plus 29 themed packs, from Stockpile through Paradox.
+- **Bonus (9 packs, 71 weapons)**: eight smaller packs, from Riddle through Roughhouse, plus the mixed Hodgepodge pack.
 
-Expansion weapons are data in `src/shared/arsenal/classic.ts` and `bonus.ts`. Each row is `Name :: description :: spec`, and the spec language is documented in `src/shared/arsenal/parse.ts`.
+Expansion weapons are data in `src/shared/arsenal/classic.ts` and `bonus.ts`. Each row is `id | Name :: description :: spec`, and the spec language is documented in `src/shared/arsenal/parse.ts`. Keep ids fixed when renaming, because saved settings and online play use them. `src/client/weaponart/pins.ts` picks the icon subject for each id.
 
 ## Run
 

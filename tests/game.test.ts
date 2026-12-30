@@ -147,6 +147,8 @@ describe('weapons', () => {
   it('has the 30 original weapons and the expansion packs', () => {
     expect(ORIGINAL_WEAPONS).toHaveLength(30)
     expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(WEAPONS.length)
+    expect(new Set(WEAPONS.map((w) => w.name)).size).toBe(WEAPONS.length)
+    expect(new Set(PACKS.map((p) => p.name)).size).toBe(PACKS.length)
     const classic = WEAPONS.filter((w) => PACKS.find((p) => p.id === w.pack)?.era === 'classic')
     expect(classic).toHaveLength(320)
     for (const p of PACKS) expect(packWeapons(p.id)).toHaveLength(p.size)
