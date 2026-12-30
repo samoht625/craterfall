@@ -75,7 +75,7 @@ grenade-towers | Sentry Towers :: Raises two towers that lob live grenades. :: b
 trench | Ditch :: Cuts a deep, narrow ditch. :: cut(shaft,14,140),hit(20,15) :: #b9875a/dirt
 spike-pit | Toothy Pit :: Digs a deep pit with a nasty surprise at the bottom. :: cut(shaft,24,80),wait(40),chain(down,4,14,10,20,3),wait(20),build(spike,14,15,metal) :: #94a3b8/dirt
 strip-mine | Topsoil Peel :: Peels a wide layer off the surface. :: chain(wave,20,14,4,12,2) :: #d6a46b/dirt
-sand-blast | Dune Scour :: A high-speed wave of sand erodes the terrain. :: field(wave,40,90,4),cloud(30,60,2,2) :: #e5c07b/dirt
+sand-blast | Scouring Gust :: A high-speed wave of sand erodes the terrain. :: field(wave,40,90,4),cloud(30,60,2,2) :: #e5c07b/dirt
 electric-putty | Charged Clay :: Blocks of electrified clay zap tanks nearby. :: n=3 sp=2 cube|build(ball,10,0,glue),zap(60,8,2) :: #bef264/electric
 mudrunner | Mud Blowout :: An underground stream bursts up in a muddy deluge. :: dig dt=30|flow(mud,18,4,120,3),shove(up,50,6,10) :: #9a6b3f/dirt
 barrier-be-gone | Cover Buster :: Strips away cover and leaves a smouldering fire. :: cut(pit,50),flow(fire,10,4,120,1.5) :: #fb923c

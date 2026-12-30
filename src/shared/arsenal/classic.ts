@@ -22,7 +22,7 @@ color-bomb | Kaleido Bomb :: A rainbow bomb that sprays bouncing colors from mid
 mud-pie | Mud Tart :: A thick, wide tart of mud to bury the enemy. :: bead|build(mound,80,40),build(ball,40) :: #9a6b3f/dirt
 pin-cushion | Needle Fan :: Explodes near a tank and shoots long crackling needles. :: spike prox=80|b(26,40),rays(12,8,110,3),burst(seek,5,4,3,{spike home=100|b(10,10)})
 cannon-ball | Iron Bowler :: Heavy iron ball that rolls and bounces. 100 points on a direct hit. :: ball size=5 b=12 spring=0.75 fuse=360 direct|hit(22,100,2) :: #8a93a6
-wacky-tank | Goofball :: A large blast with an unpredictable extra kick. :: b(48,40,2),shove(random,70,5) :: #c084fc/firework
+wacky-tank | Wild Toss :: A large blast with an unpredictable extra kick. :: b(48,40,2),shove(random,70,5) :: #c084fc/firework
 glue-bomb | Gunk Bomb :: Splashes sticky glue that holds tanks and shells in place. :: bead|flow(goo,22,0,100,2.5,glue),stick :: #d9f99d
 fire-bolt | Flame Stream :: A long, fast stream of fire. :: n=16 gap=2 jit=1.5 look=fire g=0.5 v=1.3|flow(fire,2,2,100,1) :: #ff7a2a
 boomerang | Comeback :: Lands and races back toward its target. :: blade roll=back t=180|b(40,40)
@@ -34,9 +34,9 @@ mega-cruiser | Mega Rambler :: An oversized Rambler with a big blast. :: ball ro
 roller | Downhiller :: Rolls downhill until it finds its mark. :: ball roll=down t=200|b(36,35)
 heavy-roller | Big Downhiller :: A heavier Downhiller with a bigger bang. :: ball roll=down t=220 size=5|b(46,42,1.3)
 `],
-  ['nuke', 'Doomsday', '#d4f04a', 'nuke', `
-nuke | Doom Cloud :: Stacked atomic blasts with devastating power. :: look=bomb size=5.5|b(50,40),wait(8),b(40,35),wait(8),b(30,35),wait(8),b(20,30)
-mega-nuke | Mega Doom Cloud :: Flattens the landscape with a colossal mushroom cloud. :: look=bomb size=7|b(105,30,2),wait(8),b(95,28,1.5),wait(8),b(85,25),wait(8),b(75,20)
+  ['nuke', 'Big Bang', '#d4f04a', 'nuke', `
+nuke | Doomsday :: Stacked atomic blasts with devastating power. :: look=bomb size=5.5|b(50,40),wait(8),b(40,35),wait(8),b(30,35),wait(8),b(20,30)
+mega-nuke | Mega Doomsday :: Flattens the landscape with a colossal mushroom cloud. :: look=bomb size=7|b(105,30,2),wait(8),b(95,28,1.5),wait(8),b(85,25),wait(8),b(75,20)
 pillow-fight | Feather Bonk :: Bonks with a pillow and fills the air with feathers. :: cube size=5|hit(26,40,1.6),burst(up,8,4,2,{feather drag=0.02 g=0.4|b(10,8,0.5)}) :: #f8fafc/plasma
 sink-and-swim | Dunk Crater :: Drops the tank into a flooded crater. :: bead|b(45,12),wait(15),flow(water,24,3,160,1.5) :: #4fb8ff/water
 hot-foot | Toasty Toes :: A fiery charge that races under tanks and flares up. :: dig=seek dt=90 dr=5|rep(6,8,{b(16,14)}),chain(wave,10,12,8,14,4) :: #ff6b2c/fire
@@ -126,7 +126,7 @@ super-nova | Cosmic Bloom :: Erupts into expanding waves of cosmic energy. :: st
 great-wall | Towering Wall :: Raises a towering wall all the way to the sky. :: build(wall,20,320) :: #c8a27a/dirt
 snowblower | Snow Chucker :: Blasts a heap of snow across the field. :: rain(snow,20,0,40),build(mound,80,40,ice),pel(30,0,80,snow) :: #e0f2fe/ice
 lava-cannon | Magma Mortar :: Drives a lava charge underground and bursts it open. :: dig dt=40|b(16,25),flow(lava,20,4,150,3) :: #ff4d1a/fire
-solar-flare | Sun Spit :: A blazing stream of solar particles. :: n=40 gap=1 jit=6 line v=0.7 fuse=80 drag=0.004 size=2|b(6,4,0.2) :: #fbbf24/fire
+solar-flare | Sunstream :: A blazing stream of solar particles. :: n=40 gap=1 jit=6 line v=0.7 fuse=80 drag=0.004 size=2|b(6,4,0.2) :: #fbbf24/fire
 10-shot | 10-Way Salvo :: Ten shells fired in a wide fan. :: n=10 sp=1.2 size=2.4|b(20,11) :: #facc15/fire
 stinger | Wasp Swarm :: A swarm of tiny stinging shots. :: n=30 gap=1 jit=5 spike size=2|b(9,4,0.2) :: #fde047/fire
 mega-reaction | Mega Domino :: A runaway chain of large explosions. :: chain(scatter,18,34,9,70,4),b(30,10) :: #f472b6/fire
@@ -200,7 +200,7 @@ sand-storm | Grit Gale :: A rolling storm of sand that buries what it passes. ::
 lemon | Dud Lemon :: A lemon. It does almost nothing. :: ball|b(6,1) :: #fde047/fire
 `],
   ['acid', 'Corrosion', '#a3e635', 'acid', `
-acid-bombs | Sour Bombs :: Seven bombs that splash acid wherever they bounce. :: n=7 sp=1.5 bead b=3 onb={flow(acid,2,3,80,1)}|flow(acid,4,3,90)
+acid-bombs | Etching Bombs :: Seven bombs that splash acid wherever they bounce. :: n=7 sp=1.5 bead b=3 onb={flow(acid,2,3,80,1)}|flow(acid,4,3,90)
 chroma-blaster | Hue Spray :: Eighteen colorful bouncing rounds. :: n=18 gap=1 jit=5 star b=2 size=2.4|b(10,6,0.3) :: #ff6fd8/firework
 cauldron | Witch's Brew :: A cauldron rises and boils over with acid. :: build(ball,25,0,tar),cut(pit,18),rep(4,12,{flow(acid,8,4,140,2)})
 zipper | Phase Darts :: Ten darting shots that pass through cover. :: n=10 gap=3 line ghost look=bullet fuse=180|b(12,10,0.8) :: #fde047/plasma
@@ -231,7 +231,7 @@ repeater | Encore :: Hammers the same spot with repeated downward strikes. :: re
 puddle-jumper | Splish Splash :: Leaps from puddle to puddle, splashing as it goes. :: bead b=5 onb={flow(water,4,4,90,1.5),hit(14,6)}|b(25,35) :: #38bdf8/water
 elevator | Dirt Lift :: Raises the nearest tank up on a column of earth. :: build(tower,34,110) :: #c8a27a/dirt
 breakout | Jailbreak :: Blasts a path out and launches your tank across. :: self|cut(cone,40,220),jump(1.2) :: #fb923c/fire
-orbiter | Guard Sat :: An orbiting satellite zaps anyone below. :: saucer|orbit(4,60,6,120),zap(110,8,3) :: #93c5fd/electric
+orbiter | Watchdog Sat :: An orbiting satellite zaps anyone below. :: saucer|orbit(4,60,6,120),zap(110,8,3) :: #93c5fd/electric
 bouncy-tunnel | Springy Tunnel :: Carves a rubber-lined tunnel ahead. :: self|cut(tube,14,400),wait(2),me({build(coat,40,0,rubber)}) :: #f472b6
 barrage | Beacon Barrage :: Marks a spot for a barrage of seeking missiles. :: hit(14,15),strike(missile,7,18,18,40) :: #fbbf24/fire
 fire-hose | Drench Hose :: Sprays a steady jet of water. :: rep(10,5,{flow(water,3,4,110,2)}) :: #4fb8ff/water
@@ -256,7 +256,7 @@ showdown | High Noon :: Raises cover and squares off both tanks. :: build(wall,1
 corkscrew | Twist Auger :: Twists a narrow shaft into the ground. :: saw|hit(20,30),cut(shaft,16,110),wait(20),cut(spiral,25) :: #cbd5e1/dirt
 booster-rocket | Hitchhiker :: Flies your tank to wherever the rocket lands. :: look=missile|leap(1),wait(60),me({land(40,30)})
 hedge | Thorn Row :: Grows a prickly row of thorns along the ground. :: clover|hit(15,15),build(forest,70,30,leaf),flow(mud,8,2,70,2,leaf) :: #22c55e/dirt
-quicksand | Gulping Sand :: Drags a tank down into shifting sand. :: hit(30,20),sink(60),wait(30),build(coat,60,0,glue) :: #e5c07b/dirt
+quicksand | Swallowing Sand :: Drags a tank down into shifting sand. :: hit(30,20),sink(60),wait(30),build(coat,60,0,glue) :: #e5c07b/dirt
 laser-tracer | Beamer Spotter :: Twenty-one straight ranging beams. :: trace(11,1) :: #67e8f9/plasma
 shock-wave | Volt Ripple :: A crackling wave that races along the ground. :: look=zap|chain(wave,16,10,6,14,3),rep(4,12,{zap(70,5)}) :: #a5b4fc/electric
 gummy-worms | Jelly Wigglers :: Wriggling worms that leave gooey trails. :: burst(down,6,2.5,0,{look=worm dig=arc dt=60 dr=4|hit(14,12),build(coat,12,0,rubber)}) :: #f472b6/firework
