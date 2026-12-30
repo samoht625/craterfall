@@ -373,7 +373,7 @@ function LocalMatch({ mode, options, level, quick, seed, names, avoid, saved, on
     const t = setTimeout(() => {
       if (isPaused()) return bump()
       draftPick(draft, aiDraftPick(draft, level, rng))
-      audio.sound('equip', { vol: 0.6, pan: 0.4, rate: 0.85 })
+      audio.play('equip', { vol: 0.6, pan: 0.4, rate: 0.85 })
       bump()
     }, 450)
     return () => clearTimeout(t)

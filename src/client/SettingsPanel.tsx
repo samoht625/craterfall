@@ -19,7 +19,7 @@ export function SettingsControls() {
     <div className="prefs space-y-3.5" data-quiet>
       <Toggle label="Sound" icon={s.muted ? 'mute' : 'sound'} checked={!s.muted} onChange={(on) => (audio.setMuted(!on), audio.play('toggle'))} />
       <div className={`space-y-3 transition-opacity ${s.muted ? 'opacity-40' : ''}`}>
-        <Slider label="Effects" icon="fire" value={s.sfx} min={0} max={100} suffix="%" disabled={s.muted} onChange={(sfx) => (updateSettings({ sfx }), audio.sound('click'))} />
+        <Slider label="Effects" icon="fire" value={s.sfx} min={0} max={100} suffix="%" disabled={s.muted} onChange={(sfx) => (updateSettings({ sfx }), audio.play('click'))} />
         <Slider label="Music" icon="music" value={s.music} min={0} max={100} suffix="%" disabled={s.muted} onChange={(music) => updateSettings({ music })} />
       </div>
       {platform.native && (
@@ -35,8 +35,8 @@ export function SettingsControls() {
                 aria-pressed={s.haptics === v}
                 onClick={() => {
                   updateSettings({ haptics: v })
-                  audio.sound('toggle')
-                  platform.haptic('pick')
+                  audio.play('toggle')
+                  platform.haptic('hit', 0.6)
                 }}
               >
                 {label}
@@ -85,11 +85,8 @@ export function SettingsButton() {
   )
 }
 
-/** Gives every ordinary control a sound and a touch. Controls marked `data-quiet` voice themselves. */
+/** Gives every ordinary control a sound. Controls marked `data-quiet` voice themselves. */
 export function voiceControls() {
-  document.addEventListener('input', (e) => {
-    if (e.target instanceof HTMLInputElement && e.target.type === 'range') platform.haptic('tick', 0.4)
-  })
   document.addEventListener(
     'click',
     (e) => {

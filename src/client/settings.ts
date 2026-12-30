@@ -46,7 +46,7 @@ const listeners = new Set<() => void>()
 
 export const settings = () => current
 /** Strength of haptic feedback, 0 when it is off. */
-const hapticGain = () => (current.haptics === 'off' ? 0 : current.haptics === 'light' ? 0.5 : 1)
+const hapticGain = () => (current.haptics === 'off' ? 0 : current.haptics === 'light' ? 0.6 : 1)
 platform.hapticLevel(hapticGain())
 
 export function updateSettings(patch: Partial<Settings>) {

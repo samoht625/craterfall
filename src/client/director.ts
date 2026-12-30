@@ -7,7 +7,8 @@ import { audio, panAt, type Sfx } from './audio'
 import type { MatchController, ShotResult } from './controller'
 import { TEAM } from './gfx/biome'
 import { WEATHER_NAME, rayFan, type Weather } from './gfx/spectacle'
-import { platform, type HapticTexture } from './platform'
+import { DamageFeel } from './haptics'
+import { platform } from './platform'
 import type { Renderer } from './renderer'
 import { settings } from './settings'
 import type { Loop } from './sound/sfx'
@@ -77,18 +78,18 @@ export class Director {
   private lastBeam = 0
   private beamUntil = 0
   private fieldUntil = 0
-  private fieldKind: HapticTexture = 'dig'
+  private fieldHum = false
   private looping: Loop | null = null
   private nearest = Infinity
   private clock = 0
-  private beat = 0
+  private feel = new DamageFeel()
   private wind = 0
   private ended = false
 
   constructor(private ctl: MatchController, private r: Renderer, private stage: Stage, private say: (c: Callout) => void, private finale: (on: boolean) => void) {
     r.cue = (name, v, x = 480) => {
-      if (name === 'thunder') audio.sound('thunder', { delay: v })
-      else if (name === 'firework') audio.sound('firework', { pan: panAt(v), vol: 0.5 })
+      if (name === 'thunder') audio.play('thunder', { delay: v })
+      else if (name === 'firework') audio.play('firework', { pan: panAt(v), vol: 0.5 })
       else if (name === 'land') audio.play('land', { pan: panAt(x), vol: 0.4 + v * 0.6 })
       else audio.play('crumble', { pan: panAt(x), vol: Math.min(1, 0.5 + v * 0.2) })
     }
@@ -128,6 +129,7 @@ export class Director {
   private begin() {
     const s = this.ctl.state
     this.clear()
+    this.feel.reset()
     this.seed = s.seed
     this.ended = false
     this.wind = s.wind
@@ -183,7 +185,7 @@ export class Director {
       this.call('turn', who, TEAM[s.turn], 1300)
       audio.play(mine ? 'turn' : 'enemy')
     }
-    if (s.wind !== this.wind && Math.abs(s.wind) >= 4) audio.sound('gust', { pan: Math.sign(s.wind) * 0.5 })
+    if (s.wind !== this.wind && Math.abs(s.wind) >= 4) audio.play('gust', { pan: Math.sign(s.wind) * 0.5 })
     this.wind = s.wind
   }
 
@@ -223,10 +225,9 @@ export class Director {
           this.launch = { x: e.x, y: e.y }
           this.hits = this.gained = this.tier = this.stopUsed = 0
           this.slowUsed = false
+          this.feel.reset()
           this.nearest = Infinity
           const t = s.tanks[e.tank]
-          const mine = this.me === null || this.me === e.tank
-          platform.haptic('fire', (mine ? 0.5 : 0.25) + t.power / 200)
           const d = dirOf(t.angle)
           this.kickX -= d.x * 5
           this.kickY -= d.y * 5
@@ -278,18 +279,17 @@ export class Director {
         case 'score': {
           const victim = e.tank
           const hurting = this.me === null ? e.points < 0 : victim === this.me
+          this.feel.add(Math.abs(e.points), hurting)
           if (hurting) {
             this.hurt = Math.min(1, this.hurt + 0.35 + Math.abs(e.points) / 40)
-            audio.sound('hurt', { pan: panAt(e.x) })
-            platform.haptic('hurt')
+            audio.play('hurt', { pan: panAt(e.x) })
           }
           if (e.points > 0) {
             this.hits++
             this.gained += e.points
             if (!hurting) {
-              audio.sound('hit', { pan: panAt(e.x), vol: clamp(0.5 + e.points / 50, 0.5, 1) })
+              audio.play('hit', { pan: panAt(e.x), vol: clamp(0.5 + e.points / 50, 0.5, 1) })
               audio.score(e.x)
-              platform.haptic('hit', clamp(e.points / 50, 0.3, 1))
             }
             if (e.points >= 20) {
               this.hold(50 + Math.min(70, e.points))
@@ -304,7 +304,7 @@ export class Director {
             } else if (this.hits === 5 && this.tier < 1) {
               this.tier = 1
               this.call('hit', 'Combo!', '#7dffa8', 1100)
-              if (!hurting) audio.sound('combo')
+              if (!hurting) audio.play('combo')
             }
           }
           break
@@ -322,7 +322,7 @@ export class Director {
           break
         case 'field':
           this.fieldUntil = this.clock + Math.min(4000, e.life * 16)
-          this.fieldKind = e.kind === 'quake' || e.kind === 'grind' ? 'dig' : e.kind === 'cloud' ? 'burn' : 'beam'
+          this.fieldHum = e.kind !== 'quake' && e.kind !== 'grind' && e.kind !== 'cloud'
           audio.play(e.kind === 'wave' ? 'splash' : e.kind === 'nova' ? 'charge' : e.kind === 'quake' || e.kind === 'grind' ? 'rumble' : 'whoosh', { pan: panAt(e.x) })
           break
         case 'dirt':
@@ -332,8 +332,7 @@ export class Director {
           audio.play('pop', { pan: panAt(e.x) })
           break
         case 'tracer':
-          audio.sound('star', { pan: panAt(e.x) })
-          platform.haptic('detent')
+          audio.play('star', { pan: panAt(e.x) })
           break
         default: {
           const never: never = e
@@ -341,6 +340,7 @@ export class Director {
         }
       }
     }
+    this.feel.flush(performance.now())
   }
 
   private lead(sim: ShotSim | null): Entity | null {
@@ -356,7 +356,6 @@ export class Director {
   private quiet() {
     if (this.looping) audio.loop('shot', this.looping, 0)
     this.looping = null
-    platform.texture('flight', 0)
   }
 
   private follow(sim: ShotSim) {
@@ -364,8 +363,6 @@ export class Director {
     const s = this.ctl.state
     const foe = s.tanks[sim.enemy]
     let loop: Loop | null = null
-    let tex: HapticTexture = 'flight'
-    let level = 0
     let vol = 0
     let rate = 1
     let x = this.launch.x
@@ -376,26 +373,18 @@ export class Director {
       const near = clamp(1 - dist / 320, 0, 1)
       if (e.look === 'worm' || (e.y > 0 && s.terrain.solid(e.x, e.y))) {
         loop = 'burn'
-        tex = 'dig'
         vol = 0.3
         rate = 0.6
-        level = 0.7
       } else if (e.look === 'fire') {
         loop = 'burn'
-        tex = 'burn'
         vol = 0.22
-        level = 0.5
       } else if (e.look === 'zap' || e.look === 'spark') {
         loop = 'hum'
-        tex = 'beam'
         vol = 0.1
-        level = 0.4
       } else if (speed > 1.5 && e.look !== 'bullet') {
         loop = 'flight'
         vol = 0.05 + near * 0.07
         rate = clamp(1.5 - e.vy * 0.07, 0.7, 2.2)
-        // Tension builds as the shell closes in.
-        level = e.vy > -1 ? 0.12 + near * near * 0.7 : 0
         // The camera leans in on a shell about to land.
         if (near > 0.3 && e.vy > 0 && this.hits === 0) {
           this.zoomGoal = 1 + (near - 0.3) * 0.12
@@ -410,15 +399,11 @@ export class Director {
     }
     if (!loop && this.clock < this.beamUntil) {
       loop = 'hum'
-      tex = 'beam'
       vol = 0.08
-      level = 0.6
     } else if (!loop && this.clock < this.fieldUntil) {
-      tex = this.fieldKind
-      loop = tex === 'beam' ? 'hum' : 'burn'
-      vol = tex === 'beam' ? 0.08 : 0.2
+      loop = this.fieldHum ? 'hum' : 'burn'
+      vol = this.fieldHum ? 0.08 : 0.2
       rate = 0.7
-      level = 0.6
     }
     if (loop) {
       audio.loop('shot', loop, vol, rate, x)
@@ -427,7 +412,6 @@ export class Director {
       audio.loop('shot', this.looping, 0)
       this.looping = null
     }
-    platform.texture(tex, level)
   }
 
   private settled(res: ShotResult, skipped: boolean) {
@@ -448,14 +432,14 @@ export class Director {
       const lead = !s.practice && was <= 0 && now > 0 && s.shots > 2
       const great = res.points >= 60
       this.call(great ? 'great' : 'hit', `+${res.points}`, great ? '#ffc94a' : col, 1400, lead ? (this.me === null ? `${s.tanks[res.seat].name} takes the lead` : mine ? 'You take the lead!' : `${s.tanks[res.seat].name} takes the lead`) : praise(res.points))
-      if (lead && mine) audio.sound('lead')
+      if (lead && mine) audio.play('lead')
       wait = 1300
     } else if (res.points < 0) {
       this.call('bad', 'Friendly fire!', '#ff6b6b', 1300, `${res.points}`)
       wait = 1200
     } else if (!def.utility && !isTracer(def) && categoryOf(def) !== 'Terrain') {
       this.call('miss', this.nearest < 40 ? 'So close!' : 'Miss', '#c8d0dc', 1000)
-      if (mine) audio.sound('miss')
+      if (mine) audio.play('miss')
       wait = 900
     }
     this.later(wait, () => this.turn())
@@ -470,6 +454,7 @@ export class Director {
     audio.endScore()
     const lost = w !== null && this.me !== null && w !== this.me
     const snd: Sfx = w === null ? 'draw' : lost ? 'lose' : 'win'
+    if (w !== null) platform.haptic(lost ? 'lose' : 'win')
     if (skipped) {
       audio.play(snd)
       return
@@ -498,13 +483,7 @@ export class Director {
     const k = dt / 16.67
     this.zoomGoal = this.ended && this.r.champion !== null ? this.zoomGoal : 1
     if (this.ctl.sim) this.follow(this.ctl.sim)
-    else if (!s.over && !s.practice && s.shots >= VOLLEYS * 2 - 2 && this.ctl.canAct) {
-      this.beat -= dt
-      if (this.beat <= 0) {
-        this.beat = 1300
-        platform.haptic('heartbeat')
-      }
-    }
+    if (!this.ended) this.feel.flush(performance.now())
 
     let scale = 1
     if (this.freeze > 0) {
