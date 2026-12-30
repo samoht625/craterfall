@@ -147,7 +147,7 @@ export class RasterTerrain {
       const z = top[Math.min(TW - 1, tx + 10 * S)]
       face[tx] = clamp(((z - a) / 20) * L * 1.8, -0.6, 0.6)
     }
-    const veins = geo === 'basalt' || geo === 'alien' || geo === 'slate' || geo === 'ice'
+    const veins = (geo === 'basalt' && b.emit > 0.5) || geo === 'alien' || geo === 'slate' || geo === 'ice'
     let maxTop = H
     for (let tx = 0; tx < TW; tx++) maxTop = Math.min(maxTop, top[tx])
     const startRow = this.scenic ? 0 : Math.max(0, Math.floor((maxTop - 120) * S))

@@ -9,7 +9,7 @@ export interface LandmarkPalette {
   foot: string
 }
 
-type Ctx = CanvasRenderingContext2D
+export type Ctx = CanvasRenderingContext2D
 
 /** Shaded buildings that stand behind the crest of a sculpted range. */
 export function paintBuilt(c: Ctx, b: Biome, i: number, pal: LandmarkPalette, mid: number, at: (x: number) => number, seed: number, L: number, x0: number, x1: number, px: number) {
@@ -44,12 +44,12 @@ export function paintBuilt(c: Ctx, b: Biome, i: number, pal: LandmarkPalette, mi
   }
 }
 
-function rect(c: Ctx, x: number, y: number, w: number, h: number, fill: string | CanvasGradient) {
+export function rect(c: Ctx, x: number, y: number, w: number, h: number, fill: string | CanvasGradient) {
   c.fillStyle = fill
   c.fillRect(x, y, w, h)
 }
 
-function poly(c: Ctx, pts: number[], fill: string | CanvasGradient) {
+export function poly(c: Ctx, pts: number[], fill: string | CanvasGradient) {
   c.beginPath()
   for (let k = 0; k < pts.length; k += 2) c.lineTo(pts[k], pts[k + 1])
   c.closePath()
@@ -58,7 +58,7 @@ function poly(c: Ctx, pts: number[], fill: string | CanvasGradient) {
 }
 
 /** A horizontal ramp from the shaded side to the lit side. */
-function across(c: Ctx, x: number, w: number, L: number, dark: string, lit: string, mid?: string) {
+export function across(c: Ctx, x: number, w: number, L: number, dark: string, lit: string, mid?: string) {
   const g = c.createLinearGradient(x - (L * w) / 2, 0, x + (L * w) / 2, 0)
   g.addColorStop(0, dark)
   if (mid) g.addColorStop(0.5, mid)
@@ -66,7 +66,7 @@ function across(c: Ctx, x: number, w: number, L: number, dark: string, lit: stri
   return g
 }
 
-function down(c: Ctx, y0: number, y1: number, a: string, z: string) {
+export function down(c: Ctx, y0: number, y1: number, a: string, z: string) {
   const g = c.createLinearGradient(0, y0, 0, y1)
   g.addColorStop(0, a)
   g.addColorStop(1, z)

@@ -313,7 +313,8 @@ describe('random match defaults', () => {
   })
 
   it('rolls the biome from the seed and never takes it from the options', () => {
-    expect(BIOME_THEMES).toHaveLength(10)
+    expect(BIOME_THEMES).toHaveLength(14)
+    for (const id of ['antarctica', 'hawaii', 'redwoods', 'sanfrancisco']) expect(BIOME_THEMES).toContain(id)
     for (const theme of BIOME_THEMES) expect(sanitizeOptions({ ...DEFAULT_OPTIONS, theme })).not.toHaveProperty('theme')
     const seen = new Set<string>()
     for (let seed = 1; seed <= 400; seed++) seen.add(themeFor(seed))

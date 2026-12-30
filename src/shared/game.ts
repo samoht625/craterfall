@@ -10,7 +10,7 @@ export const TANK_HEIGHT = 14
 export const BARREL = 20
 
 /** Battlefield looks. Purely visual, and always rolled from the match seed: players cannot choose one. */
-export const BIOME_THEMES = ['highland', 'mesa', 'twilight', 'arctic', 'volcanic', 'tropical', 'sakura', 'ruins', 'autumn', 'alien'] as const
+export const BIOME_THEMES = ['highland', 'mesa', 'twilight', 'arctic', 'volcanic', 'tropical', 'sakura', 'ruins', 'autumn', 'alien', 'antarctica', 'hawaii', 'redwoods', 'sanfrancisco'] as const
 export type BiomeTheme = (typeof BIOME_THEMES)[number]
 /** Number of tank color pairs the client can draw. */
 export const TEAM_PAIRS = 6

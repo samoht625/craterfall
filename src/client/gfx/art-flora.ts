@@ -164,9 +164,9 @@ export function bush(S: Scene) {
   const m = S.leafMat(base)
   const m2 = S.leafMat(lerpC(base, b.id === 'autumn' ? S.f2 : S.night ? S.crust : S.crustLight, 0.3))
   const R = S.R(8, 10)
-  const bloomC = b.id === 'sakura' ? S.f2 : S.rng.next() < 0.6 ? col(b.flowers[S.rng.int(3)]) : null
+  const bloomC = b.id === 'sakura' ? S.f2 : b.id === 'hawaii' || S.rng.next() < 0.6 ? col(b.flowers[S.rng.int(3)]) : null
   const bloom = bloomC ? S.leafMat(bloomC, { depth: 0.45, lift: 0.5 }) : undefined
-  const o: ClumpO = { size: 1.9, bias: -0.06, alt: m2, altK: 0.3, bloom, bloomK: b.id === 'sakura' ? 0.3 : 0.1, star: b.id === 'autumn', density: b.id === 'autumn' ? 3.8 : 5.5 }
+  const o: ClumpO = { size: 1.9, bias: -0.06, alt: m2, altK: 0.3, bloom, bloomK: b.id === 'sakura' ? 0.3 : b.id === 'hawaii' ? 0.2 : 0.1, star: b.id === 'autumn', density: b.id === 'autumn' ? 3.8 : 5.5 }
   const k = S.R(0.9, 1.25)
   S.clump(-S.L * R * 0.3, -R * 0.75, R * 0.8, R * 0.62, m, { ...o, bloom: undefined, bias: -0.25, pn: [-S.L * 0.5, -0.3, 0.8] })
   const parts = [
@@ -275,6 +275,116 @@ export function pine(S: Scene, snowy: boolean) {
     r.tube([[tx - 1.6, -h + 6, 0.5], [tx, -h + 3.5, 1.2], [tx + 1.6, -h + 6, 0.5]], snow, { bias: 0.15 })
     S.snowMound(0, 5, 1.6)
   } else S.tuft(0, 4, 3, 10)
+}
+
+/** Trunk height and half-width of a redwood sprite. */
+export const REDWOOD = { w: 60, h: 180 }
+
+/** A coast redwood: a massive furrowed trunk, bare below, with short drooping boughs high up. */
+export function redwood(S: Scene) {
+  const { r, L } = S
+  const h = S.R(150, 170)
+  const r0 = S.R(5.6, 7)
+  const red = lerpC(col('#a4563a'), S.bark, 0.2)
+  const bark = S.mat(red, { depth: 0.66, lift: 0.4, tex: 0.2, tf: 0.8, bump: 1.4, rim: 0.4, warm: lerpC(S.glow, [255, 190, 130], 0.5) })
+  const c = S.f1
+  const m = S.leafMat(lerpC(c, mulC(c, 1.2), 0.5), { depth: 0.72 })
+  const m2 = S.leafMat(lerpC(c, S.f2, 0.55), { lift: 0.45 })
+  const flatM = withMat(m, { form: 0.3, rim: 0 })
+  const lean = S.R(-2.5, 2.5)
+  const X = (t: number) => lean * t * t
+  const rad = (t: number) => r0 + (1.6 - r0) * Math.pow(t, 0.85)
+  const crown = S.R(0.4, 0.48)
+
+  const bough = (t: number, s: number, v: number, rear: boolean) => {
+    const len = (5 + 17 * Math.pow(1 - t, 0.8)) * S.R(0.75, 1.1) * (rear ? 0.85 : 1)
+    const sx = X(t) + s * rad(t) * 0.4
+    const sy = -h * t
+    const ex = Math.max(-28, Math.min(28, sx + s * len))
+    const ey = sy + len * S.R(0.3, 0.55)
+    const mx = sx + (ex - sx) * 0.55
+    const my = sy - len * 0.12
+    const th = 0.7 + (1 - t) * 1.1
+    const at = (q: number): [number, number] => {
+      const u = 1 - q
+      return [u * u * sx + 2 * u * q * mx + q * q * ex, u * u * sy + 2 * u * q * my + q * q * ey]
+    }
+    r.tube(curve(sx, sy, mx, my, ex, ey, (q) => th * (1 - q * 0.7) + 0.15, 4), flatM, { bias: v - 0.6, cast: rear ? 0 : 0.4, off: 1.2, soft: 0.7 })
+    const n = Math.ceil(len * (rear ? 1.1 : 1.7)) + 3
+    for (let pass = 0; pass < 2; pass++)
+      for (let i = 0; i < n; i++) {
+        const q = S.R(0.08, 1.02)
+        const [px, py] = at(Math.min(1, q))
+        const hang = pass ? S.R(-0.6, 0.2) : S.R(0, 1.3)
+        const ang = Math.PI / 2 + s * S.R(-0.1, 0.8) - s * (pass ? 0.5 : 0)
+        const vv = v + (pass ? 0.1 : -0.14) - hang * 0.1 + q * 0.08 + S.R(-0.06, 0.06)
+        r.leaf(px, py + hang * th * 1.4, ang, S.R(2.6, 3.8), 1.2, pass && S.rng.next() < 0.35 ? m2 : m, vv, 0.18)
+      }
+  }
+
+  const tiers = Math.round((h * (1 - crown)) / 6.5)
+  const tierAt = (i: number) => crown + (1 - crown) * Math.pow(i / tiers, 0.95) * 0.97
+  for (let i = 0; i < tiers; i++) for (const s of [-L, L]) if (S.rng.next() < 0.85) bough(tierAt(i) + S.R(0, 0.012), s, 0.12 + (s === L ? 0.1 : 0), true)
+
+  // Buttressed trunk with deep vertical furrows.
+  const spine: Node3[] = []
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16
+    const flare = Math.max(0, 1 - t / 0.09)
+    spine.push([X(t), 3 - (h + 3) * t, rad(t) + flare * flare * r0 * 0.6])
+  }
+  for (const s of [-1, 1]) r.tube([[s * r0 * 0.5, -9, r0 * 0.55], [s * r0 * 1.1, -3, r0 * 0.42], [s * (r0 * 1.7 + 0.6), 2, r0 * 0.28]], bark, { streak: 0.3, bias: -0.06 })
+  r.tube(spine, bark, {
+    streak: 0.5,
+    grad: -0.22,
+    bias: 0.06,
+    cast: 0.5,
+    off: 1.6,
+    fn: (s, t, ac) => {
+      // Fire scars and moss near the foot.
+      if (t < 0.06) s.v -= (0.06 - t) * 3 * (0.5 + 0.5 * Math.sin(ac * 5 + lean))
+    },
+  })
+  // Stubs of shed limbs on the bare trunk.
+  for (let i = 0; i < 4; i++) {
+    const t = S.R(0.14, crown - 0.03)
+    const s = S.rng.next() < 0.5 ? -1 : 1
+    const bx = X(t) + s * rad(t) * 0.8
+    S.limb(bx, -h * t, bx + s * S.R(2.5, 5), -h * t - S.R(0.5, 2), 0.7, 0.25, bark, 0.1, { bias: -0.1 })
+  }
+
+  for (let i = 0; i < tiers; i++) {
+    const t = tierAt(i) + 0.015
+    const lift = ((t - crown) / (1 - crown)) * 0.12
+    for (const s of [-L, L]) if (S.rng.next() < 0.92) bough(t + S.R(0, 0.012), s, (s === L ? 0.54 : 0.24) + lift, false)
+    if (i % 2 === 0) {
+      // A spray hanging across the trunk.
+      const y = -h * t
+      for (let k = 0; k < 9; k++) r.leaf(X(t) + S.R(-1, 1) * rad(t) * 1.2, y + S.R(0, 4), Math.PI / 2 + S.R(-0.9, 0.9), S.R(2.6, 3.6), 1.2, S.rng.next() < 0.4 ? m2 : m, 0.4 + lift + S.R(-0.08, 0.08), 0.18)
+    }
+  }
+  // Leader.
+  const tx = X(1)
+  for (let i = 0; i < 22; i++) {
+    const t = i / 22
+    const s = i % 2 ? 1 : -1
+    const l = 3.6 - t * 2
+    r.leaf(tx + s * l * 0.35, -h + 6 - t * 9, -Math.PI / 2 + s * (1.9 - t * 1.1), l, 1.1, m, (s === L ? 0.64 : 0.32) + S.R(-0.06, 0.06), 0.15)
+  }
+  S.tuft(-r0 - 2, 4, 3.4, 9)
+  S.tuft(r0 + 2, 4, 3.4, 9)
+}
+
+/** A wind-shaped coastal cypress: a twisting trunk under a flat, spreading crown. */
+export function cypress(S: Scene) {
+  const c = lerpC(S.f1, col('#1f4a38'), 0.35)
+  const m0 = S.leafMat(mulC(c, 0.82), { depth: 0.72 })
+  const m1 = S.leafMat(c, { depth: 0.7 })
+  const m2 = S.leafMat(lerpC(c, S.f2, 0.5))
+  const m3 = S.leafMat(lerpC(S.f2, [150, 170, 80], 0.3))
+  broadleaf(S, { h: S.R(16, 20), R: S.R(13, 14.5), wide: S.R(1.42, 1.56), trunk: 2.3, bark: lerpC(S.bark, [120, 104, 96], 0.55), mats: [m0, m1, m2, m1], alt: m3, altK: 0.2, size: 1.7, density: 6.2, gnarl: 2.3, open: 0.5, droop: 0.15 })
+  S.tuft(-4, 2.5, 2.6, 7)
+  S.tuft(4, 2.5, 2.6, 7)
 }
 
 // ------------------------------------------------------------------ small plants

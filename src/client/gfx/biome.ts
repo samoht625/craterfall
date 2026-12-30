@@ -7,9 +7,11 @@ export type BiomeId = BiomeTheme
 export const GEOLOGY = ['granite', 'sandstone', 'slate', 'ice', 'basalt', 'coral', 'mossySlate', 'limestone', 'ochre', 'alien'] as const
 export type Geology = (typeof GEOLOGY)[number]
 
-export type PropKind = 'pine' | 'oak' | 'bush' | 'flowers' | 'rock' | 'cactus' | 'agave' | 'crystal' | 'shard' | 'snowpine' | 'obsidian' | 'vent' | 'charred' | 'palm' | 'fern' | 'coral' | 'cherry' | 'lantern' | 'pillar' | 'arch' | 'urn' | 'maple' | 'glowplant' | 'mushroom' | 'tendril'
+export type PropKind = 'pine' | 'oak' | 'bush' | 'flowers' | 'rock' | 'cactus' | 'agave' | 'crystal' | 'shard' | 'snowpine' | 'obsidian' | 'vent' | 'charred' | 'palm' | 'fern' | 'coral' | 'cherry' | 'lantern' | 'pillar' | 'arch' | 'urn' | 'maple' | 'glowplant' | 'mushroom' | 'tendril' | 'penguin' | 'redwood' | 'cypress'
 export type SkyFocal = 'sun' | 'sunset' | 'aurora' | 'dawn' | 'ember' | 'tropical' | 'sunrise' | 'fullmoon' | 'amber' | 'twinmoons'
-export type Landmark = 'none' | 'volcano' | 'lagoon' | 'pagoda' | 'ruins' | 'spires' | 'glacier' | 'butte' | 'windmill'
+export type Landmark = 'none' | 'volcano' | 'lagoon' | 'pagoda' | 'ruins' | 'spires' | 'glacier' | 'butte' | 'windmill' | 'bridge' | 'grove'
+/** Open water the nearer ranges stand in. */
+export type Sea = 'polar' | 'pacific' | 'bay'
 
 export interface Biome {
   id: BiomeId
@@ -29,6 +31,7 @@ export interface Biome {
   ridges: [string, string, string, string]
   ridgeStyle: 'peaks' | 'mesa' | 'hills' | 'terraces' | 'spires'
   landmark: Landmark
+  sea?: Sea
   snow: string | null
   haze: string
   hazeAmt: number
@@ -54,18 +57,13 @@ export interface Biome {
   dirt: RGB
   mote: string
   moteKind: 'leaf' | 'dust' | 'snow' | 'firefly' | 'ember'
-  swatch: string
   tints: readonly string[]
   /** Loosen the fixed sky layout for a randomized background. */
   vary?: boolean
   varied?: boolean
 }
 
-type Def = Omit<Biome, 'swatch'>
-const swatch = (b: Def) =>
-  `radial-gradient(circle at 72% 30%, ${b.sun} 0 13%, ${b.glow}66 20%, transparent 34%), linear-gradient(180deg, ${b.sky[0]} 0%, ${b.sky[1]} 22%, ${b.sky[3]} 52%, rgb(${b.crustLight}) 52%, rgb(${b.crust}) 64%, rgb(${b.soil[0]}) 66%, rgb(${b.rock}) 88%, rgb(${b.deep}) 100%)`
-const withEmit = (b: Def) => (b.emit >= 0.6 && (b.geology === 'basalt' || b.geology === 'alien') ? `linear-gradient(120deg, transparent 0 62%, rgb(${b.fleck}) 63% 67%, transparent 68%)` : '')
-const def = (b: Def): Biome => ({ ...b, swatch: [withEmit(b), swatch(b)].filter(Boolean).join(', ') })
+const def = (b: Biome) => b
 
 export const BIOMES: Record<BiomeId, Biome> = {
   highland: def({
@@ -467,6 +465,169 @@ export const BIOMES: Record<BiomeId, Biome> = {
     mote: '#80ffe8',
     moteKind: 'firefly',
     tints: ['#ffffff', '#ff6ad8', '#4affc0', '#6a8aff'],
+  }),
+  antarctica: def({
+    id: 'antarctica',
+    name: 'Antarctic Shelf',
+    sky: ['#0b2a5c', '#2a64a8', '#8ebfe0', '#e6f2fa'],
+    sun: '#ffffff',
+    glow: '#dcecff',
+    moon: false,
+    stars: false,
+    focal: 'sun',
+    sunY: 0.42,
+    sunSize: 1.0,
+    cloud: ['#ffffff', '#8aa8c8'],
+    cloudAlpha: 0.55,
+    ridges: ['#c4dcec', '#9cc6e0', '#84b8da', '#6ca6d0'],
+    ridgeStyle: 'mesa',
+    landmark: 'none',
+    sea: 'polar',
+    snow: '#f8fcff',
+    haze: '#dcecf6',
+    hazeAmt: 1,
+    woods: { color: [60, 100, 130], kind: 'none' },
+    crust: [236, 244, 252],
+    crustLight: [255, 255, 255],
+    crustDark: [150, 190, 224],
+    dressing: 'snow',
+    flowers: ['#ffffff', '#d8f0ff', '#ffffff'],
+    bloom: 0,
+    props: ['penguin', 'shard', 'rock', 'penguin', 'shard', 'rock'],
+    foliage: ['#3a6a8a', '#a8e4f8'],
+    geology: 'ice',
+    soil: [[96, 170, 214], [60, 128, 190], [150, 208, 236], [52, 100, 168]],
+    rock: [58, 84, 128],
+    deep: [16, 32, 64],
+    stone: [150, 176, 204],
+    fleck: [224, 246, 255],
+    emit: 0.3,
+    dirt: [170, 196, 216],
+    mote: '#ffffff',
+    moteKind: 'snow',
+    tints: ['#ffffff', '#b8d8ff', '#ffd8c0', '#c8f0ff'],
+  }),
+  hawaii: def({
+    id: 'hawaii',
+    name: 'Hawaiian Coast',
+    sky: ['#2450a8', '#5a8fd8', '#f0b48c', '#ffe0a0'],
+    sun: '#fff2c8',
+    glow: '#ffc070',
+    moon: false,
+    stars: false,
+    focal: 'sunset',
+    sunY: 0.5,
+    sunSize: 1.7,
+    cloud: ['#fff0d8', '#c98aa0'],
+    cloudAlpha: 0.8,
+    ridges: ['#6fa89c', '#4e9a78', '#37895a', '#2a7a48'],
+    ridgeStyle: 'peaks',
+    landmark: 'volcano',
+    sea: 'pacific',
+    snow: null,
+    haze: '#ffe2c0',
+    hazeAmt: 1,
+    woods: { color: [26, 104, 56], kind: 'palm', accent: [80, 150, 60] },
+    crust: [70, 150, 52],
+    crustLight: [170, 220, 90],
+    crustDark: [30, 84, 44],
+    dressing: 'grass',
+    flowers: ['#ff4a5e', '#ffd23e', '#ff8fb8'],
+    bloom: 0.14,
+    props: ['palm', 'fern', 'bush', 'palm', 'flowers', 'rock'],
+    foliage: ['#2a8f48', '#7cc84a'],
+    geology: 'basalt',
+    soil: [[92, 52, 40], [70, 44, 40], [112, 62, 44], [58, 40, 40]],
+    rock: [52, 48, 54],
+    deep: [14, 12, 18],
+    stone: [92, 84, 88],
+    fleck: [150, 120, 100],
+    emit: 0,
+    dirt: [104, 66, 48],
+    mote: '#ffb0c8',
+    moteKind: 'leaf',
+    tints: ['#ffffff', '#ff9a6a', '#ffd27a', '#ff8fb8'],
+  }),
+  redwoods: def({
+    id: 'redwoods',
+    name: 'Redwood Grove',
+    sky: ['#3f6a8a', '#8fb4b4', '#d4e2c4', '#f6f0d0'],
+    sun: '#fff8dc',
+    glow: '#ffe8a8',
+    moon: false,
+    stars: false,
+    focal: 'sun',
+    sunY: 0.3,
+    sunSize: 1.3,
+    cloud: ['#f4f4e8', '#9ab0a8'],
+    cloudAlpha: 0.6,
+    ridges: ['#a8c4b8', '#7ba894', '#4f8468', '#2f6248'],
+    ridgeStyle: 'hills',
+    landmark: 'grove',
+    snow: null,
+    haze: '#e8f0d8',
+    hazeAmt: 1.5,
+    woods: { color: [30, 84, 56], kind: 'pine', accent: [60, 110, 60] },
+    crust: [84, 128, 52],
+    crustLight: [168, 200, 96],
+    crustDark: [40, 70, 40],
+    dressing: 'moss',
+    flowers: ['#f4f0ff', '#f0a0c8', '#ffffff'],
+    bloom: 0.06,
+    props: ['redwood', 'fern', 'redwood', 'fern', 'bush', 'rock'],
+    foliage: ['#2c6a3c', '#5a9a48'],
+    geology: 'granite',
+    soil: [[122, 74, 50], [94, 56, 42], [146, 92, 60], [104, 66, 54]],
+    rock: [104, 96, 92],
+    deep: [30, 22, 22],
+    stone: [140, 132, 124],
+    fleck: [220, 200, 170],
+    emit: 0,
+    dirt: [112, 72, 48],
+    mote: '#fff4c0',
+    moteKind: 'dust',
+    tints: ['#ffffff', '#ffe6a0', '#c8f0c0', '#ffd0b0'],
+  }),
+  sanfrancisco: def({
+    id: 'sanfrancisco',
+    name: 'Golden Gate',
+    sky: ['#2f5fa8', '#78a8dc', '#f4c8a8', '#ffe8c8'],
+    sun: '#fff4dc',
+    glow: '#ffc890',
+    moon: false,
+    stars: false,
+    focal: 'sunrise',
+    sunY: 0.44,
+    sunSize: 1.5,
+    cloud: ['#fff4ea', '#b8a0b8'],
+    cloudAlpha: 0.8,
+    ridges: ['#b8b4c8', '#a89878', '#8f9460', '#6f8850'],
+    ridgeStyle: 'hills',
+    landmark: 'bridge',
+    sea: 'bay',
+    snow: null,
+    haze: '#fff0e0',
+    hazeAmt: 1.5,
+    woods: { color: [52, 92, 60], kind: 'round', accent: [84, 110, 60] },
+    crust: [176, 160, 72],
+    crustLight: [236, 220, 120],
+    crustDark: [96, 100, 50],
+    dressing: 'grass',
+    flowers: ['#ff8a1e', '#ffb43c', '#8a6cff'],
+    bloom: 0.2,
+    props: ['cypress', 'flowers', 'bush', 'cypress', 'flowers', 'rock'],
+    foliage: ['#2e5a40', '#5c8a50'],
+    geology: 'ochre',
+    soil: [[178, 140, 96], [150, 112, 80], [196, 160, 110], [132, 100, 80]],
+    rock: [128, 116, 108],
+    deep: [40, 30, 36],
+    stone: [190, 170, 146],
+    fleck: [240, 224, 196],
+    emit: 0,
+    dirt: [150, 116, 80],
+    mote: '#fff4e0',
+    moteKind: 'dust',
+    tints: ['#ffffff', '#ffb890', '#ffd8a0', '#c8b8ff'],
   }),
 }
 

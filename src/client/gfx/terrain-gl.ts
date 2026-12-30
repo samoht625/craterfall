@@ -26,6 +26,10 @@ const EXPOSURE: Record<BiomeId, [number, number]> = {
   ruins: [1.0, 0.62],
   autumn: [1.05, 0.6],
   alien: [1.15, 0.62],
+  antarctica: [1.0, 0.72],
+  hawaii: [1.3, 0.62],
+  redwoods: [1.1, 0.6],
+  sanfrancisco: [1.08, 0.6],
 }
 
 /** Separable box blur in place. */

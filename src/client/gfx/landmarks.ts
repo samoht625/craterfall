@@ -1,5 +1,6 @@
 import { Rng } from '../../shared/math'
 import { mix, rgba, type Biome } from './biome'
+import { paintBridge, paintGrove, paintSkyline } from './range-scenes'
 
 const TAU = Math.PI * 2
 /** Waterline of the lagoon on each ridge layer. */
@@ -48,12 +49,51 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
   }
   const base = (x: number, w: number) => Math.max(at(x - w / 2), at(x), at(x + w / 2)) + 8
 
+  /** Flat water from a waterline down, with a scatter of glints. */
+  const water = (y: number, topC: string, midC: string, footC: string) => {
+    const g = c.createLinearGradient(0, y, 0, y + 140)
+    if (i > 1) {
+      const f = c.createLinearGradient(0, y - 10, 0, y + 1)
+      f.addColorStop(0, rgba(topC, 0))
+      f.addColorStop(1, rgba(topC, 1))
+      c.fillStyle = f
+      c.fillRect(x0, y - 10, x1 - x0, 11)
+    }
+    g.addColorStop(0, topC)
+    g.addColorStop(0.5, midC)
+    g.addColorStop(1, footC)
+    c.fillStyle = g
+    c.fillRect(x0, y, x1 - x0, 462 - y)
+    c.fillStyle = 'rgba(255,255,255,0.55)'
+    c.beginPath()
+    for (let k = 0; k < 500; k++) {
+      const sy = y + rng.next() ** 2 * 70
+      const sx = rng.range(0, span)
+      const sw = rng.range(4, 18)
+      if (sx > x0 - 20 && sx < x1) c.rect(sx, sy, sw, 0.8)
+    }
+    c.fill()
+    if (i === 1) rect(x0, y, x1 - x0, 1.5, 'rgba(255,255,255,0.3)')
+  }
+  const pal = { dark, body: color, lit, foot: mix(color, b.haze, 0.5) }
+  if (b.sea && i >= 1) {
+    const [topC, midC, footC] = b.sea === 'polar' ? ['#9cc8e2', '#2a7fae', '#2f6796'] : b.sea === 'pacific' ? ['#e8c4a0', '#1c86c2', '#2474b4'] : ['#ecd4c0', '#4c8ea6', '#5c90a6']
+    water(LAGOON[i] + 26, topC, midC, footC)
+  }
+
   switch (lm) {
     case 'none':
       return
+    case 'bridge':
+      if (i === 1) paintBridge(c, b, pal, mid + (seed % 2 ? 150 : -150), LAGOON[1] + 30, L, 1, seed)
+      else if (i === 0) paintSkyline(c, b, pal, mid + (seed % 2 ? -230 : 230), base(mid, 200) + 10, at, L, x0, x1, 1, seed)
+      return
+    case 'grove':
+      if (i > 0) paintGrove(c, b, i, pal, at, seed, L, x0, x1)
+      return
     case 'volcano':
       if (i !== 0) {
-        if (i === 2 || i === 3) {
+        if (b.emit > 0.5 && (i === 2 || i === 3)) {
           c.strokeStyle = rgba('#ff8a3a', 0.55)
           c.lineWidth = 1.6
           for (const [x, own] of near(spots(160), 60)) {
@@ -75,12 +115,13 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
         rng = own
         const y = Math.max(base(x, 200), 290)
         const top = y - 180
-        glow(x, top, 120, '#ff7a2a', 0.6)
+        if (b.emit > 0.5) glow(x, top, 120, '#ff7a2a', 0.6)
         const g = c.createLinearGradient(0, top, 0, y + 120)
         g.addColorStop(0, dark)
         g.addColorStop(1, mix(color, b.haze, 0.5))
         poly([[x - 260, y + 140], [x - 150, y + 20], [x - 60, top + 50], [x - 34, top], [x + 34, top], [x + 60, top + 50], [x + 150, y + 20], [x + 260, y + 140]], g)
         poly([[x + L * 34, top], [x + L * 60, top + 50], [x + L * 150, y + 20], [x + L * 90, y + 30], [x + L * 20, top + 40]], rgba(b.glow, 0.18))
+        if (b.emit <= 0.5) continue
         rect(x - 30, top - 1, 60, 3, '#ffc060')
         c.strokeStyle = '#ff9a40'
         c.lineWidth = 3
@@ -102,35 +143,9 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
         }
       }
       return
-    case 'lagoon': {
-      if (i < 1) return
-      const y = LAGOON[i]
-      const g = c.createLinearGradient(0, y, 0, y + 140)
-      const topC = i === 1 ? '#5ad2e2' : i === 2 ? '#3cccd4' : '#44e0d0'
-      if (i > 1) {
-        const f = c.createLinearGradient(0, y - 10, 0, y + 1)
-        f.addColorStop(0, rgba(topC, 0))
-        f.addColorStop(1, rgba(topC, 1))
-        c.fillStyle = f
-        c.fillRect(x0, y - 10, x1 - x0, 11)
-      }
-      g.addColorStop(0, topC)
-      g.addColorStop(0.5, i === 1 ? '#1a90c0' : '#18b0c0')
-      g.addColorStop(1, '#6ae8e0')
-      c.fillStyle = g
-      c.fillRect(x0, y, x1 - x0, 462 - y)
-      c.fillStyle = 'rgba(255,255,255,0.55)'
-      c.beginPath()
-      for (let k = 0; k < 500; k++) {
-        const sy = y + rng.next() ** 2 * 70
-        const sx = rng.range(0, span)
-        const sw = rng.range(4, 18)
-        if (sx > x0 - 20 && sx < x1) c.rect(sx, sy, sw, 0.8)
-      }
-      c.fill()
-      if (i === 1) rect(x0, y, x1 - x0, 1.5, 'rgba(255,255,255,0.3)')
+    case 'lagoon':
+      if (i >= 1) water(LAGOON[i], i === 1 ? '#5ad2e2' : i === 2 ? '#3cccd4' : '#44e0d0', i === 1 ? '#1a90c0' : '#18b0c0', '#6ae8e0')
       return
-    }
     case 'pagoda':
       if (i < 1 || i > 2) return
       for (const [x, own] of near(spots(i === 1 ? 700 : 1100), 80)) {
