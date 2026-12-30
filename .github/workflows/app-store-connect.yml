@@ -1,0 +1,62 @@
+name: App Store Connect
+
+# Sets up the app, fills in the App Store listing from app-store/ and submits
+# it for review. See app-store/README.md. Logs and summaries are public.
+# A push to main only ever runs the setup mode.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/Config/App.xcconfig"
+      - "app-store/asc.py"
+      - ".github/workflows/app-store-connect.yml"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "setup: bundle ID and TestFlight group. fill: update the listing. submit: send it to App Review."
+        type: choice
+        options: [fill, setup, submit, fill-and-submit]
+        default: fill
+      build_number:
+        description: "Build to attach. Empty picks the newest processed build."
+        type: string
+        required: false
+        default: ""
+      wait_minutes:
+        description: "Minutes to wait for a build to finish processing (0-60)"
+        type: string
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-store-connect
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'setup' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check metadata
+        run: python3 app-store/asc.py check
+
+      - name: Run ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'setup' }}
+        env:
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'setup' }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          WAIT_MINUTES: ${{ inputs.wait_minutes }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          ASC_REVIEW_EMAIL: ${{ secrets.ASC_REVIEW_EMAIL }}
+          ASC_REVIEW_PHONE: ${{ secrets.ASC_REVIEW_PHONE }}
+        run: python3 app-store/asc.py "$MODE" --build "$BUILD_NUMBER" --wait-minutes "${WAIT_MINUTES:-0}"

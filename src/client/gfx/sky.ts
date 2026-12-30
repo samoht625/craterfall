@@ -1,7 +1,7 @@
 import { Rng, clamp } from '../../shared/math'
 import { H, W } from '../../shared/terrain'
 import { canvas, fbmTile, hash, hex, mix, rgba, sample, type Biome, type RGB } from './biome'
-import { alphaBounds, blit, release, sized, type Box } from './cache'
+import { alphaBounds, copyRect, release, sized, type Box } from './cache'
 import { buildRange } from './range'
 import { SPAN, buildRidge, type Ridge } from './ridges'
 import { bakeAir, bakeCloud, bakeCorona, bakeDisc, bakeRays, bakeTwin, bakeUpper } from './sky-bake'
@@ -684,7 +684,7 @@ export class SkyLayer {
     c.save()
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.imageSmoothingEnabled = false
-    blit(c, back, 0, 0, back.width, end)
+    copyRect(c, back, 0, 0, back.width, end)
     c.restore()
     if (this.biome.stars && time % 700 < 30) {
       c.save()
@@ -698,7 +698,7 @@ export class SkyLayer {
     c.save()
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.imageSmoothingEnabled = false
-    blit(c, front, 0, this.frontTop, front.width, backEnd)
+    copyRect(c, front, 0, this.frontTop, front.width, backEnd)
     c.restore()
     this.paintBirds(c, cw, horizon, time)
   }
@@ -827,7 +827,7 @@ export class SkyLayer {
       bg.globalAlpha = 1
       bg.globalCompositeOperation = 'source-over'
       bg.imageSmoothingEnabled = false
-      blit(bg, front, 0, this.frontSolid, front.width, front.height)
+      copyRect(bg, front, 0, this.frontSolid, front.width, front.height)
       bg.restore()
       this.frontAt = time
     }

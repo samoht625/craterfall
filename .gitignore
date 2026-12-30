@@ -7,3 +7,4 @@ ios/Game/
 ios/build/
 xcuserdata/
 .DS_Store
+__pycache__/

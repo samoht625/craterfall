@@ -8,6 +8,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/health': 'http://127.0.0.1:4141',
+      '/privacy': 'http://127.0.0.1:4141',
+      '/support': 'http://127.0.0.1:4141',
       '/ws': { target: 'ws://127.0.0.1:4141', ws: true },
     },
   },

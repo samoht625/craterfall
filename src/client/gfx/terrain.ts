@@ -2,7 +2,7 @@ import type { GameState } from '../../shared/game'
 import { Rng, clamp } from '../../shared/math'
 import { H, SOIL, W, generateTerrain, worldRect } from '../../shared/terrain'
 import { hash, noise, rgb, type Biome, type PropKind, type RGB } from './biome'
-import { blitIn, release, sized, type Box } from './cache'
+import { drawPart, release, sized, type Box } from './cache'
 import { PROP_RES, isRigid, propSprite } from './props'
 import { GpuTerrain, type Columns } from './terrain-gl'
 import { RasterTerrain } from './terrain-raster'
@@ -526,7 +526,7 @@ export class TerrainLayer {
       const y = p.py!
       if (x >= box.x1 || y >= box.y1 || x + p.plate.width <= box.x0 || y + p.plate.height <= box.y0) continue
       c.globalAlpha = p.alpha!
-      blitIn(c, p.plate, x, y, box)
+      drawPart(c, p.plate, x, y, box)
     }
     c.restore()
   }
@@ -593,7 +593,7 @@ export class TerrainLayer {
     touch(0, y0, cw, y1)
   }
 
-  blitDressing(c: CanvasRenderingContext2D, box: Box, dy = 0) {
+  stampDressing(c: CanvasRenderingContext2D, box: Box, dy = 0) {
     const d = this.dressBox
     if (!this.dressing || d.x1 <= d.x0) return
     const y0 = Math.max(box.y0, d.y0)

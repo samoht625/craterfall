@@ -925,7 +925,7 @@ function specInfo(spec: Spec): WeaponInfo {
   return finish(a, specAbout(spec), launch, n)
 }
 
-/* ---------- Original 30 (see sim.ts) ---------- */
+/* ---------- Core weapons (see sim.ts) ---------- */
 
 function classicInfo(d: WeaponDef): WeaponInfo {
   const a = new Acc()

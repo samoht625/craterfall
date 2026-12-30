@@ -10,6 +10,9 @@ export interface Store {
 /** The moments worth feeling: damage dealt, a big hit, damage taken and the end of a match. */
 export type Haptic = 'hit' | 'crit' | 'hurt' | 'win' | 'lose'
 
+/** Pages on the game's website. */
+export type SitePage = 'privacy' | 'support'
+
 export interface Platform {
   native: boolean
   store: Store
@@ -23,6 +26,10 @@ export interface Platform {
   /** Saves the running match so it survives a reload of the web view. */
   saveMatch(data: string | null): void
   loadMatch(): string | null
+  /** Opens a page of the website in the browser. */
+  openPage(page: SitePage): void
+  /** Counts an event in the website's optional analytics. */
+  track(event: string, data?: Record<string, string | number | boolean>): void
   /** Upper bound on canvas pixels per CSS pixel. */
   densityCap: number
   /** Lower the canvas density when frames run long. */
@@ -43,6 +50,8 @@ export const platform: Platform = {
   inMatch: () => {},
   saveMatch: () => {},
   loadMatch: () => null,
+  openPage: (page) => void window.open(`/${page}`, '_blank', 'noopener'),
+  track: () => {},
   densityCap: 3,
   adaptive: false,
   effects: 1,

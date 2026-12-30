@@ -3,13 +3,18 @@ import { createPortal } from 'react-dom'
 import { audio } from './audio'
 import { Icon } from './icons'
 import { Slider, Toggle } from './Options'
-import { platform } from './platform'
+import { platform, type SitePage } from './platform'
 import { updateSettings, useSettings, type HapticLevel } from './settings'
 
 const LEVELS: [HapticLevel, string][] = [
   ['off', 'Off'],
   ['light', 'Light'],
   ['full', 'Full'],
+]
+
+const PAGES: [SitePage, string][] = [
+  ['privacy', 'Privacy Policy'],
+  ['support', 'Support'],
 ]
 
 /** Sound, touch and motion preferences. */
@@ -72,6 +77,13 @@ export function SettingsButton() {
           <div className="glass glass-strong pop prefs-card w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settings">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="head text-xl">Settings</h2>
+              <nav className="mr-2 ml-auto flex gap-1" aria-label="About Craterfall">
+                {PAGES.map(([page, label]) => (
+                  <button key={page} type="button" className="min-h-10 px-1.5 text-[12.5px] whitespace-nowrap text-slate-400 underline underline-offset-4" onClick={() => platform.openPage(page)}>
+                    {label}
+                  </button>
+                ))}
+              </nav>
               <button className="icon-btn" aria-label="Close" data-quiet onClick={close}>
                 <Icon name="close" size={15} />
               </button>

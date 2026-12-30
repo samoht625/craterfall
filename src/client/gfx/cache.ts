@@ -7,12 +7,12 @@ export interface Box {
 }
 
 /** Copies a rectangle of a same-sized image pixel for pixel. */
-export function blit(c: CanvasRenderingContext2D, src: CanvasImageSource, x0: number, y0: number, x1: number, y1: number) {
+export function copyRect(c: CanvasRenderingContext2D, src: CanvasImageSource, x0: number, y0: number, x1: number, y1: number) {
   if (x1 > x0 && y1 > y0) c.drawImage(src, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0)
 }
 
 /** Draws part of a sprite placed at (x, y), limited to `box`. */
-export function blitIn(c: CanvasRenderingContext2D, src: HTMLCanvasElement, x: number, y: number, box?: Box) {
+export function drawPart(c: CanvasRenderingContext2D, src: HTMLCanvasElement, x: number, y: number, box?: Box) {
   if (!box) {
     c.drawImage(src, x, y)
     return

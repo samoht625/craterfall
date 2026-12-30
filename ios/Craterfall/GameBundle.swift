@@ -6,6 +6,12 @@ final class GameBundle: NSObject, WKURLSchemeHandler {
     static let scheme = "craterfall"
     static let start = URL(string: "\(scheme)://app/ios.html")!
 
+    /// The only pages the game may open, and only in the browser.
+    static let pages: [String: URL] = [
+        "privacy": URL(string: "https://craterfall.tido.site/privacy")!,
+        "support": URL(string: "https://craterfall.tido.site/support")!,
+    ]
+
     let root: URL
 
     init(root: URL) {

@@ -1,0 +1,12 @@
+Craterfall is a turn-based artillery game for one or two players on a single device. No login or account is needed, and the game works fully offline.
+
+To try it:
+1. On the title screen, keep "vs CPU" selected and tap Quick Start.
+2. Drag on the battlefield to aim, or use the angle dial and power gauge.
+3. Tap FIRE. Hits on the other tank score points. After ten volleys each, the higher score wins.
+
+"Weapon Shop Draft" lets players take turns choosing weapons before the match. The weapons are in-game items only. There are no purchases, no real or virtual currency and no ads. "Pass & Play" is for two people sharing one device. The book icon on the title screen opens the catalog of all 391 weapons.
+
+The game is bundled inside the app and uses native Core Haptics, audio session handling and layouts for iPhone, iPad and foldable screens. It makes no network requests and collects no data. Player names typed in the app stay on the device and are never shared.
+
+Settings (the sliders icon on the title screen) has sound, haptics and camera motion options, plus Privacy Policy and Support links that open in Safari.

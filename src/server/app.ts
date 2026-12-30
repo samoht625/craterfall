@@ -2,7 +2,9 @@ import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { WebSocketServer } from 'ws'
+import { privacyPage, supportPage } from './pages'
 import { RoomManager } from './rooms'
+import { SupportDesk, deliveryFromEnv, readForm, senderOf, type Deliver, type SupportResult } from './support'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -16,8 +18,27 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
-export function createApp(staticDir: string) {
+const SUPPORT_STATUS: Record<SupportResult, number> = { sent: 303, invalid: 400, limited: 429, failed: 502 }
+
+function sendPage(req: IncomingMessage, res: ServerResponse, html: string, status = 200) {
+  res.writeHead(status, {
+    'Content-Type': MIME['.html'],
+    'Cache-Control': 'no-cache',
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  })
+  res.end(req.method === 'HEAD' ? undefined : html)
+}
+
+export function createApp(staticDir: string, deliver: Deliver = deliveryFromEnv()) {
   const root = resolve(staticDir)
+  const desk = new SupportDesk(deliver)
+  const receiveSupport = async (req: IncomingMessage, res: ServerResponse) => {
+    const form = await readForm(req)
+    if (!form) return void res.writeHead(413, { Connection: 'close' }).end()
+    const result = await desk.receive(form, senderOf(req))
+    if (result === 'sent') return void res.writeHead(303, { Location: '/support?sent=1#contact' }).end()
+    sendPage(req, res, supportPage(result, { message: form.get('message') ?? '', contact: form.get('contact') ?? '' }), SUPPORT_STATUS[result])
+  }
   let index: string | null = null
   const loadIndex = () => {
     if (index) return index
@@ -42,10 +63,17 @@ export function createApp(staticDir: string) {
       res.end(JSON.stringify({ ok: true }))
       return
     }
+    const site = url.pathname.replace(/\/$/, '')
+    if (site === '/support' && req.method === 'POST') {
+      void receiveSupport(req, res).catch(() => res.destroy())
+      return
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end()
       return
     }
+    if (site === '/privacy') return sendPage(req, res, privacyPage(Boolean(process.env.UMAMI_SCRIPT_URL && process.env.UMAMI_WEBSITE_ID)))
+    if (site === '/support') return sendPage(req, res, supportPage(url.searchParams.has('sent') ? 'sent' : undefined))
     let path: string
     try {
       path = decodeURIComponent(url.pathname)
