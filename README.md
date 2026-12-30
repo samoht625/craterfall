@@ -47,6 +47,19 @@ npm run smoke      # headless browser check against a running server
 
 The deterministic simulation lives in `src/shared` and runs on both the client and the server. The server validates each turn and sends the resulting state snapshot.
 
+## iOS app
+
+The iOS app in `ios/` is a native Swift shell around the same game. `npm run build:ios` bundles `src/client` and `src/shared` with the fonts into `ios/Game`, and the shell serves that bundle from inside the app, so play is fully offline. iOS offers vs CPU and Pass & Play; the iOS build leaves out online play and the server.
+
+```sh
+npm run ios             # build the game bundle and open Xcode
+npm run ios -- --build  # build the game bundle and compile for the Simulator
+```
+
+Build with Xcode 27.2 or later so the app fills the open iPhone Duo. The bundle ID, team and version live in `ios/Config/App.xcconfig`. After editing `ios/project.yml`, regenerate the project with `cd ios && xcodegen generate`.
+
+`.github/workflows/ios-testflight.yml` tests and archives the app, and uploads pushes to `main` to TestFlight with Apple Cloud Signing. It needs the `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` and `ASC_API_KEY_P8_BASE64` repository secrets and an App Store Connect app with the same bundle ID, and skips the upload until both exist.
+
 ## Deploy on the NUC
 
 ```sh

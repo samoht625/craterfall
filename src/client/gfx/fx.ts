@@ -4,6 +4,7 @@ import type { BeamStyle, BlastStyle, Entity, FieldKind, ShotSim, SimEvent } from
 import { EMPTY, H, W } from '../../shared/terrain'
 import { weapon, type WeaponDef } from '../../shared/weapons'
 import { categoryOf, isTracer, type Category } from '../armory'
+import { platform } from '../platform'
 import { hex, mix, rgba, type Biome } from './biome'
 import { SoftLayer } from './cache'
 import { Batch, Xform, easeOut, fade, polyline, ribbon } from './fx-draw'
@@ -282,7 +283,7 @@ export class Fx {
   }
 
   private add(kind: PKind, x: number, y: number, vx: number, vy: number, life: number, size: number, color: string, g = 0.1, drag = 0.98, grow = 0): P {
-    if (this.ps.length > 1400) return SPARE
+    if (this.ps.length > 1400 * platform.effects) return SPARE
     const p = this.free.pop() ?? { ...SPARE }
     p.x = x
     p.y = y
@@ -329,8 +330,8 @@ export class Fx {
   }
 
   blast(x: number, y: number, r: number, color: string, style: Blast['style'], life = 26, angle = 0) {
-    if (this.blasts.length > 60) this.blasts.shift()
-    const b: Blast = { x, y, r, color, style, life, max: life, angle, seed: (Math.random() * 1024) | 0, grounded: false, lite: this.blasts.length > 14, share: 1, wait: 0 }
+    if (this.blasts.length > 60 * platform.effects) this.blasts.shift()
+    const b: Blast = { x, y, r, color, style, life, max: life, angle, seed: (Math.random() * 1024) | 0, grounded: false, lite: this.blasts.length > 14 * platform.effects, share: 1, wait: 0 }
     if (this.blasts.length > 1 && style !== 'burst' && style !== 'nuke') {
       let near = 0
       for (const o of this.blasts) {
@@ -507,7 +508,7 @@ export class Fx {
     const R = Math.max(6, r)
     const pack = kind === 'pack'
     const main = style === 'ice' ? '#bfeaff' : style === 'electric' ? (pack ? tintOf('#8fd0ff', color, 0.5) : '#8fd0ff') : style === 'dirt' ? '#d6a46b' : style === 'fire' || style === 'nuke' ? (pack ? tintOf('#ff9a3c', color, 0.3) : '#ff9a3c') : style === 'acid' ? '#8dff3a' : style === 'water' ? '#4fb8ff' : color
-    const load = this.ps.length + this.blasts.length * 25
+    const load = (this.ps.length + this.blasts.length * 25) / platform.effects
     const busy = load > 1000 ? 0.3 : load > 550 ? 0.55 : 1
     const count = (n: number) => Math.max(1, Math.round(n * busy))
     const grounded = this.nearGround(x, y, R)

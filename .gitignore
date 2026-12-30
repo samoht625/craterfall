@@ -3,3 +3,7 @@ dist/
 .env
 *.log
 .smoke/
+ios/Game/
+ios/build/
+xcuserdata/
+.DS_Store

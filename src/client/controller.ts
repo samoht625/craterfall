@@ -3,6 +3,7 @@ import { finishTurn, moveTank, restore, stateHash, validateShot, type GameState,
 import { Rng, clamp, normAngle } from '../shared/math'
 import { ShotSim } from '../shared/sim'
 import { audio } from './audio'
+import { isPaused, platform } from './platform'
 
 export interface OnlineLink {
   seat: 0 | 1
@@ -95,6 +96,7 @@ export class MatchController {
     this.aiTimer = window.setTimeout(() => {
       this.aiTimer = null
       if (!this.isCpuTurn || this.state.over || this.sim) return
+      if (isPaused()) return this.scheduleCpu()
       let shot: ShotInput
       try {
         shot = aiShot(this.state, this.cpuLevel!, this.rng)
@@ -108,6 +110,7 @@ export class MatchController {
       this.changed()
       this.aiTimer = window.setTimeout(() => {
         this.aiTimer = null
+        if (isPaused()) return this.scheduleCpu()
         if (this.isCpuTurn && !this.state.over && !this.sim) this.start(shot)
       }, 600)
     }, 500)
@@ -138,8 +141,11 @@ export class MatchController {
 
   setAim(angle: number, power: number) {
     if (!this.canAct) return
-    this.angle = normAngle(angle)
-    this.power = clamp(Math.round(power), 0, 100)
+    const a = normAngle(angle)
+    const p = clamp(Math.round(power), 0, 100)
+    if (a !== this.angle || p !== this.power) platform.haptic('tick')
+    this.angle = a
+    this.power = p
     this.aimChanged()
     this.syncAim()
   }
@@ -192,6 +198,7 @@ export class MatchController {
   }
 
   flash(msg: string) {
+    platform.haptic('warn')
     this.notice = msg
     this.changed()
     setTimeout(() => {

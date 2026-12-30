@@ -4,6 +4,7 @@ import { weaponInfo } from '../shared/weaponinfo'
 import { weapon } from '../shared/weapons'
 import { iconColor } from './armory'
 import { Icon } from './icons'
+import { platform } from './platform'
 import { CategoryPill, PackTag } from './ui'
 import { viewport } from './viewport'
 import { WeaponIcon } from './WeaponIcon'
@@ -33,7 +34,7 @@ const subscribeTouch = (fn: () => void) => {
   return () => m.removeEventListener('change', fn)
 }
 /** Whether the primary pointer is a finger. */
-export const useTouch = () => useSyncExternalStore(subscribeTouch, () => matchMedia(TOUCH).matches)
+export const useTouch = () => useSyncExternalStore(subscribeTouch, () => platform.native || matchMedia(TOUCH).matches)
 
 /** Props that show the weapon card while a mouse hovers the element. */
 export function weaponCard(id: string | undefined, above = false) {
@@ -201,7 +202,7 @@ export function WeaponCardHost() {
     }
     const focus = (e: FocusEvent) => {
       const el = anchorOf(e.target)
-      if (el && e.target instanceof Element && e.target.matches(':focus-visible') && !matchMedia(TOUCH).matches) show(el)
+      if (el && e.target instanceof Element && e.target.matches(':focus-visible') && !platform.native && !matchMedia(TOUCH).matches) show(el)
     }
     const blur = (e: FocusEvent) => {
       if (open && !open.pinned && anchorOf(e.target) === open.anchor && hover !== open.anchor) set(null)

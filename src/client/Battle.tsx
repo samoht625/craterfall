@@ -6,6 +6,8 @@ import { iconColor } from './armory'
 import type { MatchController } from './controller'
 import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
+import { Pacer } from './pacing'
+import { isPaused, platform } from './platform'
 import { PowerControl } from './PowerControl'
 import { Renderer, TEAM, type View } from './renderer'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
@@ -218,10 +220,22 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     }
     const aim = { angle: 0, power: 0 }
     const view: View = { state: ctl.state, sim: null, aim, showArc: false }
+    const pacer = platform.adaptive ? new Pacer() : null
+    let drawn = -Infinity
     const loop = (now: number) => {
       // Queue the next frame first so one failed frame cannot freeze the match.
       raf = requestAnimationFrame(loop)
       const step = 1000 / 60
+      if (isPaused()) {
+        last = now
+        return
+      }
+      if (pacer) {
+        // Effects advance once per frame, so faster displays are held to 60 fps.
+        if (now - drawn < step - 3) return
+        drawn = now - drawn > step * 2 ? now : drawn + step
+        if (pacer.frame(now - last, !!ctl.sim || dragging.current)) fit()
+      }
       const dt = now > last ? Math.min(now - last, 100) : 0
       last = now
       acc = Math.min(acc + dt, 100)

@@ -3,6 +3,7 @@ import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot } from '../shared/
 import { dirOf } from '../shared/math'
 import { GRAVITY, launchSpeed } from '../shared/sim'
 import { BIOME_IDS, type BiomeId } from './gfx/biome'
+import { isPaused } from './platform'
 import { Renderer, TEAM } from './renderer'
 import { onViewport } from './viewport'
 
@@ -47,6 +48,10 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
     const ctx = cv.getContext('2d')!
     const loop = (now: number) => {
       if (!reduce) raf = requestAnimationFrame(loop)
+      if (isPaused()) {
+        last = now
+        return
+      }
       // The scenery runs at 60 Hz; faster displays would only repaint it twice as often.
       if (now - drawn < step - 2) return
       const dt = Math.min(Math.max(0, now - last), 100)

@@ -1,0 +1,464 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0B0EA183C9D077DCAD3EC64B /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57D0A4D45FB7B049419529A5 /* Haptics.swift */; };
+		0E782FCD9ED1884EC0AEDE93 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B290F25B172A08F203AA8F79 /* AppDelegate.swift */; };
+		18714399CCD177C7E6F28CED /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE773518148265078571D62 /* GameStore.swift */; };
+		1EC4111D096650F6163BC2BC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3570A2A53F9BE889828AF5D9 /* Assets.xcassets */; };
+		3F65B18FF35B95557BC8A2BA /* GameBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65DDD46E5BD0378B1B168800 /* GameBundleTests.swift */; };
+		6579114EB90C7ECEE2287E9D /* GameBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62719CB77AA324196C3B7290 /* GameBundle.swift */; };
+		A9950365BAEF7B18EC524976 /* GameViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94FE9F72207EEB2275AB750A /* GameViewController.swift */; };
+		B2D9754BFF26B7DC523B4461 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 16AC9459D66CEB22C96E2133 /* PrivacyInfo.xcprivacy */; };
+		D8DF2F275A3D8C5BCC7C6B09 /* Game in Resources */ = {isa = PBXBuildFile; fileRef = 643E27F78B811CD38CDDA740 /* Game */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		49DD973EDF9C4BA6D051FF33 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 293B2F6D3CB1706D8689A8C8 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3BF39797FBB42ED094B39DA0;
+			remoteInfo = PocketTanks;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0AE773518148265078571D62 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
+		16AC9459D66CEB22C96E2133 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		3570A2A53F9BE889828AF5D9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		57D0A4D45FB7B049419529A5 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		62719CB77AA324196C3B7290 /* GameBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBundle.swift; sourceTree = "<group>"; };
+		643E27F78B811CD38CDDA740 /* Game */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Game; sourceTree = SOURCE_ROOT; };
+		65DDD46E5BD0378B1B168800 /* GameBundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBundleTests.swift; sourceTree = "<group>"; };
+		768E7E00D1909CF33DE76786 /* PocketTanks.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PocketTanks.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		88823E5DA94E8E6604BA378F /* PocketTanksTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PocketTanksTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		94FE9F72207EEB2275AB750A /* GameViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViewController.swift; sourceTree = "<group>"; };
+		B290F25B172A08F203AA8F79 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		C8119B982669CCA90203A880 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		70C83F5065BC50B78BF9FCA5 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C8119B982669CCA90203A880 /* App.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		B2A23AC7EECAEBE9DDB97BA7 = {
+			isa = PBXGroup;
+			children = (
+				643E27F78B811CD38CDDA740 /* Game */,
+				70C83F5065BC50B78BF9FCA5 /* Config */,
+				D2CDB59595606E41A7AE77A6 /* PocketTanks */,
+				F06B8B14D4B5906F9086FD0B /* PocketTanksTests */,
+				E2E0E2EA21874783243F9F50 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D2CDB59595606E41A7AE77A6 /* PocketTanks */ = {
+			isa = PBXGroup;
+			children = (
+				B290F25B172A08F203AA8F79 /* AppDelegate.swift */,
+				3570A2A53F9BE889828AF5D9 /* Assets.xcassets */,
+				62719CB77AA324196C3B7290 /* GameBundle.swift */,
+				0AE773518148265078571D62 /* GameStore.swift */,
+				94FE9F72207EEB2275AB750A /* GameViewController.swift */,
+				57D0A4D45FB7B049419529A5 /* Haptics.swift */,
+				16AC9459D66CEB22C96E2133 /* PrivacyInfo.xcprivacy */,
+			);
+			path = PocketTanks;
+			sourceTree = "<group>";
+		};
+		E2E0E2EA21874783243F9F50 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				768E7E00D1909CF33DE76786 /* PocketTanks.app */,
+				88823E5DA94E8E6604BA378F /* PocketTanksTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F06B8B14D4B5906F9086FD0B /* PocketTanksTests */ = {
+			isa = PBXGroup;
+			children = (
+				65DDD46E5BD0378B1B168800 /* GameBundleTests.swift */,
+			);
+			path = PocketTanksTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3BF39797FBB42ED094B39DA0 /* PocketTanks */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 962354B566143517E753FE7A /* Build configuration list for PBXNativeTarget "PocketTanks" */;
+			buildPhases = (
+				D98786EE18CBB9C231966EF8 /* Sources */,
+				D96EB0781D491CFEC4AEFA7E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PocketTanks;
+			packageProductDependencies = (
+			);
+			productName = PocketTanks;
+			productReference = 768E7E00D1909CF33DE76786 /* PocketTanks.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9881B7BEBC39AF85C301DF01 /* PocketTanksTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EF7D5E95FA412DA6FADDB188 /* Build configuration list for PBXNativeTarget "PocketTanksTests" */;
+			buildPhases = (
+				B43152C52CAFC164B0717D23 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				28CE53756BC28A89A1CE4B3C /* PBXTargetDependency */,
+			);
+			name = PocketTanksTests;
+			packageProductDependencies = (
+			);
+			productName = PocketTanksTests;
+			productReference = 88823E5DA94E8E6604BA378F /* PocketTanksTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		293B2F6D3CB1706D8689A8C8 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					3BF39797FBB42ED094B39DA0 = {
+						DevelopmentTeam = 9LTM5ZDPNS;
+						ProvisioningStyle = Automatic;
+					};
+					9881B7BEBC39AF85C301DF01 = {
+						DevelopmentTeam = 9LTM5ZDPNS;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = AB5C816152BFBB321C7A6F66 /* Build configuration list for PBXProject "PocketTanks" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = B2A23AC7EECAEBE9DDB97BA7;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E2E0E2EA21874783243F9F50 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				3BF39797FBB42ED094B39DA0 /* PocketTanks */,
+				9881B7BEBC39AF85C301DF01 /* PocketTanksTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D96EB0781D491CFEC4AEFA7E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1EC4111D096650F6163BC2BC /* Assets.xcassets in Resources */,
+				D8DF2F275A3D8C5BCC7C6B09 /* Game in Resources */,
+				B2D9754BFF26B7DC523B4461 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B43152C52CAFC164B0717D23 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3F65B18FF35B95557BC8A2BA /* GameBundleTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D98786EE18CBB9C231966EF8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0E782FCD9ED1884EC0AEDE93 /* AppDelegate.swift in Sources */,
+				6579114EB90C7ECEE2287E9D /* GameBundle.swift in Sources */,
+				18714399CCD177C7E6F28CED /* GameStore.swift in Sources */,
+				A9950365BAEF7B18EC524976 /* GameViewController.swift in Sources */,
+				0B0EA183C9D077DCAD3EC64B /* Haptics.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		28CE53756BC28A89A1CE4B3C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3BF39797FBB42ED094B39DA0 /* PocketTanks */;
+			targetProxy = 49DD973EDF9C4BA6D051FF33 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		25FC8A0F510DC76E33D07D2A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID).tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PocketTanks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PocketTanks";
+			};
+			name = Release;
+		};
+		60E1101AF490559B6EE41B7B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C8119B982669CCA90203A880 /* App.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_LANGUAGE = en;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		79F09DF21C78FD3736C02791 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID).tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PocketTanks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PocketTanks";
+			};
+			name = Debug;
+		};
+		C89E7E7043ADECFA59949A4F /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C8119B982669CCA90203A880 /* App.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_LANGUAGE = en;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D9F6C1EBEE468235FD78F8B2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PocketTanks/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID)";
+				PRODUCT_NAME = PocketTanks;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FE6BDBFD62407248D11DBF05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PocketTanks/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID)";
+				PRODUCT_NAME = PocketTanks;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		962354B566143517E753FE7A /* Build configuration list for PBXNativeTarget "PocketTanks" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FE6BDBFD62407248D11DBF05 /* Debug */,
+				D9F6C1EBEE468235FD78F8B2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AB5C816152BFBB321C7A6F66 /* Build configuration list for PBXProject "PocketTanks" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				60E1101AF490559B6EE41B7B /* Debug */,
+				C89E7E7043ADECFA59949A4F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EF7D5E95FA412DA6FADDB188 /* Build configuration list for PBXNativeTarget "PocketTanksTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				79F09DF21C78FD3736C02791 /* Debug */,
+				25FC8A0F510DC76E33D07D2A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 293B2F6D3CB1706D8689A8C8 /* Project object */;
+}

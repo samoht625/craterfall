@@ -1,20 +1,41 @@
 import type { SoundName } from '../shared/sim'
+import { isPaused, onPause, platform, type Haptic } from './platform'
 
 type Sfx = SoundName | 'click' | 'move' | 'win' | 'score'
+
+const FEEL: Partial<Record<Sfx, Haptic>> = {
+  click: 'tap',
+  zap: 'boom',
+  rumble: 'boom',
+  move: 'select',
+  win: 'win',
+}
 
 class Audio {
   private ctx: AudioContext | null = null
   private out: GainNode | null = null
   private noise: AudioBuffer | null = null
   private last = new Map<string, number>()
-  muted = localStorage.getItem('pt-muted') === '1'
+  muted = platform.store.get('pt-muted') === '1'
+
+  constructor() {
+    onPause((p) => {
+      if (!this.ctx) return
+      if (p) void this.ctx.suspend().catch(() => {})
+      else this.unlock()
+    })
+  }
 
   setMuted(m: boolean) {
     this.muted = m
-    localStorage.setItem('pt-muted', m ? '1' : '0')
+    platform.store.set('pt-muted', m ? '1' : '0')
+    if (!m && platform.native) this.unlock()
   }
 
   unlock() {
+    if (isPaused()) return
+    // The iOS app opens its audio output only once sound is wanted.
+    if (platform.native && this.muted && !this.ctx) return
     if (!this.ctx) {
       const AC = window.AudioContext
       if (!AC) return
@@ -28,7 +49,10 @@ class Audio {
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
       this.noise = buf
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    if (platform.native) {
+      // iOS reports 'interrupted' after a call or another app takes the audio session.
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => {})
+    } else if (this.ctx.state === 'suspended') void this.ctx.resume()
   }
 
   private ready(key: string, gap = 0.03) {
@@ -72,6 +96,7 @@ class Audio {
   }
 
   explode(r: number) {
+    platform.haptic('boom', r / 60)
     if (!this.ready('boom', 0.05)) return
     const k = Math.min(1, r / 60)
     this.hiss('lowpass', 2400, 80, 0.25 + k * 0.9, 0.25 + k * 0.5)
@@ -79,6 +104,8 @@ class Audio {
   }
 
   play(name: Sfx) {
+    const feel = FEEL[name]
+    if (feel) platform.haptic(feel)
     if (!this.ready(name, name === 'tommy' ? 0.04 : 0.03)) return
     switch (name) {
       case 'cannon':

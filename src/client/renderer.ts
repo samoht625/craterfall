@@ -13,6 +13,7 @@ import { Layers } from './gfx/layers'
 import { SkyLayer, type Cam } from './gfx/sky'
 import { TankCache, visualPivot, type TankPose } from './gfx/tank'
 import { TerrainLayer } from './gfx/terrain'
+import { platform } from './platform'
 
 export { TEAM }
 
@@ -158,7 +159,7 @@ export class Renderer {
     this.insetBottom = clamp(finite(bottom, 0), 0, ch / 2)
     this.insetLeft = clamp(finite(left, 0), 0, cw / 4)
     this.insetRight = clamp(finite(right, 0), 0, cw / 4)
-    this.dpr = densityFor(this.cw, this.ch, this.ambient ? 2 : 3)
+    this.dpr = densityFor(this.cw, this.ch, Math.min(this.ambient ? 2 : 3, platform.densityCap))
     const bw = Math.max(1, Math.round(this.cw * this.dpr))
     const bh = Math.max(1, Math.round(this.ch * this.dpr))
     if (this.canvas.width !== bw) this.canvas.width = bw
@@ -209,6 +210,7 @@ export class Renderer {
       if (e.type === 'fire') {
         this.lastImpact = null
         this.launch = { x: e.x, y: e.y }
+        if (!this.ambient) platform.haptic('fire')
       } else if (e.type === 'explode') {
         // Blasts at the barrel are part of the launch, not an impact.
         const atBarrel = Math.hypot(e.x - this.launch.x, e.y - this.launch.y) < 60
@@ -220,7 +222,10 @@ export class Renderer {
         }
       } else if (e.type === 'score') {
         if (Number.isFinite(e.x) && Number.isFinite(e.y)) this.lastImpact = { x: e.x, y: e.y, t: this.time }
-        if (e.points > 0) audio.play('score')
+        if (e.points > 0) {
+          audio.play('score')
+          if (!this.ambient) platform.haptic('hit')
+        } else if (!this.ambient) platform.haptic('hurt')
       } else if (e.type === 'sound' && !this.ambient && (e.name === 'tommy' || this.time - this.lastSfx >= 2)) {
         audio.play(e.name)
         this.lastSfx = this.time
