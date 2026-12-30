@@ -172,7 +172,7 @@ function Online({ session, onExit }: { session: OnlineSession; onExit: () => voi
                 <Icon name={copied ? 'check' : 'link'} size={16} /> {copied ? 'Copied' : 'Copy Link'}
               </button>
               {'share' in navigator && (
-                <button className="btn btn-ghost px-3!" aria-label="Share invite link" onClick={() => navigator.share({ title: 'Pocket Tanks', url: link }).catch(() => {})}>
+                <button className="btn btn-ghost px-3!" aria-label="Share invite link" onClick={() => navigator.share({ title: 'Craterfall', url: link }).catch(() => {})}>
                   <Icon name="share" size={16} />
                 </button>
               )}
@@ -247,6 +247,6 @@ export const onlineMode: OnlineMode = {
   open: (name, target) => new OnlineSession(name, target),
   resume: () => {
     const code = cleanCode(new URLSearchParams(location.search).get('room') ?? '')
-    return code.length === 4 ? new OnlineSession(platform.store.get('pt-name') ?? '', { code }) : null
+    return code.length === 4 ? new OnlineSession(platform.store.get('craterfall-name') ?? '', { code }) : null
   },
 }

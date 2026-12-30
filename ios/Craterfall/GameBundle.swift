@@ -3,7 +3,7 @@ import WebKit
 
 /// Serves the bundled game from the app itself, so it runs fully offline.
 final class GameBundle: NSObject, WKURLSchemeHandler {
-    static let scheme = "pockettanks"
+    static let scheme = "craterfall"
     static let start = URL(string: "\(scheme)://app/ios.html")!
 
     let root: URL

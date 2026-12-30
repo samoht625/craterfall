@@ -1,16 +1,16 @@
 [Unit]
-Description=Pocket Tanks (pocket-tanks.tido.site)
+Description=Craterfall (craterfall.tido.site)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/www/pocket-tanks
+WorkingDirectory=%h/www/craterfall
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=4140
 # Optional overrides, e.g. UMAMI_SCRIPT_URL and UMAMI_WEBSITE_ID.
-EnvironmentFile=-%h/www/pocket-tanks/.env
+EnvironmentFile=-%h/www/craterfall/.env
 ExecStart=/usr/bin/env node dist/server.mjs
 Restart=on-failure
 RestartSec=3

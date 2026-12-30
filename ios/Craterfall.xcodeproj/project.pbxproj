@@ -24,7 +24,7 @@
 			containerPortal = 293B2F6D3CB1706D8689A8C8 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 3BF39797FBB42ED094B39DA0;
-			remoteInfo = PocketTanks;
+			remoteInfo = Craterfall;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -36,8 +36,8 @@
 		62719CB77AA324196C3B7290 /* GameBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBundle.swift; sourceTree = "<group>"; };
 		643E27F78B811CD38CDDA740 /* Game */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Game; sourceTree = SOURCE_ROOT; };
 		65DDD46E5BD0378B1B168800 /* GameBundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameBundleTests.swift; sourceTree = "<group>"; };
-		768E7E00D1909CF33DE76786 /* PocketTanks.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PocketTanks.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		88823E5DA94E8E6604BA378F /* PocketTanksTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PocketTanksTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		768E7E00D1909CF33DE76786 /* Craterfall.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Craterfall.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		88823E5DA94E8E6604BA378F /* CraterfallTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CraterfallTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		94FE9F72207EEB2275AB750A /* GameViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViewController.swift; sourceTree = "<group>"; };
 		B290F25B172A08F203AA8F79 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		C8119B982669CCA90203A880 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
@@ -57,13 +57,13 @@
 			children = (
 				643E27F78B811CD38CDDA740 /* Game */,
 				70C83F5065BC50B78BF9FCA5 /* Config */,
-				D2CDB59595606E41A7AE77A6 /* PocketTanks */,
-				F06B8B14D4B5906F9086FD0B /* PocketTanksTests */,
+				D2CDB59595606E41A7AE77A6 /* Craterfall */,
+				F06B8B14D4B5906F9086FD0B /* CraterfallTests */,
 				E2E0E2EA21874783243F9F50 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		D2CDB59595606E41A7AE77A6 /* PocketTanks */ = {
+		D2CDB59595606E41A7AE77A6 /* Craterfall */ = {
 			isa = PBXGroup;
 			children = (
 				B290F25B172A08F203AA8F79 /* AppDelegate.swift */,
@@ -74,32 +74,32 @@
 				57D0A4D45FB7B049419529A5 /* Haptics.swift */,
 				16AC9459D66CEB22C96E2133 /* PrivacyInfo.xcprivacy */,
 			);
-			path = PocketTanks;
+			path = Craterfall;
 			sourceTree = "<group>";
 		};
 		E2E0E2EA21874783243F9F50 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				768E7E00D1909CF33DE76786 /* PocketTanks.app */,
-				88823E5DA94E8E6604BA378F /* PocketTanksTests.xctest */,
+				768E7E00D1909CF33DE76786 /* Craterfall.app */,
+				88823E5DA94E8E6604BA378F /* CraterfallTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		F06B8B14D4B5906F9086FD0B /* PocketTanksTests */ = {
+		F06B8B14D4B5906F9086FD0B /* CraterfallTests */ = {
 			isa = PBXGroup;
 			children = (
 				65DDD46E5BD0378B1B168800 /* GameBundleTests.swift */,
 			);
-			path = PocketTanksTests;
+			path = CraterfallTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		3BF39797FBB42ED094B39DA0 /* PocketTanks */ = {
+		3BF39797FBB42ED094B39DA0 /* Craterfall */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 962354B566143517E753FE7A /* Build configuration list for PBXNativeTarget "PocketTanks" */;
+			buildConfigurationList = 962354B566143517E753FE7A /* Build configuration list for PBXNativeTarget "Craterfall" */;
 			buildPhases = (
 				D98786EE18CBB9C231966EF8 /* Sources */,
 				D96EB0781D491CFEC4AEFA7E /* Resources */,
@@ -108,16 +108,16 @@
 			);
 			dependencies = (
 			);
-			name = PocketTanks;
+			name = Craterfall;
 			packageProductDependencies = (
 			);
-			productName = PocketTanks;
-			productReference = 768E7E00D1909CF33DE76786 /* PocketTanks.app */;
+			productName = Craterfall;
+			productReference = 768E7E00D1909CF33DE76786 /* Craterfall.app */;
 			productType = "com.apple.product-type.application";
 		};
-		9881B7BEBC39AF85C301DF01 /* PocketTanksTests */ = {
+		9881B7BEBC39AF85C301DF01 /* CraterfallTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = EF7D5E95FA412DA6FADDB188 /* Build configuration list for PBXNativeTarget "PocketTanksTests" */;
+			buildConfigurationList = EF7D5E95FA412DA6FADDB188 /* Build configuration list for PBXNativeTarget "CraterfallTests" */;
 			buildPhases = (
 				B43152C52CAFC164B0717D23 /* Sources */,
 			);
@@ -126,11 +126,11 @@
 			dependencies = (
 				28CE53756BC28A89A1CE4B3C /* PBXTargetDependency */,
 			);
-			name = PocketTanksTests;
+			name = CraterfallTests;
 			packageProductDependencies = (
 			);
-			productName = PocketTanksTests;
-			productReference = 88823E5DA94E8E6604BA378F /* PocketTanksTests.xctest */;
+			productName = CraterfallTests;
+			productReference = 88823E5DA94E8E6604BA378F /* CraterfallTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
@@ -152,7 +152,7 @@
 					};
 				};
 			};
-			buildConfigurationList = AB5C816152BFBB321C7A6F66 /* Build configuration list for PBXProject "PocketTanks" */;
+			buildConfigurationList = AB5C816152BFBB321C7A6F66 /* Build configuration list for PBXProject "Craterfall" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -166,8 +166,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				3BF39797FBB42ED094B39DA0 /* PocketTanks */,
-				9881B7BEBC39AF85C301DF01 /* PocketTanksTests */,
+				3BF39797FBB42ED094B39DA0 /* Craterfall */,
+				9881B7BEBC39AF85C301DF01 /* CraterfallTests */,
 			);
 		};
 /* End PBXProject section */
@@ -211,7 +211,7 @@
 /* Begin PBXTargetDependency section */
 		28CE53756BC28A89A1CE4B3C /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 3BF39797FBB42ED094B39DA0 /* PocketTanks */;
+			target = 3BF39797FBB42ED094B39DA0 /* Craterfall */;
 			targetProxy = 49DD973EDF9C4BA6D051FF33 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -228,10 +228,10 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID).tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CRATERFALL_BUNDLE_ID).tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PocketTanks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PocketTanks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Craterfall.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Craterfall";
 			};
 			name = Release;
 		};
@@ -317,10 +317,10 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID).tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CRATERFALL_BUNDLE_ID).tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PocketTanks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PocketTanks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Craterfall.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Craterfall";
 			};
 			name = Debug;
 		};
@@ -395,14 +395,14 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = PocketTanks/Info.plist;
+				INFOPLIST_FILE = Craterfall/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID)";
-				PRODUCT_NAME = PocketTanks;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CRATERFALL_BUNDLE_ID)";
+				PRODUCT_NAME = Craterfall;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -415,14 +415,14 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = PocketTanks/Info.plist;
+				INFOPLIST_FILE = Craterfall/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(POCKET_TANKS_BUNDLE_ID)";
-				PRODUCT_NAME = PocketTanks;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CRATERFALL_BUNDLE_ID)";
+				PRODUCT_NAME = Craterfall;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -431,7 +431,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		962354B566143517E753FE7A /* Build configuration list for PBXNativeTarget "PocketTanks" */ = {
+		962354B566143517E753FE7A /* Build configuration list for PBXNativeTarget "Craterfall" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				FE6BDBFD62407248D11DBF05 /* Debug */,
@@ -440,7 +440,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		AB5C816152BFBB321C7A6F66 /* Build configuration list for PBXProject "PocketTanks" */ = {
+		AB5C816152BFBB321C7A6F66 /* Build configuration list for PBXProject "Craterfall" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				60E1101AF490559B6EE41B7B /* Debug */,
@@ -449,7 +449,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		EF7D5E95FA412DA6FADDB188 /* Build configuration list for PBXNativeTarget "PocketTanksTests" */ = {
+		EF7D5E95FA412DA6FADDB188 /* Build configuration list for PBXNativeTarget "CraterfallTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				79F09DF21C78FD3736C02791 /* Debug */,

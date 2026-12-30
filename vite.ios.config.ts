@@ -8,7 +8,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
 /** Ships the font license and refuses to bundle online play. */
 const offline: Plugin = {
-  name: 'pocket-tanks-offline',
+  name: 'craterfall-offline',
   generateBundle(_, bundle) {
     for (const chunk of Object.values(bundle)) {
       if (chunk.type !== 'chunk') continue

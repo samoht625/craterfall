@@ -1,6 +1,6 @@
 import type { PackSource } from './index'
 
-/** Expansion packs of the PC Collector's Edition. A trailing ~ marks approximate behavior. */
+/** Classic expansion packs. */
 export const CLASSIC: PackSource[] = [
   ['Deluxe', '#f6b24a', 'fire', `
 Potholes :: A spray of twenty-one rounds that pocks the ground. :: n=21 jit=5 gap=1 look=bullet size=2.2|b(11,6,0.4)
@@ -22,7 +22,7 @@ Color Bomb :: A rainbow bomb that sprays bouncing colors from midair. :: air=90|
 Mud Pie :: A thick, wide pie of mud to bury the enemy. :: bead|build(mound,80,40),build(ball,40) :: #9a6b3f/dirt
 Pin Cushion :: Explodes near a tank and shoots long crackling needles. :: spike prox=80|b(26,40),rays(12,8,110,3),burst(seek,5,4,3,{spike home=100|b(10,10)})
 Cannon Ball :: Heavy iron ball that rolls and bounces. 100 points on a direct hit. :: ball size=5 b=12 spring=0.75 fuse=360 direct|hit(22,100,2) :: #8a93a6
-Wacky Tank~ :: A large blast with an unpredictable extra kick. :: b(48,40,2),shove(random,70,5) :: #c084fc/firework
+Wacky Tank :: A large blast with an unpredictable extra kick. :: b(48,40,2),shove(random,70,5) :: #c084fc/firework
 Glue Bomb :: Splashes sticky glue that holds tanks and shells in place. :: bead|flow(goo,22,0,100,2.5,glue),stick :: #d9f99d
 Fire Bolt :: A long, fast stream of fire. :: n=16 gap=2 jit=1.5 look=fire g=0.5 v=1.3|flow(fire,2,2,100,1) :: #ff7a2a
 Boomerang :: Lands and races back toward its target. :: blade roll=back t=180|b(40,40)
@@ -60,7 +60,7 @@ Carpet Bomb :: Eleven bombs laid out in a line. :: n=11 rng=0.02 gap=2 look=bomb
 `],
   ['Flamethrower', '#ff6a2a', 'fire', `
 Flamethrower :: Hurls a torrent of fire from your barrel. :: n=18 gap=2 jit=3 look=fire size=3|flow(fire,2,3,110,1)
-Skimmer~ :: Skims across the ground, bouncing many times. :: blade b=10 spring=0.85 fuse=260|b(22,30) :: #7dd3fc
+Skimmer :: Skims across the ground, bouncing many times. :: blade b=10 spring=0.85 fuse=260|b(22,30) :: #7dd3fc
 Volcano :: Raises a volcano that erupts molten rock and ash. :: build(cone,50,50,tar),wait(12),flow(lava,24,4,170,3.5),hit(30,25),pel(20,2,120,rock)
 Pedestal :: Lifts your tank high on a tiered pedestal. :: self|lift(me,110) :: #c8a27a/dirt
 Fire Storm :: A burst of burning embers rains down. :: b(16,12),pel(40,3,160,fire)
@@ -69,9 +69,9 @@ Fire Storm :: A burst of burning embers rains down. :: b(16,12),pel(40,3,160,fir
 Meteor Shower :: Meteors streak down onto the marked area. :: star|strike(meteor,12,16,14,90)
 Roman Candle :: Six candle shots that each pop colorful bursts. :: n=6 gap=8 rng=0.015|hit(24,10),burst(up,2,3,0,{star size=2|hit(18,7)}) :: #f472b6/firework
 Flying Digger :: Flies ahead and drills a tunnel where it lands. :: dig dt=70 dr=16|b(18,12) :: #b9875a/dirt
-Comet~ :: An icy comet that rebounds again and again. :: crystal b=8 spring=0.85 onb={b(8,6,0.3)}|b(16,22) :: #7dd3fc/ice
-Sunburn~ :: Burns with roaming orbs of sunlight. :: b(48,30),orbit(5,45,6,100)
-Riptide~ :: A surge of churning water and debris. :: flow(water,14,3,120,3),burst(up,8,3,0,{bead look=ice b=1|b(9,6)}) :: #38bdf8/water
+Comet :: An icy comet that rebounds again and again. :: crystal b=8 spring=0.85 onb={b(8,6,0.3)}|b(16,22) :: #7dd3fc/ice
+Sunburn :: Burns with roaming orbs of sunlight. :: b(48,30),orbit(5,45,6,100)
+Riptide :: A surge of churning water and debris. :: flow(water,14,3,120,3),burst(up,8,3,0,{bead look=ice b=1|b(9,6)}) :: #38bdf8/water
 Buzzsaw :: Spinning saw that cuts with every bounce. :: saw b=7 onb={b(15,14,0.6)}|b(18,20) :: #cbd5e1/plasma
 Static Ball :: A crackling ball that keeps zapping as it bounces. :: look=zap b=8 onb={zap(70,9)}|b(16,20),zap(80,12,2) :: #93c5fd/electric
 Mystery Bombs :: Four surprise bombs of random effect. :: n=4 sp=3 cube|b(30,10),chaos(1) :: #c084fc/firework
@@ -101,7 +101,7 @@ Anvil :: Drops a crushing anvil that flattens the ground. :: anvil g=1.3 size=6|
 Flare :: Hangs in the air and sheds burning flares. :: air=50|hit(20,8),burst(down,3,1.5,10,{star g=0.6 home=120|b(22,22)}) :: #fb923c/fire
 Super Flare :: A brighter flare that sheds twice as many charges. :: air=100|hit(20,10),burst(rain,6,1,6,{star g=0.5|b(18,18)}) :: #f43f5e/firework
 Fracture :: Splits the ground open in jagged cracks. :: rock|cut(crack,6,120),chain(down,3,12,10,14,5) :: #d6a46b/dirt
-Claymore~ :: Sprays a cone of shrapnel forward. :: spike prox=40|burst(seek,16,7,0,{line fuse=14 look=bullet size=2|hit(10,6,0.4)}) :: #facc15/fire
+Claymore :: Sprays a cone of shrapnel forward. :: spike prox=40|burst(seek,16,7,0,{line fuse=14 look=bullet size=2|hit(10,6,0.4)}) :: #facc15/fire
 Phantom :: Ghosts drift through terrain to haunt the nearest tank. :: ghost prox=60|swarm(8,7,160,1) :: #e2e8f0/plasma
 Earth Mover :: Wipes away a gigantic section of the map. :: look=bomb size=6|b(150,0) :: #d97706/dirt
 Flak :: Fills the sky with a dense barrage of flak. :: n=30 gap=1 jit=6 line v=0.9 fuse=90 look=bullet size=2|burst(radial,2,3,0,{fuse=8 size=1.5|b(6,4,0.2)}) :: #fdba74/fire
@@ -131,7 +131,7 @@ Solar Flare :: A blazing stream of solar particles. :: n=40 gap=1 jit=6 line v=0
 Stinger :: A swarm of tiny stinging shots. :: n=30 gap=1 jit=5 spike size=2|b(9,4,0.2) :: #fde047/fire
 Mega Reaction :: A runaway chain of large explosions. :: chain(scatter,18,34,9,70,4),b(30,10) :: #f472b6/fire
 Ant Farm :: Releases tunneling ants that scurry toward tanks. :: prox=80|burst(down,10,2.5,0,{spike dig=seek dt=90 dr=3|hit(14,8)}),build(mound,30,20) :: #a16207/dirt
-Sonic Blast~ :: A rippling shockwave of sound through the earth. :: ring prox=40|rep(6,6,{flash(60,9,electric)}),chain(ring,8,8,0,40,1) :: #67e8f9/electric
+Sonic Blast :: A rippling shockwave of sound through the earth. :: ring prox=40|rep(6,6,{flash(60,9,electric)}),chain(ring,8,8,0,40,1) :: #67e8f9/electric
 Rockslide :: A tumbling cascade of heavy rocks. :: rock|burst(up,14,3,2,{rock b=3 roll=down t=50|hit(14,6,0.8)}),build(rubble,50) :: #a8a29e/dirt
 Lightning Rod :: Plants a rod that draws down a heavy bolt. :: spike|build(wall,6,40,metal),wait(25),strike(lightning,3,24,25,12),zap(80,10,3) :: #93c5fd/electric
 Star Dust :: Drifting, bouncing motes of starlight. :: star prox=80|orbit(8,30,2,80),burst(radial,12,2.5,0,{star b=10 g=0.3 fuse=120 size=2|b(8,4,0.2)}) :: #fde68a
@@ -140,7 +140,7 @@ Water Balloons :: Six balloons that splash a torrent of water. :: n=6 sp=1.5 gap
   ['Snowball', '#bae6fd', 'ice', `
 Snowballs :: Ten snowballs that roll downhill and splat. :: n=10 jit=3 gap=2 ball roll=down t=40|hit(16,15),build(ball,6,0,ice)
 Sledgehammer :: A crushing hammer blow that smashes a wide pit. :: hammer size=6|hammer(2,24,20),cut(bowl,50),hit(30,15) :: #94a3b8/dirt
-Collide-o-scope~ :: Eight homing prisms that careen off each other. :: n=8 sp=1 crystal b=10 home=150 fuse=200|b(12,8,0.4) :: #e879f9/firework
+Collide-o-scope :: Eight homing prisms that careen off each other. :: n=8 sp=1 crystal b=10 home=150 fuse=200|b(12,8,0.4) :: #e879f9/firework
 Neon Blast :: A neon flash that pulses outward. :: ring|b(25,10),rep(5,5,{flash(45,8)}) :: #22d3ee/plasma
 Island :: Carves a ring around a tank and leaves it on an island. :: ring|cut(island,40,14) :: #fbbf24/dirt
 `],
@@ -159,7 +159,7 @@ Tunnel :: Drills a long, narrow tunnel ahead of your tank. :: self|cut(tube,16,7
 Lava :: Spills a flood of searing lava. :: bead|hit(28,30),flow(lava,30,5,180,2.5) :: #ff4d1a
 Bouncy Ball :: Bounces and coats each landing with rubber. :: ball b=6 onb={build(ball,14,0,rubber),hit(16,8)}|b(24,30) :: #f472b6/firework
 Laser Strike :: A beam that keeps firing pulses into the target area. :: rep(10,6,{zap(80,6,1,laser)}) :: #f87171/plasma
-Whiplash~ :: Whips out a flurry of homing lashes. :: blade prox=120|burst(seek,12,5,2,{line blade home=200 pierce=6 fuse=60|b(8,6)}) :: #c084fc/plasma
+Whiplash :: Whips out a flurry of homing lashes. :: blade prox=120|burst(seek,12,5,2,{line blade home=200 pierce=6 fuse=60|b(8,6)}) :: #c084fc/plasma
 `],
   ['Fuzz', '#f9a8d4', 'plasma', `
 Fuzz Ball :: A fuzzy ball that sheds homing fuzz as it bounces. :: bubble b=8 onb={swarm(2,4,60)}|b(14,20)
@@ -171,7 +171,7 @@ Stun Gun :: A small, precise round with a big jolt. :: look=bullet direct|hit(16
   ['Tornado', '#94a3b8', 'plasma', `
 Tornado :: A wandering tornado hurls tanks into the sky. :: vortex|field(tornado,40,180,4)
 Thor's Hammer :: Hammers the target with lightning. :: hammer prox=80|b(22,40),strike(lightning,4,16,10,30) :: #93c5fd/electric
-Stampede~ :: Charges across the terrain, trampling as it goes. :: roll=fwd t=160 emit=10{hit(14,5,0.5)}|hit(20,25,2) :: #d6a46b/dirt
+Stampede :: Charges across the terrain, trampling as it goes. :: roll=fwd t=160 emit=10{hit(14,5,0.5)}|hit(20,25,2) :: #d6a46b/dirt
 Hot Coals :: Scatters a shower of glowing coals. :: n=20 gap=1 jit=8 rock size=2.4 b=2|flow(fire,1,5,140,1) :: #ff6a2a/fire
 Fizz Bombs :: Fifteen fizzing bombs that leave a toxic haze. :: n=10 gap=2 jit=6 bubble|hit(14,4),cloud(18,70,1,0.1) :: #a3e635/acid
 Graviton :: A massive gravity core that draws in orbiting motes. :: ring prox=80|b(50,70),swarm(16,4,100) :: #a78bfa
@@ -206,12 +206,12 @@ Cauldron :: A cauldron rises and boils over with acid. :: build(ball,25,0,tar),c
 Zipper :: Ten zipping shots that pass through cover. :: n=10 gap=3 line ghost look=bullet fuse=180|b(12,10,0.8) :: #fde047/plasma
 Bubble Wrap :: Encases the target in rubber bubbles. :: bubble|build(ring,30,0,rubber),build(rubble,40,0,rubber) :: #e0f2fe/plasma
 Chalk Dust :: Choking clouds of chalk dust. :: n=4 sp=2|b(8,10),cloud(35,110,2,0.4) :: #f1f5f9/dirt
-Mower~ :: A spinning mower shreds the ground around it. :: saw|b(20,10),field(grind,50,120,4),chain(scatter,16,6,3,40,3) :: #cbd5e1/plasma
-Trailblazer~ :: Blazes a trail of bouncing bursts. :: b=6 onb={burst(up,2,3,0,{b=3 size=2|b(7,5)})}|b(16,15) :: #fb923c/fire
+Mower :: A spinning mower shreds the ground around it. :: saw|b(20,10),field(grind,50,120,4),chain(scatter,16,6,3,40,3) :: #cbd5e1/plasma
+Trailblazer :: Blazes a trail of bouncing bursts. :: b=6 onb={burst(up,2,3,0,{b=3 size=2|b(7,5)})}|b(16,15) :: #fb923c/fire
 Bulldozer :: Levels the terrain in front of your tank. :: self|cut(strip,10,500) :: #facc15/dirt
 Lead Balloon :: Flies erratically and lands with a colossal blast. :: bubble size=6 wob=0.6 g=0.9 v=0.95|b(85,120,2) :: #64748b/nuke
 Dive Bomb :: Hovers over the target and dives repeatedly. :: air=90|burst(up,4,2,8,{look=missile home=250|b(16,18)}) :: #f87171/fire
-Toaster~ :: A widespread scorch that burns a huge area. :: flash(120,50,fire),chain(scatter,10,10,0,80,3) :: #fb923c/fire
+Toaster :: A widespread scorch that burns a huge area. :: flash(120,50,fire),chain(scatter,10,10,0,80,3) :: #fb923c/fire
 Time Bomb :: Bounces around, then detonates on a timer for big points. :: cube b=20 spring=0.6 fuse=200|b(42,80,1.5) :: #f43f5e/fire
 Burn Barrel :: Rolls downhill and bursts into flame. :: barrel roll=down t=150|b(35,30),flow(fire,12,4,120) :: #ff7a2a/fire
 Char :: A drizzle of scorching droplets. :: n=30 gap=1 jit=8 bead size=2|b(5,2,0.2),flow(fire,1,2,90,0.5) :: #f97316/fire
@@ -220,18 +220,18 @@ Char :: A drizzle of scorching droplets. :: n=30 gap=1 jit=8 bead size=2|b(5,2,0
 Pop Rocket :: Tunnels in and pops a tank high into the air. :: look=missile dig dt=40|shove(up,60,9,40)
 Sky Strike :: Calls a precise salvo down from the sky. :: strike(missile,5,20,28,15) :: #fbbf24
 Power Washer :: Blasts the area with a high-pressure jet. :: bead|b(18,40),rep(8,6,{flow(water,3,4,100,3),chain(scatter,2,5,2,30,1)}) :: #38bdf8/water
-Cheap Shot~ :: A sneaky point-blank strike. :: line look=bullet direct|hit(20,30,0.5) :: #94a3b8/tiny
-Blackout~ :: Smothers the area in darkness and debris. :: cloud(70,140,2,0),build(mound,50,20,tar) :: #1f2937/dirt
+Cheap Shot :: A sneaky point-blank strike. :: line look=bullet direct|hit(20,30,0.5) :: #94a3b8/tiny
+Blackout :: Smothers the area in darkness and debris. :: cloud(70,140,2,0),build(mound,50,20,tar) :: #1f2937/dirt
 `],
   ['Laser', '#ff4d6d', 'plasma', `
 Space Laser :: Summons a beam from orbit that sweeps the target area. :: strike(laser,12,12,8,50) :: #f87171
 Bunker Buster :: Drills through cover and levels what's underneath. :: look=missile dig=seek dt=60 dr=5|b(70,35,1.5) :: #f97316/fire
-Bushwhack~ :: Sprouts a thicket of lashing thorns. :: clover|chain(scatter,20,6,4,50,2),build(spike,50,30,leaf) :: #4ade80/dirt
+Bushwhack :: Sprouts a thicket of lashing thorns. :: clover|chain(scatter,20,6,4,50,2),build(spike,50,30,leaf) :: #4ade80/dirt
 Repeater :: Hammers the same spot with repeated downward strikes. :: rep(12,6,{strike(missile,1,12,9,6)}) :: #facc15/fire
 Puddle Jumper :: Leaps from puddle to puddle, splashing as it goes. :: bead b=5 onb={flow(water,4,4,90,1.5),hit(14,6)}|b(25,35) :: #38bdf8/water
 Elevator :: Raises the nearest tank up on a column of earth. :: build(tower,34,110) :: #c8a27a/dirt
 Breakout :: Blasts a path out and launches your tank across. :: self|cut(cone,40,220),jump(1.2) :: #fb923c/fire
-Orbiter~ :: An orbiting satellite zaps anyone below. :: saucer|orbit(4,60,6,120),zap(110,8,3) :: #93c5fd/electric
+Orbiter :: An orbiting satellite zaps anyone below. :: saucer|orbit(4,60,6,120),zap(110,8,3) :: #93c5fd/electric
 Bouncy Tunnel :: Carves a rubber-lined tunnel ahead. :: self|cut(tube,14,400),wait(2),me({build(coat,40,0,rubber)}) :: #f472b6
 Barrage :: Marks a spot for a homing missile barrage. :: hit(14,15),strike(missile,7,18,18,40) :: #fbbf24/fire
 Fire Hose :: Sprays a steady jet of water. :: rep(10,5,{flow(water,3,4,110,2)}) :: #4fb8ff/water
@@ -252,7 +252,7 @@ Bubble Blast :: Releases a swarm of drifting bubbles. :: bubble|burst(radial,16,
 Spectra Laser :: A prism hangs midair and fires rainbow lasers. :: crystal air=120|turret(laser,12,5,260,7,0) :: #ff6fd8/firework
 Leap Frog :: Your tank hops forward, zapping as it goes. :: self|jump(0.7,0,3),rep(6,15,{me({zap(120,6)})}) :: #4ade80/electric
 Cluster Bombs :: Seven cluster bombs that scatter homing bomblets. :: n=5 sp=2 look=bomb|b(20,8),burst(up,3,3,0,{home=100 size=2|b(8,6,0.2)})
-Showdown~ :: Raises cover and squares off both tanks. :: build(wall,14,60),foe({lift(foe,60)}),me({lift(me,60)}) :: #c8a27a/dirt
+Showdown :: Raises cover and squares off both tanks. :: build(wall,14,60),foe({lift(foe,60)}),me({lift(me,60)}) :: #c8a27a/dirt
 Corkscrew :: Corkscrews a narrow shaft into the ground. :: saw|hit(20,30),cut(shaft,16,110),wait(20),cut(spiral,25) :: #cbd5e1/dirt
 Booster Rocket :: Flies your tank to wherever the rocket lands. :: look=missile|leap(1),wait(60),me({land(40,30)})
 Hedge :: Grows a prickly hedge along the ground. :: clover|hit(15,15),build(forest,70,30,leaf),flow(mud,8,2,70,2,leaf) :: #22c55e/dirt
@@ -286,14 +286,14 @@ Laser Grenade :: A grenade that sprays lasers. :: ring b=1|hit(10,10),rays(8,8,1
 Gyrobots :: Four spinning robots that hunt tanks. :: n=4 sp=2 ring home=180 b=1|b(14,12)
 Badger :: Four badgers burrow through the ground. :: n=4 sp=2 dig=seek dt=80 dr=5|b(10,12),build(ball,5) :: #a16207/dirt
 Pot o' Gold :: Spills a shower of golden coins. :: cube|hit(14,20),pel(50,3,180,gold) :: #fbbf24/firework
-Crackdown~ :: Rains down a punishing cascade of strikes. :: chain(wave,14,8,5,10,3),strike(lightning,6,10,6,60) :: #a5b4fc/electric
+Crackdown :: Rains down a punishing cascade of strikes. :: chain(wave,14,8,5,10,3),strike(lightning,6,10,6,60) :: #a5b4fc/electric
 Glacier :: A crawling glacier of ice. :: crystal roll=fwd t=120 emit=8{build(ball,8,0,ice),hit(12,3,0.2)}|build(mound,60,30,ice),pel(20,2,120,glass) :: #bae6fd/ice
 Paddle Ball :: Bats a homing ball back and forth at the target. :: ball prox=80|tether(8,4),burst(seek,3,4,6,{line ball home=200 b=6 fuse=100|hit(16,10)}) :: #f472b6/firework
 Tidal Wave :: A huge wave sweeps across the land. :: bead|field(wave,50,120,3),flow(water,30,3,160,4) :: #38bdf8/water
 Pounder :: Pounds the ground with repeated strikes. :: hammer|hammer(8,14,12) :: #94a3b8/dirt
 Frostbite :: Frost creeps out in both directions. :: crystal|hit(20,10),chain(wave,12,6,3,14,4),flow(water,12,2,100,2,ice) :: #bae6fd/ice
 Explode-a-Tron :: A machine that sets off ever-bigger explosions. :: turret|chain(scatter,14,18,7,30,5),wait(75),b(32,15) :: #f97316/fire
-Excavator~ :: Digs out a large pit with a heavy blow. :: cut(bowl,60),hit(40,30,1.5) :: #facc15/dirt
+Excavator :: Digs out a large pit with a heavy blow. :: cut(bowl,60),hit(40,30,1.5) :: #facc15/dirt
 `],
   ['Plasma', '#c084fc', 'plasma', `
 Plasma Orb :: Encloses a tank in a crackling orb. :: build(ring,40,0,metal),wait(10),rep(4,10,{zap(60,12)})
@@ -304,8 +304,8 @@ Carbon Crawler :: Crawlers leave burning, sooty trails. :: roll=fwd t=140 emit=6
 `],
   ['Energy', '#22d3ee', 'electric', `
 Energy Spike :: Crawls along zapping anything it passes. :: spike roll=fwd t=140 emit=8{zap(70,4)}|zap(80,10,2)
-Laser Net~ :: Casts a net of crisscrossing lasers. :: rep(3,12,{rays(8,5,70,2)}),zap(80,6,3,laser) :: #f87171/plasma
-Tachyon Beam~ :: A burst of faster-than-light homing beams. :: ring prox=100|flash(30,10),swarm(10,6,100,1),zap(110,8,2,laser) :: #a78bfa/plasma
+Laser Net :: Casts a net of crisscrossing lasers. :: rep(3,12,{rays(8,5,70,2)}),zap(80,6,3,laser) :: #f87171/plasma
+Tachyon Beam :: A burst of faster-than-light homing beams. :: ring prox=100|flash(30,10),swarm(10,6,100,1),zap(110,8,2,laser) :: #a78bfa/plasma
 Fire Wall :: Raises a blazing wall of fire. :: rep(5,10,{flow(fire,4,5,100,2)}),wait(50),build(wall,12,80,tar) :: #ff7a2a/fire
 Freeze Ray :: Burying blasts of frost coat the target in ice. :: n=12 gap=2 line jit=2 crystal|hit(12,4,0.2),build(mound,20,10,ice) :: #bae6fd/ice
 Buzzbots :: Crawling robots release buzzing drones. :: saw roll=fwd t=100 emit=15{swarm(2,4,70,1)}|swarm(6,5,90) :: #facc15
@@ -316,7 +316,7 @@ Mirror Ball :: A disco ball that throws dazzling beams. :: ball|hit(24,25),rep(4
 Twist Rockets :: Spiraling homing rockets. :: n=7 gap=3 jit=6 look=missile home=180 wob=3|b(20,14) :: #fb7185/fire
 Black Forest :: Grows a dark, smoking forest. :: build(forest,80,80,tar),cloud(50,110,3,0.4) :: #57534e/dirt
 Rubber Paint :: Paints the ground with bouncy rubber. :: bead|hit(10,10),flow(paint,20,3,120,3,rubber) :: #f472b6/firework
-Yo-yo~ :: Swings out and snaps back for a hard hit. :: ring|b(18,10),wait(20),b(20,40,1.3) :: #f43f5e/plasma
+Yo-yo :: Swings out and snaps back for a hard hit. :: ring|b(18,10),wait(20),b(20,40,1.3) :: #f43f5e/plasma
 Cavern :: Hollows out an underground cavern. :: cut(cave,50,60),cut(shaft,10,40),hit(30,10) :: #b9875a/dirt
 `],
   ['Toy', '#f472b6', 'firework', `
@@ -328,7 +328,7 @@ Lollipop :: Plants a giant candy lollipop. :: b(16,12,0.5),pel(24,4,110,candy),w
 `],
   ['Cyclone', '#5eead4', 'plasma', `
 Cyclone :: A whirling cyclone that hunts down tanks. :: vortex|field(tornado,50,160,4),orbit(6,40,3,100)
-Slingshot~ :: Leaps forward and launches a heavy shot. :: line look=bomb|b(32,60)^jump(0.6) :: #fbbf24/fire
+Slingshot :: Leaps forward and launches a heavy shot. :: line look=bomb|b(32,60)^jump(0.6) :: #fbbf24/fire
 Hot Seat :: Sets the ground under a tank ablaze. :: hit(22,10),rep(5,12,{flow(fire,3,4,90,0.8)}),build(coat,30,0,tar) :: #ff7a2a/fire
 Rapids :: Rushing water cuts a channel through the land. :: bead|flow(water,24,3,160,4),chain(line,10,8,4,14,4) :: #38bdf8/water
 Slammer :: Slams the target from above. :: hammer|hammer(6,12,10) :: #94a3b8/dirt

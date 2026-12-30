@@ -1,7 +1,7 @@
 import type { BlastStyle } from '../sim'
 import type { Category, WeaponDef } from '../weapons'
+import { BONUS } from './bonus'
 import { CLASSIC } from './classic'
-import { MOBILE } from './mobile'
 import { parsePayload, parseSpec } from './parse'
 import type { Effect, Spec } from './spec'
 
@@ -9,10 +9,8 @@ export interface PackDef {
   id: string
   name: string
   color: string
-  era: 'classic' | 'mobile'
+  era: 'classic' | 'bonus'
   size: number
-  /** Weapons known to exist whose pack could not be confirmed. */
-  mixed?: boolean
 }
 
 /** [pack name, color, default blast style, rows of "Name :: description :: spec"] */
@@ -190,12 +188,10 @@ function add(src: PackSource, era: PackDef['era']) {
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean)
-  PACKS.push({ id, name: name === 'Mobile Mix' ? 'Mobile Expansions' : name, color, era, size: lines.length, mixed: name === 'Mobile Mix' || undefined })
+  PACKS.push({ id, name, color, era, size: lines.length })
   for (const line of lines) {
     const parts = line.split('::').map((p) => p.trim())
-    const [raw, desc, body, st] = parts
-    const approx = raw.endsWith('~')
-    const wname = approx ? raw.slice(0, -1) : raw
+    const [wname, desc, body, st] = parts
     const [colr, shapeStyle] = (st ?? '').split('/')
     const spec = parseSpec(body, (colr && !colr.startsWith('#') ? colr : shapeStyle || style) as BlastStyle)
     const f = spec.flight
@@ -219,10 +215,9 @@ function add(src: PackSource, era: PackDef['era']) {
       pack: id,
       cat: categoryFor(spec, dmg),
       spec,
-      approx: approx || undefined,
     })
   }
 }
 
 for (const p of CLASSIC) add(p, 'classic')
-for (const p of MOBILE) add(p, 'mobile')
+for (const p of BONUS) add(p, 'bonus')

@@ -596,37 +596,57 @@ input[type='range']:disabled {
 .title-brand {
   grid-area: brand;
 }
+/* The logo. One em is the cap height, and layouts switch it between one line and two. */
 .wordmark {
-  font-family: var(--font-head);
-  font-weight: 400;
-  text-transform: uppercase;
-  font-size: clamp(52px, 8vw, 92px);
-  line-height: 0.92;
-  letter-spacing: 0.01em;
-  transform: skewX(-7deg);
-  transform-origin: left bottom;
-  color: #f4f6fa;
-  text-shadow:
-    0 2px 0 #b8c0cc,
-    0 4px 0 #6c7584,
-    0 6px 0 #2b313c,
-    0 14px 30px rgba(0, 0, 0, 0.55);
+  --wm-w: var(--wm-line);
+  --wm-h: 1.09em;
+  --wm-x: var(--wm-join);
+  --wm-y: 0px;
+  --wm-flat: block;
+  --wm-tall: none;
+  --wm-mark: 1.9em;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  width: max-content;
+  font-size: clamp(34px, min(calc((var(--uw) - 200px) / 11.4), calc(var(--uh) * 0.06)), 48px);
+  line-height: 1;
 }
-.wordmark span,
-.wordmark em {
-  display: inline-block;
+.wordmark svg {
+  display: block;
+  flex: none;
+  max-width: none;
+  overflow: visible;
 }
-.wordmark span {
-  margin-right: 0.25em;
+.wm-mark {
+  width: var(--wm-mark);
+  height: var(--wm-mark);
+  filter: drop-shadow(0 0 0.4em rgba(255, 100, 40, 0.4));
 }
-.wordmark em {
-  font-style: normal;
-  color: #ff8a45;
-  text-shadow:
-    0 2px 0 #e0551f,
-    0 4px 0 #a3360f,
-    0 6px 0 #4a1705,
-    0 14px 34px rgba(255, 90, 30, 0.45);
+.wm-words {
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--wm-w);
+  height: var(--wm-h);
+  filter: drop-shadow(0 0.2em 0.3em rgba(0, 0, 0, 0.55));
+}
+.wm-word {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.wordmark .wm-fall,
+.wordmark .wm-fall-big {
+  left: var(--wm-x);
+  top: var(--wm-y);
+  filter: drop-shadow(0 0.15em 0.35em rgba(255, 90, 30, 0.4));
+}
+.wordmark .wm-fall {
+  display: var(--wm-flat);
+}
+.wordmark .wm-fall-big {
+  display: var(--wm-tall);
 }
 .brand-tag {
   display: inline-flex;
@@ -906,12 +926,14 @@ input.callsign:focus {
     padding: 16px 14px 24px;
   }
   .wordmark {
-    font-size: min(14vw, 60px);
-  }
-  .wordmark span,
-  .wordmark em {
-    display: block;
-    width: max-content;
+    --wm-w: var(--wm-stack);
+    --wm-h: var(--wm-stack-h);
+    --wm-x: 0px;
+    --wm-y: var(--wm-row);
+    --wm-flat: none;
+    --wm-tall: block;
+    --wm-mark: 2.8em;
+    font-size: min(calc((var(--uw) - 140px) / 8.8), 44px);
   }
   .brand-tag {
     margin-top: 12px;
@@ -977,7 +999,14 @@ input.callsign:focus {
     grid-template-rows: auto 1fr;
   }
   .wordmark {
-    font-size: 34px;
+    --wm-w: var(--wm-stack);
+    --wm-h: var(--wm-stack-h);
+    --wm-x: 0px;
+    --wm-y: var(--wm-row);
+    --wm-flat: none;
+    --wm-tall: block;
+    --wm-mark: 2.8em;
+    font-size: 25px;
   }
   .brand-tag {
     display: none;
@@ -3169,12 +3198,14 @@ button.wrow[aria-disabled='true'] {
     width: min(100%, 400px);
   }
   .wordmark {
-    font-size: clamp(36px, calc(var(--uh) * 0.072), 54px);
-  }
-  .wordmark span,
-  .wordmark em {
-    display: block;
-    width: max-content;
+    --wm-w: var(--wm-stack);
+    --wm-h: var(--wm-stack-h);
+    --wm-x: 0px;
+    --wm-y: var(--wm-row);
+    --wm-flat: none;
+    --wm-tall: block;
+    --wm-mark: 2.8em;
+    font-size: clamp(24px, min(calc((min(var(--fold-x), 430px) - 140px) / 8.8), calc(var(--uh) * 0.052)), 34px);
   }
   .brand-tag {
     display: flex;
@@ -3841,7 +3872,14 @@ button.wrow[aria-disabled='true'] {
     padding-bottom: 16px;
   }
   .wordmark {
-    font-size: clamp(56px, min(calc(var(--uw) * 0.15), calc(var(--uh) * 0.11)), 104px);
+    --wm-w: var(--wm-stack);
+    --wm-h: var(--wm-stack-h);
+    --wm-x: 0px;
+    --wm-y: var(--wm-row);
+    --wm-flat: none;
+    --wm-tall: block;
+    --wm-mark: 2.8em;
+    font-size: clamp(36px, min(calc((var(--uw) - 48px) / 8.8), calc(var(--uh) * 0.07)), 66px);
   }
   .brand-tag {
     font-size: 11px;
@@ -3899,16 +3937,15 @@ button.wrow[aria-disabled='true'] {
     padding-bottom: 10px;
   }
   .title-layout:has(.setting-row[aria-expanded='true']) .wordmark {
-    display: flex;
-    align-items: center;
-    gap: 0.22em;
+    --wm-w: var(--wm-line);
+    --wm-h: 1.09em;
+    --wm-x: var(--wm-join);
+    --wm-y: 0px;
+    --wm-flat: block;
+    --wm-tall: none;
+    --wm-mark: 1.9em;
     min-height: 36px;
-    font-size: 44px;
-  }
-  .title-layout:has(.setting-row[aria-expanded='true']) .wordmark span,
-  .title-layout:has(.setting-row[aria-expanded='true']) .wordmark em {
-    display: inline-block;
-    margin: 0;
+    font-size: min(calc((var(--uw) - 160px) / 11.4), 30px);
   }
   .brief .setting-panel {
     max-height: max(180px, calc(var(--uh) - 470px));
@@ -4112,14 +4149,16 @@ button.wrow[aria-disabled='true'] {
     padding: 10px 12px 12px;
   }
   .wordmark {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-    font-size: clamp(20px, calc((var(--uw) - 128px) / 8.4), 40px);
-  }
-  .wordmark span,
-  .wordmark em {
-    display: inline-block;
+    --wm-w: var(--wm-line);
+    --wm-h: 1.09em;
+    --wm-x: var(--wm-join);
+    --wm-y: 0px;
+    --wm-flat: block;
+    --wm-tall: none;
+    --wm-mark: 1.9em;
+    --wm-mark: 1.7em;
+    min-height: 40px;
+    font-size: clamp(16px, calc((var(--uw) - 130px) / 11.1), 32px);
   }
   .top-tools {
     top: calc(var(--sat) + 10px);
@@ -4941,12 +4980,14 @@ button[aria-disabled='true'] {
       margin-bottom: 18px;
     }
     .wordmark {
-      font-size: clamp(56px, calc(var(--uh) * 0.09), 74px);
-    }
-    .wordmark span,
-    .wordmark em {
-      display: block;
-      width: max-content;
+      --wm-w: var(--wm-stack);
+      --wm-h: var(--wm-stack-h);
+      --wm-x: 0px;
+      --wm-y: var(--wm-row);
+      --wm-flat: none;
+      --wm-tall: block;
+      --wm-mark: 2.8em;
+      font-size: 38px;
     }
     .brand-tag {
       display: flex;

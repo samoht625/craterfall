@@ -1,0 +1,11 @@
+craterfall.tido.site {
+	import accesslog
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4140
+}
+
+# Previous hostname: send every request on to the same path and query.
+pocket-tanks.tido.site {
+	import accesslog
+	redir https://craterfall.tido.site{uri} permanent
+}

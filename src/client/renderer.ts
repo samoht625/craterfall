@@ -161,7 +161,7 @@ export class Renderer {
       devicePixelRatio: window.devicePixelRatio,
       canvas: [this.canvas.width, this.canvas.height],
     }
-    ;(window as Window & { __ptDebug?: typeof debug }).__ptDebug = debug
+    ;(window as Window & { __craterfallDebug?: typeof debug }).__craterfallDebug = debug
   }
 
   get portrait() {

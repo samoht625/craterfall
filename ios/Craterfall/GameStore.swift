@@ -14,7 +14,7 @@ struct GameStore {
     }
 
     func set(_ key: String, _ value: String) {
-        guard key.hasPrefix("pt-"), value.utf8.count < 64_000 else { return }
+        guard key.hasPrefix("craterfall-"), value.utf8.count < 64_000 else { return }
         var all = values
         all[key] = value
         defaults.set(all, forKey: Self.key)

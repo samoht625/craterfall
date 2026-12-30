@@ -43,7 +43,7 @@ document.addEventListener('focusout', () => {
   })
 })
 
-window.__ptShell = {
+window.__craterfallShell = {
   pause: (on) => setPaused(on),
   insets: applyInsets,
   keyboard: applyKeyboard,

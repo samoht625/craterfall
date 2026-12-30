@@ -31,7 +31,7 @@ export function WeaponRow({ id, selected, disabled, onClick, onFocus, testId, sh
         <span className="wrow-meta">
           <span className="wrow-cat" style={{ ['--cat' as string]: categoryColor(id) }} aria-hidden />
           <span className="wrow-pack" style={{ ['--pack' as string]: showPack ? pack.color : categoryColor(id) }}>
-            {!showPack ? cat : pack.mixed ? 'Mobile' : pack.name}
+            {!showPack ? cat : pack.name}
           </span>
           {(showDesc || hint) && <span className={`wrow-desc ${hint ? 'hint' : ''}`}>{weaponInfo(w).about}</span>}
         </span>
@@ -131,7 +131,7 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
           <nav ref={railRef} className={`pack-rail scroll-thin ${searching ? 'dim' : ''}`} aria-label="Weapon packs">
             {packs.map((p, k) => (
               <div key={p.id} className="contents">
-                {(k === 0 || packs[k - 1].era !== p.era) && <div className="rail-label">{p.era === 'classic' ? 'Classic' : 'Mobile'}</div>}
+                {(k === 0 || packs[k - 1].era !== p.era) && <div className="rail-label">{p.era === 'classic' ? 'Classic' : 'Bonus'}</div>}
                 <button
                   type="button"
                   className="rail-item"
@@ -164,7 +164,7 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
                     <Icon name="back" size={13} />
                   </button>
                   <span className="head text-slate-100" style={{ color: packs[packIdx]?.color }}>
-                    {packs[packIdx]?.mixed ? packs[packIdx].name : `${packs[packIdx]?.name} Pack`}
+                    {`${packs[packIdx]?.name} Pack`}
                   </span>
                   <button type="button" className="mini" aria-label="Next pack" onClick={() => (setPack(packs[(packIdx + 1) % packs.length].id), setFocus(''))}>
                     <Icon name="next" size={13} />

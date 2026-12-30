@@ -41,8 +41,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IOS_PROJECT: "ios/PocketTanks.xcodeproj"
-  IOS_SCHEME: "PocketTanks"
+  IOS_PROJECT: "ios/Craterfall.xcodeproj"
+  IOS_SCHEME: "Craterfall"
   # Archives built with Xcode 26.6 ran letterboxed on the unfolded iPhone Duo.
   DEVELOPER_DIR: "/Applications/Xcode_27.2.app/Contents/Developer"
 
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           read_setting() { sed -n "s/^$1[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p" ios/Config/App.xcconfig; }
-          BUNDLE_ID=$(read_setting POCKET_TANKS_BUNDLE_ID)
+          BUNDLE_ID=$(read_setting CRATERFALL_BUNDLE_ID)
           TEAM_ID=$(read_setting DEVELOPMENT_TEAM)
           test -n "$BUNDLE_ID" && test -n "$TEAM_ID"
           echo "IOS_BUNDLE_ID=$BUNDLE_ID" >> "$GITHUB_ENV"
@@ -205,7 +205,7 @@ jobs:
       - name: Build Release archive
         run: |
           set -o pipefail
-          ARCHIVE_PATH="$RUNNER_TEMP/PocketTanks.xcarchive"
+          ARCHIVE_PATH="$RUNNER_TEMP/Craterfall.xcarchive"
           rm -rf "$ARCHIVE_PATH"
           # Archive unsigned and ad-hoc sign the result, so no certificates are
           # needed in CI; -exportArchive re-signs it with Apple Cloud Signing.
@@ -222,7 +222,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             archive
-          APP_PATH="$ARCHIVE_PATH/Products/Applications/PocketTanks.app"
+          APP_PATH="$ARCHIVE_PATH/Products/Applications/Craterfall.app"
           codesign --force --sign - --timestamp=none "$APP_PATH"
           plutil -replace ApplicationProperties.Team -string "$APPLE_TEAM_ID" "$ARCHIVE_PATH/Info.plist"
 
@@ -231,8 +231,8 @@ jobs:
           EXPECTED_BUILD_VERSION: ${{ steps.upload.outputs.version }}
         run: |
           set -euo pipefail
-          ARCHIVE_PATH="$RUNNER_TEMP/PocketTanks.xcarchive"
-          APP_PATH="$ARCHIVE_PATH/Products/Applications/PocketTanks.app"
+          ARCHIVE_PATH="$RUNNER_TEMP/Craterfall.xcarchive"
+          APP_PATH="$ARCHIVE_PATH/Products/Applications/Craterfall.app"
           test -f "$APP_PATH/Game/ios.html"
           codesign --verify "$APP_PATH"
           export ARCHIVE_PATH APP_PATH
@@ -266,7 +266,7 @@ jobs:
           EXPORT_PATH="$RUNNER_TEMP/export"
           rm -rf "$EXPORT_PATH"
           xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/PocketTanks.xcarchive" \
+            -archivePath "$RUNNER_TEMP/Craterfall.xcarchive" \
             -exportPath "$EXPORT_PATH" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -allowProvisioningUpdates \
