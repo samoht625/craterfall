@@ -31,12 +31,14 @@ class Patch {
     const w = Math.max(1, Math.ceil(x1) - this.x)
     const h = Math.max(1, Math.ceil(y1) - this.y)
     const cv = this.cv
-    if (cv.width !== w || cv.height !== h || this.k !== k) {
-      cv.width = w
-      cv.height = h
+    // Sized in coarse steps and kept while it fits, so a pulsing callout does not reallocate every frame.
+    if (cv.width < w || cv.height < h || cv.width > w + 256 || cv.height > h + 256 || this.k !== k) {
+      cv.width = Math.ceil((w + 16) / 64) * 64
+      cv.height = Math.ceil((h + 16) / 64) * 64
       this.k = k
-      cv.style.width = `${w / k}px`
-      cv.style.height = `${h / k}px`
+      cv.style.width = `${cv.width / k}px`
+      cv.style.height = `${cv.height / k}px`
+      cv.style.maxWidth = 'none'
       this.at = ''
     }
     const at = `translate(${this.x / k}px, ${this.y / k}px)`
@@ -45,7 +47,7 @@ class Patch {
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.globalAlpha = 1
     c.globalCompositeOperation = 'source-over'
-    c.clearRect(0, 0, w, h)
+    c.clearRect(0, 0, cv.width, cv.height)
     this.used = true
     if (!this.shown) {
       cv.style.display = ''

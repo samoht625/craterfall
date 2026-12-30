@@ -5,9 +5,9 @@ import { H, W } from '../../shared/terrain'
 import { platform } from '../platform'
 import { TEAM, canvas, mix, rgba, type Biome, type BiomeId, type PropKind } from './biome'
 import { release } from './cache'
-import { rgbOf, type GpuFx } from './gpu-fx'
+import { rgbOf, shockTint, type GpuFx } from './gpu-fx'
 import type { Swarm } from './gpu-swarm'
-import { boltPath, flames, glowSprite, haloSprite, shockSprite, starSprite } from './fx-sprites'
+import { boltPath, flames, glowSprite, haloSprite, shockMaster, shockSprite, starSprite } from './fx-sprites'
 
 /** Living details layered over the battlefield: weather, wreckage, lingering fire and celebrations. */
 
@@ -493,6 +493,12 @@ export class Spectacle {
       r.life--
       const u = 1 - r.life / r.max
       const s = r.r * (0.25 + 0.75 * (1 - (1 - u) ** 3))
+      if (this.gpu && r.color[0] === '#' && r.color.length === 7) {
+        this.gpu.additive = true
+        const ok = this.gpu.tinted(shockMaster(), r.x, r.y, s, s * r.flat, shockTint(r.color), (1 - u) * 0.45)
+        this.gpu.additive = false
+        if (ok) continue
+      }
       c.globalAlpha = (1 - u) * (this.gpu ? 0.45 : 0.7)
       this.shine(c, shockSprite(r.color), r.x - s, r.y - s * r.flat, s * 2, s * 2 * r.flat)
     }

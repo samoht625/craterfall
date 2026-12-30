@@ -190,7 +190,10 @@ export const flareSprite = (color: string) =>
 
 // ---------- shockwaves ----------
 
-const shockMaster = once(() => {
+/** White masters the GPU tints itself. */
+export const haloMaster = () => haloSprite('#ffffff')
+
+export const shockMaster = once(() => {
   const T = noiseTiles()
   return pixels(160, 160, (u, v, o) => {
     const d = Math.sqrt(u * u + v * v)
@@ -248,7 +251,7 @@ class Book {
   step() {
     while (this.next < this.length && this.frames[this.next]) this.next++
     if (this.next >= this.length) return false
-    this.get(this.next++)
+    made(this.get(this.next++))
     return true
   }
 }
@@ -1153,28 +1156,66 @@ export const spraySprite = (color: string) =>
     })
   })
 
+/** Told of each sprite prepared ahead of time, so it can reach the GPU early. */
+let listener: ((img: Img) => void) | null = null
+const warmed: Img[] = []
+function made(img: Img) {
+  if (warmed.length < 400) warmed.push(img)
+  listener?.(img)
+}
+export function onWarmed(fn: ((img: Img) => void) | null) {
+  listener = fn
+  return warmed
+}
+
+export function announce(v: unknown) {
+  if (typeof HTMLCanvasElement !== 'undefined' && v instanceof HTMLCanvasElement) made(v)
+  else if (Array.isArray(v)) for (const q of v) announce(q)
+}
+
+const soon: (() => boolean)[] = []
+/** Queues work ahead of the general warmup, such as the sprites of the weapon in hand. */
+export function warmSoon(job: () => unknown) {
+  if (soon.length < 200) soon.push(() => (announce(job()), false))
+}
+
+let mushQueued = false
+export function warmMushroom() {
+  if (mushQueued) return
+  mushQueued = true
+  soon.unshift(() => mushBook.step())
+}
+
 /** Prepares deferred sprites a slice at a time. Returns false when all are ready. */
 const warmups: (() => boolean)[] = [
+  () => (announce(vaporRing()), announce(haloMaster()), false),
   () => fireBooks[0].step(),
-  () => (flamePuffs(), false),
+  () => (announce(flareSprite('#ffb050')), announce(glowSprite('#ff8a2a')), announce(glowSprite('#ff4a1a')), false),
+  () => (announce(flamePuffs()), false),
   () => (flames(), false),
   () => fireBooks[1].step(),
   () => (swirlField(), false),
   () => (shellField(), false),
-  () => (fwMaster(), false),
-  () => (iceBursts(), false),
+  () => (announce(boltSprites('#8fd0ff')), false),
+  () => (fwInner(), false),
+  () => (announce(iceBursts()), false),
+  () => (announce(shards()), false),
+  () => (announce(vapor('#cdeeff')), false),
   () => (boltGeo(), false),
-  () => (acidSplats(), false),
-  () => (acidFans(), false),
-  () => (splashFrames(), false),
+  () => (announce(acidSplats()), false),
+  () => (announce(acidFans()), false),
+  () => (announce(vapor('#7fd63a')), false),
+  () => (announce(splashFrames()), false),
+  () => (announce(waterBurst()), announce(vapor('#cfeaff')), false),
   () => (ejectaMaster(), false),
   () => mushBook.step(),
 ]
 export function warmUp() {
-  while (warmups.length) {
-    if (warmups[0]()) return true
-    warmups.shift()
-    return true
-  }
-  return false
+  const list = soon.length ? soon : warmups
+  if (!list.length) return false
+  if (!list[0]()) list.shift()
+  return true
 }
+
+/** Whether sprites for a weapon in hand are still waiting. */
+export const warmingSoon = () => soon.length > 0

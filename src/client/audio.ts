@@ -12,7 +12,7 @@ const AMBIENCE: Record<string, Loop> = {
   volcanic: 'lava', tropical: 'surf', hawaii: 'surf', sanfrancisco: 'surf', twilight: 'night', alien: 'drone',
 }
 
-const WARM: Sfx[] = ['click', 'select', 'deploy', 'whoosh', 'start', 'cannon', 'boomM', 'boomS', 'boomL', 'hit', 'score', 'turn', 'move', 'tick', 'equip', 'pick', 'enemy']
+const WARM: Sfx[] = ['click', 'select', 'deploy', 'whoosh', 'start', 'cannon', 'boomM', 'boomS', 'boomL', 'nuke', 'hit', 'score', 'turn', 'move', 'tick', 'equip', 'pick', 'enemy']
 
 /** Sound and weight of a blast. */
 function blastFeel(r: number, style: BlastStyle = 'fire'): { sfx: Sfx; weight: number } {

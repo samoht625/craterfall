@@ -48,6 +48,13 @@ export const platform: Platform = {
   effects: 1,
 }
 
+let busyUntil = 0
+/** Notes that a shot or its aftermath is on screen, so background preparation holds off. */
+export function markBusy(ms = 1500) {
+  busyUntil = Math.max(busyUntil, performance.now() + ms)
+}
+export const isBusy = () => performance.now() < busyUntil
+
 let paused = false
 const pauseListeners = new Set<(paused: boolean) => void>()
 

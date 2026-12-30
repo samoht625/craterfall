@@ -205,6 +205,15 @@ export class Renderer {
     return this.biome
   }
 
+  /** Size of the view in CSS pixels. */
+  get width() {
+    return this.cw
+  }
+
+  get height() {
+    return this.ch
+  }
+
   toScreen(x: number, y: number) {
     return { x: x * this.cam.scale + this.cam.ox, y: y * this.cam.scale + this.cam.oy }
   }
@@ -550,6 +559,7 @@ export class Renderer {
     c.imageSmoothingEnabled = true
     c.imageSmoothingQuality = quality
     if (this.time % 30 === 0) this.publish()
+    this.want = view.weapon
     const gpu = this.wake(state, sim, world, !!dirty)
     this.fx.drawEmbers(c, state)
     if (!this.ambient) this.show.drawGround(c, wind)
@@ -612,6 +622,8 @@ export class Renderer {
     this.linger = live ? 20 : this.linger - 1
     if (this.linger <= 0) {
       g.idle()
+      g.prime(world, this.fx.sample)
+      if (this.want) this.fx.prepareFor(this.want)
       return null
     }
     g.begin(world)
@@ -620,6 +632,8 @@ export class Renderer {
     this.show.swarm = this.fx.swarm
     return g
   }
+
+  private want: string | undefined
 
   /** Keeps the GPU layer awake for effects drawn by `overlay`. */
   holding = false

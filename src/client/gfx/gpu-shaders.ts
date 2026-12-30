@@ -238,6 +238,7 @@ void main() {
     s.rgb *= vCol.rgb;
     if (mode < 0.5) { o = s; return; }
     if (mode < 1.5) { o = vec4(s.rgb * vMode.y, 0.0); return; }
+    if (s.a < 0.002) { o = vec4(0.0); return; }
     vec3 col = s.rgb / max(s.a, 0.004);
     float lum = dot(col, vec3(0.3, 0.55, 0.15));
     vec3 lit = vLight * (0.18 + lum * 0.9) * s.a;
@@ -270,6 +271,9 @@ void main() {
   }
   if (mode < 7.5) {
     // Procedural billow of fire (6) or smoke (7). vMode.y = heat or erosion, vMode.z = age, vMode.w = seed.
+    // Nothing reaches the corners of the quad.
+    float rim = length(p);
+    if (rim >= 1.0) { o = vec4(0.0); return; }
     float age = vMode.z;
     vec2 seed = vec2(vMode.w * 7.31, vMode.w * 3.17);
     vec4 n1 = texture(uNoise, p * 0.16 + seed + vec2(0.0, age * 0.12));
@@ -278,7 +282,7 @@ void main() {
     float d = length(q);
     float billow = n1.a * 0.55 + n2.b * 0.3 + n2.r * 0.15;
     float body = (1.0 - d) * 1.5 + (billow - 0.5) * 1.5;
-    float edge = 1.0 - smoothstep(0.7, 1.0, length(p));
+    float edge = 1.0 - smoothstep(0.7, 1.0, rim);
     if (mode < 6.5) {
       float dens = smoothstep(0.05 + age * 0.35, 0.6 + age * 0.3, body) * edge;
       float heat = clamp(vMode.y * (0.35 + body * 0.9) + (n2.g - 0.5) * 0.5, 0.0, 1.2);
@@ -317,14 +321,20 @@ export const BRIGHT_FRAG = `${HEAD}
 in vec2 vUv;
 out vec4 o;
 uniform sampler2D uSrc;
+uniform sampler2D uSoft;
+uniform sampler2D uHalo;
+uniform vec2 uLayers; // x: soft layer in use, y: halo layer in use
 uniform vec2 uTexel;
 uniform float uThreshold;
 void main() {
-  vec3 c = texture(uSrc, vUv).rgb * 0.5;
+  vec4 mid = texture(uSrc, vUv);
+  vec3 c = mid.rgb * 0.5;
   c += texture(uSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb * 0.125;
+  if (uLayers.x > 0.5) c += texture(uSoft, vUv).rgb * (1.0 - mid.a);
+  if (uLayers.y > 0.5) c += texture(uHalo, vUv).rgb;
   c = min(c, vec3(4.0));
   float b = max(c.r, max(c.g, c.b));
   float knee = uThreshold * 0.6;
@@ -378,6 +388,9 @@ uniform sampler2D uFx;
 uniform sampler2D uLightMap;
 uniform sampler2D uBloom;
 uniform sampler2D uWarpMap;
+uniform sampler2D uSoft;
+uniform sampler2D uHalo;
+uniform vec4 uOn; // which layers hold anything: x warp, y soft, z halo, w light
 uniform vec2 uWarpScale; // world units -> uv
 uniform float uEncode;
 uniform float uChroma;
@@ -401,9 +414,13 @@ vec3 shoulder(vec3 c) {
 }
 
 void main() {
-  vec4 wp = texture(uWarpMap, vUv);
-  vec2 off = (uEncode > 0.5 ? (wp.xy - 0.5) * 48.0 : wp.xy) * uWarpScale;
-  if (uEncode > 0.5 && abs(wp.x - 0.5) < 0.004 && abs(wp.y - 0.5) < 0.004) off = vec2(0.0);
+  vec4 wp = vec4(0.0);
+  vec2 off = vec2(0.0);
+  if (uOn.x > 0.5) {
+    wp = texture(uWarpMap, vUv);
+    off = (uEncode > 0.5 ? (wp.xy - 0.5) * 48.0 : wp.xy) * uWarpScale;
+    if (uEncode > 0.5 && abs(wp.x - 0.5) < 0.004 && abs(wp.y - 0.5) < 0.004) off = vec2(0.0);
+  }
   vec2 uv = vUv + off;
   vec3 base = scene(uv);
   float raw = luma(base);
@@ -415,25 +432,34 @@ void main() {
   vec4 g = y < uGradeMid ? mix(uGrade0, uGrade1, y / uGradeMid) : mix(uGrade1, uGrade2, (y - uGradeMid) / (1.0 - uGradeMid));
   base = mix(base, g.rgb, g.a);
 
-  vec3 L = texture(uLightMap, uv).rgb / uShade;
-  float relief = 1.0;
-  if (uLook.w > 0.0 && L.r + L.g + L.b > 0.01) {
-    // Fine detail in the painted art catches the light.
-    vec2 e = uTexel * 3.0;
-    float around = (luma(scene(uv + vec2(e.x, 0.0))) + luma(scene(uv - vec2(e.x, 0.0))) + luma(scene(uv + vec2(0.0, e.y))) + luma(scene(uv - vec2(0.0, e.y)))) * 0.25;
-    relief = clamp(1.0 + (raw - around) * uLook.w, 0.55, 1.7);
-  }
   vec3 dimmed = base * uLook.z;
-  vec3 albedo = mix(vec3(luma(base)), base, 0.75);
-  L = L / (1.0 + max(L.r, max(L.g, L.b)) * 0.45);
-  vec3 lit = dimmed + (albedo * uLook.x + uLook.y) * L * relief + wp.z;
+  vec3 lit = dimmed + wp.z;
+  if (uOn.w > 0.5) {
+    vec3 L = texture(uLightMap, uv).rgb / uShade;
+    float relief = 1.0;
+    if (uLook.w > 0.0 && L.r + L.g + L.b > 0.01) {
+      // Fine detail in the painted art catches the light.
+      vec2 e = uTexel * 3.0;
+      float around;
+      if (uLook.w > 3.5) around = (luma(scene(uv + vec2(e.x, 0.0))) + luma(scene(uv - vec2(e.x, 0.0))) + luma(scene(uv + vec2(0.0, e.y))) + luma(scene(uv - vec2(0.0, e.y)))) * 0.25;
+      else around = (luma(scene(uv + e * 0.75)) + luma(scene(uv - e * 0.75))) * 0.5;
+      relief = clamp(1.0 + (raw - around) * uLook.w, 0.55, 1.7);
+    }
+    vec3 albedo = mix(vec3(luma(base)), base, 0.75);
+    L = L / (1.0 + max(L.r, max(L.g, L.b)) * 0.45);
+    lit += (albedo * uLook.x + uLook.y) * L * relief;
+  }
 
   vec4 fx = texture(uFx, uv);
+  if (uOn.y > 0.5) fx += texture(uSoft, uv) * (1.0 - fx.a);
+  if (uOn.z > 0.5) fx.rgb += texture(uHalo, uv).rgb;
   vec3 c = lit * (1.0 - fx.a) + fx.rgb;
   // Bloom spills around bright effects and stays light over their cores, keeping the painted detail.
-  vec3 bl = texture(uBloom, uv).rgb * uBloomGain;
-  bl /= 1.0 + max(bl.r, max(bl.g, bl.b)) * 0.8;
-  c += bl * (1.0 - fx.a * 0.65);
+  if (uBloomGain > 0.0) {
+    vec3 bl = texture(uBloom, uv).rgb * uBloomGain;
+    bl /= 1.0 + max(bl.r, max(bl.g, bl.b)) * 0.8;
+    c += bl * (1.0 - fx.a * 0.65);
+  }
   // Only light added on top of the scene is rolled off, so the untouched scene matches the canvas beneath.
   vec3 keep = min(c, dimmed * (1.0 - fx.a) + min(fx.rgb, vec3(fx.a)));
   vec3 mapped = max(shoulder(c), keep);

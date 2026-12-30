@@ -1,6 +1,9 @@
+import { isBusy } from '../platform'
 import { RATE, type Buf } from './dsp'
-import { Music, type Theme } from './music'
+import { instrumentKeys, Music, type Theme } from './music'
 import { renderLoop, renderSfx, SFX, type Loop, type Sfx } from './sfx'
+import { synthesize, type SynthJob } from './synth'
+import SynthWorker from './synth.worker?worker&inline'
 
 export interface PlayOpts {
   /** Stereo position, -1 to 1. */
@@ -15,6 +18,10 @@ interface Voice {
   gain: GainNode
   pan: StereoPannerNode | null
   name: Loop
+  level: number
+  rate: number
+  at: number
+  set: number
 }
 
 const MAX_VOICES = 28
@@ -100,22 +107,77 @@ export class Engine {
     return this.buffer(`${name}${take}`, () => renderSfx(name, take))
   }
 
-  /** Renders sounds ahead of use, one per idle slice. */
+  /** The wanted take, or any other take already rendered, so a blast never waits on synthesis. */
+  private readyTake(name: Sfx, take: number, takes: number) {
+    const want = this.bank.get(`${name}${take}`)
+    if (want) return want
+    for (let i = 1; i < takes; i++) {
+      const b = this.bank.get(`${name}${(take + i) % takes}`)
+      if (b) return b
+    }
+    return this.sfxBuffer(name, take)
+  }
+
+  /** Renders sounds ahead of use, off the main thread where workers are available. */
   warm(names: Sfx[]) {
     const all = [...new Set([...names, ...(Object.keys(SFX) as Sfx[])])]
-    const queue: (() => unknown)[] = [
-      ...names.map((n) => () => this.sfxBuffer(n, 0)),
-      ...this.music.jobs(),
-      ...(['flight', 'burn', 'hum'] as const).map((l) => () => this.buffer(`~${l}`, () => renderLoop(l))),
-      ...all.flatMap((n) => Array.from({ length: SFX[n].takes ?? 1 }, (_, i) => () => this.sfxBuffer(n, i))),
+    const sfx = (name: Sfx, take: number): SynthJob => ({ kind: 'sfx', key: `${name}${take}`, name, take })
+    const queue: SynthJob[] = [
+      ...names.map((n) => sfx(n, 0)),
+      ...instrumentKeys().map((key): SynthJob => ({ kind: 'music', key })),
+      ...(['flight', 'burn', 'hum'] as const).map((name): SynthJob => ({ kind: 'loop', key: `~${name}`, name })),
+      ...all.map((n) => sfx(n, 0)),
+      ...all.flatMap((n) => Array.from({ length: (SFX[n].takes ?? 1) - 1 }, (_, i) => sfx(n, i + 1))),
     ]
-    const step = () => {
-      const job = queue.shift()
-      if (!job) return
-      job()
-      setTimeout(step, 40)
+    const has = (j: SynthJob) => (j.kind === 'music' ? this.music.has(j.key) : this.bank.has(j.key))
+    const keep = (j: SynthJob, d: Buf) => {
+      if (j.kind === 'music') this.music.store(j.key, d)
+      else this.buffer(j.key, () => d)
     }
-    setTimeout(step, 200)
+    const next = () => {
+      let j = queue.shift()
+      while (j && has(j)) j = queue.shift()
+      return j
+    }
+    const here = () => {
+      if (isBusy()) return void setTimeout(here, 400)
+      const j = next()
+      if (!j) return
+      keep(j, synthesize(j))
+      setTimeout(here, 40)
+    }
+    let worker: Worker
+    try {
+      worker = new SynthWorker()
+    } catch {
+      return void setTimeout(here, 200)
+    }
+    let pending: SynthJob | undefined
+    let alive = false
+    const fail = () => {
+      worker.terminate()
+      worker.onmessage = worker.onerror = null
+      if (pending) queue.unshift(pending)
+      pending = undefined
+      setTimeout(here, 40)
+    }
+    const send = () => {
+      pending = next()
+      if (pending) worker.postMessage(pending)
+      else worker.terminate()
+    }
+    worker.onmessage = (e: MessageEvent<{ job: SynthJob; data: Buf }>) => {
+      alive = true
+      pending = undefined
+      keep(e.data.job, e.data.data)
+      send()
+    }
+    worker.onerror = (e) => {
+      e.preventDefault()
+      fail()
+    }
+    setTimeout(() => !alive && pending && fail(), 4000)
+    send()
   }
 
   setLevels(sfx: number, music: number) {
@@ -139,7 +201,8 @@ export class Engine {
     if (this.live > MAX_VOICES && def.vol < 0.6) return false
     this.last.set(name, t)
     const src = this.ctx.createBufferSource()
-    src.buffer = this.sfxBuffer(name, this.take++ % (def.takes ?? 1))
+    const takes = def.takes ?? 1
+    src.buffer = this.readyTake(name, this.take++ % takes, takes)
     src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (def.vary ?? 0))
     const g = this.ctx.createGain()
     g.gain.value = def.vol * (o.vol ?? 1)
@@ -191,13 +254,24 @@ export class Engine {
       const out: AudioNode = p ? gain.connect(p) : gain
       out.connect(bed ? this.duck : this.sfx)
       src.start(t, bed ? Math.random() * 2 : 0)
-      v = { src, gain, pan: p, name }
+      v = { src, gain, pan: p, name, level: 0, rate, at: pan, set: -1 }
       this.loops.set(slot, v)
     }
-    const k = bed ? 0.6 : 0.05
-    v.gain.gain.setTargetAtTime(level, t, k)
-    v.src.playbackRate.setTargetAtTime(rate, t, 0.04)
-    v.pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05)
+    // Automation events pile up for the life of a loop, so steer it sparingly.
+    if (!bed && t - v.set < 0.05) return
+    v.set = t
+    if (Math.abs(level - v.level) > 0.01) {
+      v.level = level
+      v.gain.gain.setTargetAtTime(level, t, bed ? 0.6 : 0.05)
+    }
+    if (Math.abs(rate - v.rate) > 0.004) {
+      v.rate = rate
+      v.src.playbackRate.setTargetAtTime(rate, t, 0.04)
+    }
+    if (v.pan && Math.abs(pan - v.at) > 0.02) {
+      v.at = pan
+      v.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05)
+    }
   }
 
   endLoops(keepBeds = true) {
