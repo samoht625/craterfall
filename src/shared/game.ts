@@ -9,16 +9,13 @@ export const TANK_HALF = 13
 export const TANK_HEIGHT = 14
 export const BARREL = 20
 
-export type ThemeId = 'auto' | 'highland' | 'mesa' | 'twilight' | 'arctic' | 'volcanic' | 'tropical' | 'sakura' | 'ruins' | 'autumn' | 'alien'
-export const THEMES: ThemeId[] = ['auto', 'highland', 'mesa', 'twilight', 'arctic', 'volcanic', 'tropical', 'sakura', 'ruins', 'autumn', 'alien']
-export type BiomeTheme = Exclude<ThemeId, 'auto'>
-export const BIOME_THEMES = THEMES.filter((t): t is BiomeTheme => t !== 'auto')
+/** Battlefield looks. Purely visual, and always rolled from the match seed: players cannot choose one. */
+export const BIOME_THEMES = ['highland', 'mesa', 'twilight', 'arctic', 'volcanic', 'tropical', 'sakura', 'ruins', 'autumn', 'alien', 'antarctica', 'hawaii', 'redwoods', 'sanfrancisco'] as const
+export type BiomeTheme = (typeof BIOME_THEMES)[number]
 /** Number of tank color pairs the client can draw. */
 export const TEAM_PAIRS = 6
 
 export interface MatchOptions {
-  /** Visual theme only; has no effect on gameplay. 'auto' or absent rolls one per match. */
-  theme?: ThemeId
   terrain: TerrainPreset
   wind: boolean
   /** Roll mild wind settings each match, overriding the wind fields below. */
@@ -38,7 +35,6 @@ export interface MatchOptions {
 }
 
 export const DEFAULT_OPTIONS: MatchOptions = {
-  theme: 'auto',
   terrain: 'random',
   wind: false,
   randomWind: true,
@@ -54,7 +50,6 @@ export function sanitizeOptions(raw: unknown): MatchOptions {
   const num = (v: unknown, lo: number, hi: number, d: number) =>
     typeof v === 'number' && Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : d
   return {
-    ...(THEMES.includes(o.theme as ThemeId) ? { theme: o.theme } : {}),
     ...(Array.isArray(o.packs) && o.packs.some(isPack) ? { packs: [...new Set(o.packs.filter(isPack))] } : {}),
     terrain: TERRAIN_PRESETS.includes(o.terrain as TerrainPreset) ? (o.terrain as TerrainPreset) : DEFAULT_OPTIONS.terrain,
     wind: o.wind === true,
@@ -111,8 +106,7 @@ export function pivot(t: Tank): { x: number; y: number } {
 
 const salted = (seed: number, salt: number) => new Rng(Math.imul(seed ^ salt, 0x85ebca6b))
 
-export function themeFor(seed: number, theme: ThemeId | undefined): BiomeTheme {
-  if (theme && theme !== 'auto') return theme
+export function themeFor(seed: number): BiomeTheme {
   return salted(seed, 0xabcdef).pick(BIOME_THEMES)
 }
 
@@ -145,7 +139,7 @@ export function freshSeed(options: MatchOptions, roll: () => number, prev?: numb
   const repeats = (s: number) => {
     if (s === prev) return true
     if (o.terrain === 'random' && terrainProfile('random', s) === terrainProfile('random', prev)) return true
-    if ((!o.theme || o.theme === 'auto') && themeFor(s, 'auto') === themeFor(prev, 'auto')) return true
+    if (themeFor(s) === themeFor(prev)) return true
     if (o.variety && (teamPairFor(s, o) === teamPairFor(prev, o) || sidesSwapped(s, o) === sidesSwapped(prev, o) || spacingBand(s) === spacingBand(prev))) return true
     if (o.randomWind && windRoll(s).opening === windRoll(prev).opening) return true
     return false

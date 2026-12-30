@@ -1,26 +1,23 @@
 import { useEffect, useRef } from 'react'
-import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot, type ThemeId } from '../shared/game'
+import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot } from '../shared/game'
 import { dirOf } from '../shared/math'
 import { GRAVITY, launchSpeed } from '../shared/sim'
-import { BIOME_IDS } from './gfx/biome'
+import { BIOME_IDS, type BiomeId } from './gfx/biome'
 import { Renderer, TEAM } from './renderer'
 import { onViewport } from './viewport'
 
 const menuBiome = BIOME_IDS[Math.floor(Math.random() * BIOME_IDS.length)]
 
-/** Live scenic battlefield behind the menus. */
-export function Backdrop({ theme, hero }: { theme: ThemeId; hero?: boolean }) {
+/** Live scenic battlefield behind the menus, in a random biome unless one is given. */
+export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const stateRef = useRef(createGame(20261, { ...DEFAULT_OPTIONS, terrain: 'hill', theme: menuBiome, randomWind: false, variety: false }, ['', ''], [[], []]))
-
-  useEffect(() => {
-    stateRef.current.options = { ...stateRef.current.options, theme: theme === 'auto' ? menuBiome : theme }
-  }, [theme])
+  const stateRef = useRef(createGame(20261, { ...DEFAULT_OPTIONS, terrain: 'hill', randomWind: false, variety: false }, ['', ''], [[], []]))
 
   useEffect(() => {
     const cv = ref.current!
     const r = new Renderer(cv)
     r.ambient = true
+    r.backdrop = biome
     const st = stateRef.current
     st.wind = 2
     const fit = () => {

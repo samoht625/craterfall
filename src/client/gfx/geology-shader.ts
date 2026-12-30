@@ -365,7 +365,7 @@ void main() {
       hgt += 4.0;
     }
   } else if (uGeo == 4) {
-    // Columnar basalt split by molten fissures.
+    // Columnar basalt, split by molten fissures where the ground is live.
     vec2 q = vec2(p.x + sin(p.y * 0.01 + uSeed) * 14.0 + (macro - 0.5) * 90.0, p.y);
     float cw = 24.0;
     float u = q.x / cw;
@@ -397,7 +397,8 @@ void main() {
     vec2 wq = p + (vec2(fbm(p * 0.012, 4), fbm(p * 0.012 + 9.0, 4)) - 0.5) * 130.0;
     Cell c = cells(wq / vec2(170.0, 130.0), 1.0);
     float e = c.edge * 130.0 + (fbm(p * 0.07, 3) - 0.5) * 7.0;
-    float on = smoothstep(0.42, 0.58, fbm(p * 0.008 + 60.0, 2) + smoothstep(100.0, 300.0, depth) * 0.15) * smoothstep(14.0, 50.0, depth);
+    // Cooled flows carry no lava.
+    float on = smoothstep(0.42, 0.58, fbm(p * 0.008 + 60.0, 2) + smoothstep(100.0, 300.0, depth) * 0.15) * smoothstep(14.0, 50.0, depth) * step(0.5, uEmit);
     float wdt = (1.2 + 4.0 * vn(p * 0.025)) * on;
     float core = (1.0 - smoothstep(wdt * 0.5, wdt + 1.0, e)) * smoothstep(0.0, 0.3, on);
     Cell b2 = cells(wq / 30.0 + 5.0, 1.0);

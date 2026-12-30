@@ -243,7 +243,6 @@ describe('weapons', () => {
 describe('random match defaults', () => {
   it('rolls fresh terrain, background, wind, sides and weapons', () => {
     expect(DEFAULT_OPTIONS.terrain).toBe('random')
-    expect(DEFAULT_OPTIONS.theme).toBe('auto')
     const profiles = new Set<string>()
     const themes = new Set<string>()
     const winds = new Set<boolean>()
@@ -255,9 +254,9 @@ describe('random match defaults', () => {
       const prev = seed
       seed = freshSeed(DEFAULT_OPTIONS, () => (n += 7919), prev)
       expect(terrainProfile('random', seed)).not.toBe(terrainProfile('random', prev))
-      expect(themeFor(seed, 'auto')).not.toBe(themeFor(prev, 'auto'))
+      expect(themeFor(seed)).not.toBe(themeFor(prev))
       profiles.add(terrainProfile('random', seed))
-      themes.add(themeFor(seed, DEFAULT_OPTIONS.theme))
+      themes.add(themeFor(seed))
       const d = createDraft(seed, DEFAULT_OPTIONS.packs)
       for (const id of d.pool) packs.add(weapon(id).pack)
       draftRandom(d)
@@ -305,17 +304,20 @@ describe('random match defaults', () => {
   })
 
   it('keeps explicit choices', () => {
-    const o = sanitizeOptions({ ...DEFAULT_OPTIONS, terrain: 'valley', theme: 'arctic', randomWind: false, wind: false, variety: false, packs: ['original'] })
-    expect(o).toMatchObject({ terrain: 'valley', theme: 'arctic', wind: false, packs: ['original'] })
+    const o = sanitizeOptions({ ...DEFAULT_OPTIONS, terrain: 'valley', randomWind: false, wind: false, variety: false, packs: ['original'] })
+    expect(o).toMatchObject({ terrain: 'valley', wind: false, packs: ['original'] })
     const s = createGame(3, o, ['A', 'B'], [[], []])
     expect(s.tanks[0].x).toBeLessThan(s.tanks[1].x)
     expect(s.wind).toBe(0)
-    expect(themeFor(3, o.theme)).toBe('arctic')
     expect(s.terrain.data).toEqual(generateTerrain('valley', new Rng(3)).data)
   })
 
-  it('accepts all ten biomes', () => {
-    expect(BIOME_THEMES).toHaveLength(10)
-    for (const theme of BIOME_THEMES) expect(sanitizeOptions({ ...DEFAULT_OPTIONS, theme }).theme).toBe(theme)
+  it('rolls the biome from the seed and never takes it from the options', () => {
+    expect(BIOME_THEMES).toHaveLength(14)
+    for (const id of ['antarctica', 'hawaii', 'redwoods', 'sanfrancisco']) expect(BIOME_THEMES).toContain(id)
+    for (const theme of BIOME_THEMES) expect(sanitizeOptions({ ...DEFAULT_OPTIONS, theme })).not.toHaveProperty('theme')
+    const seen = new Set<string>()
+    for (let seed = 1; seed <= 400; seed++) seen.add(themeFor(seed))
+    expect(seen.size).toBe(BIOME_THEMES.length)
   })
 })

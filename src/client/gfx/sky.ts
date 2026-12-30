@@ -155,7 +155,8 @@ export class SkyLayer {
     return this.sunX < 0.5 ? -1 : 1
   }
 
-  setup(biome: Biome, seed: number) {
+  /** `ground` is the battlefield's surface height across the world, which landmarks are placed around. */
+  setup(biome: Biome, seed: number, ground?: (x: number) => number) {
     this.dispose()
     if (biome.vary) varyBiome(biome, seed)
     this.biome = biome
@@ -186,7 +187,7 @@ export class SkyLayer {
     this.halo = this.haloSprite(biome.glow)
     this.corona = bakeCorona(biome, seed) ?? this.coronaSprite(seed)
     this.starfield = biome.stars ? this.starSprite(seed) : null
-    this.ridges = biome.ridges.map((_, i) => buildRange(biome, i, seed, this.lightDir, this.skyline) ?? buildRidge(biome, i, rng, seed, this.lightDir, this.skyline))
+    this.ridges = biome.ridges.map((_, i) => buildRange(biome, i, seed, this.lightDir, this.skyline, ground) ?? buildRidge(biome, i, rng, seed, this.lightDir, this.skyline))
     this.clouds = Array.from({ length: cloudCount }, (_, i) => {
       const far = i < farCount
       return {

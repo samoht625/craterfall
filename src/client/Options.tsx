@@ -1,15 +1,12 @@
 import { useState, type CSSProperties } from 'react'
-import { BIOME_THEMES, type MatchOptions, type ThemeId } from '../shared/game'
+import type { MatchOptions } from '../shared/game'
 import { TERRAIN_PRESETS } from '../shared/terrain'
 import { PACKS } from '../shared/weapons'
 import { PRESETS, arsenalSize, packsLabel } from './armory'
-import { BIOMES } from './gfx/biome'
 import { Icon, type IconName } from './icons'
 
 export const rangeStyle = (v: number, min: number, max: number, from?: string, to?: string) =>
   ({ '--fill': `${((v - min) / (max - min)) * 100}%`, ...(from ? { '--from': from, '--to': to } : {}) }) as CSSProperties
-
-export const themeName = (t: ThemeId | undefined) => (!t || t === 'auto' ? 'Random' : BIOMES[t].name)
 
 export function Slider({ label, value, min, max, onChange, disabled, suffix = '', icon }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void; disabled?: boolean; suffix?: string; icon?: IconName }) {
   return (
@@ -51,10 +48,8 @@ export function RandomPick() {
   )
 }
 
-/** Terrain and background choices, always on the setup screen. */
+/** Terrain shape, always on the setup screen. The biome is rolled per match and cannot be chosen. */
 export function FieldPicker({ value, onChange }: { value: MatchOptions; onChange: (o: MatchOptions) => void }) {
-  const set = (p: Partial<MatchOptions>) => onChange({ ...value, ...p })
-  const theme = value.theme ?? 'auto'
   return (
     <div className="field-picker">
       <div>
@@ -63,25 +58,11 @@ export function FieldPicker({ value, onChange }: { value: MatchOptions; onChange
         </div>
         <div className="seg terrain-seg" role="group" aria-label="Terrain">
           {TERRAIN_PRESETS.map((t) => (
-            <button key={t} type="button" className={t === 'random' ? 'seg-random' : undefined} aria-pressed={value.terrain === t} onClick={() => set({ terrain: t })}>
+            <button key={t} type="button" className={t === 'random' ? 'seg-random' : undefined} aria-pressed={value.terrain === t} onClick={() => onChange({ ...value, terrain: t })}>
               {t === 'random' ? <RandomPick /> : t}
             </button>
           ))}
         </div>
-      </div>
-      <div role="group" aria-label="Biome" data-testid="biome-picker">
-        <div className="eyebrow field-label">
-          <Icon name="sun" size={13} /> Biome
-          <span className="field-value">{themeName(theme)}</span>
-        </div>
-        <div className="backdrop-seg">
-          {BIOME_THEMES.map((t) => (
-            <button key={t} type="button" className="swatch" title={BIOMES[t].name} aria-label={BIOMES[t].name} aria-pressed={theme === t} data-biome={t} style={{ background: BIOMES[t].swatch }} onClick={() => set({ theme: t })} />
-          ))}
-        </div>
-        <button type="button" className="backdrop-random" aria-pressed={theme === 'auto'} onClick={() => set({ theme: 'auto' })}>
-          <RandomPick />
-        </button>
       </div>
     </div>
   )
@@ -133,9 +114,6 @@ export function OptionsSummary({ value }: { value: MatchOptions }) {
     <div className="flex flex-wrap gap-1.5">
       <span className="chip capitalize">
         <Icon name="mountain" size={13} /> {value.terrain === 'random' ? 'Random terrain' : value.terrain}
-      </span>
-      <span className="chip">
-        <Icon name="sun" size={13} /> {!value.theme || value.theme === 'auto' ? 'Random biome' : themeName(value.theme)}
       </span>
       <span className="chip">
         <Icon name="wind" size={13} /> {value.randomWind ? 'Random wind' : value.wind ? `Wind ${value.windSpeed}` : 'No wind'}

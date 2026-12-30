@@ -3,7 +3,7 @@ import { Rng, clamp } from '../../shared/math'
 import { H, SOIL, W, generateTerrain, worldRect } from '../../shared/terrain'
 import { hash, noise, rgb, type Biome, type RGB } from './biome'
 import { blitIn, release, sized, type Box } from './cache'
-import { PROP_H, PROP_W, isRigid, propSprite } from './props'
+import { PROP_RES, isRigid, propSprite } from './props'
 import { GpuTerrain, type Columns } from './terrain-gl'
 import { RasterTerrain } from './terrain-raster'
 
@@ -454,8 +454,8 @@ export class TerrainLayer {
       for (const t of tanks) near = Math.min(near, Math.abs(t.x - p.x))
       const alpha = clamp((near - 18) / 30, 0.25, 1)
       const sway = p.rigid ? 0 : Math.sin(time * 0.03 + p.k * 6) * 0.015 + wind * 0.006
-      const w = PROP_W * p.s
-      const h = PROP_H * p.s
+      const w = (p.img.width / PROP_RES) * p.s
+      const h = (p.img.height / PROP_RES) * p.s
       const tip = Math.round(sway * h * k)
       const key = `${view}:${tip}`
       p.on = true
@@ -531,8 +531,8 @@ export class TerrainLayer {
       for (const t of tanks) near = Math.min(near, Math.abs(t.x - p.x))
       c.globalAlpha = clamp((near - 18) / 30, 0.25, 1)
       const sway = p.rigid ? 0 : Math.sin(time * 0.03 + p.k * 6) * 0.015 + wind * 0.006
-      const w = PROP_W * p.s
-      const h = PROP_H * p.s
+      const w = (p.img.width / PROP_RES) * p.s
+      const h = (p.img.height / PROP_RES) * p.s
       c.setTransform(m.a, 0, sway * m.a, m.d, m.e + p.x * m.a, m.f + (p.y + 2) * m.d)
       c.drawImage(p.img, -w / 2, -h + 2 * p.s, w, h)
     }

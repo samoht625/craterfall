@@ -1,10 +1,11 @@
 import { Rng, clamp } from '../../shared/math'
 import { W } from '../../shared/terrain'
 import { col3, tryBake, type Baker, type Uniforms } from './baker'
-import { hex, type Biome, type RGB } from './biome'
+import { hex, type Biome, type RGB, type Sea } from './biome'
 import { release } from './cache'
 import { LAGOON } from './landmarks'
 import { paintBuilt } from './range-landmarks'
+import { BRIDGE_STRAIT, paintBridge, paintGrove, paintSkyline, seatBridge, seatSkyline } from './range-scenes'
 import { CREST_FRAG, HEIGHT_FRAG, MESH_FRAG, MESH_VERT, SHADE_FRAG, TREE_FRAG, TREE_VERT } from './range-shader'
 import type { Ridge } from './ridges'
 
@@ -31,23 +32,46 @@ const RISE: Partial<Record<Biome['landmark'], number[]>> = {
   pagoda: [0, 160, 200],
   ruins: [0, 110, 140, 170],
   windmill: [0, 0, 110],
+  bridge: [110, 200],
+  grove: [0, 260, 370, 500],
 }
 
-/** A parallax range sculpted as a lit 3D height field and baked into images on demand. */
-export function buildRange(b: Biome, i: number, seed: number, L: number, skyline: number): Ridge | null {
+/** Water colors from the shallows out to the deep, the far horizon, and the tint below the layer. */
+const WATER: Record<Sea | 'lagoon', { shallow: string; mid: string; deep: string; far: string; foot: string }> = {
+  lagoon: { shallow: '#73f2e0', mid: '#1fb8cc', deep: '#1480bd', far: '#80d9f2', foot: '#6ae8e0' },
+  polar: { shallow: '#86e2ea', mid: '#2a7fae', deep: '#143f7a', far: '#a4c8e2', foot: '#2f6796' },
+  pacific: { shallow: '#58d2cc', mid: '#1c86c2', deep: '#10509a', far: '#f2c49c', foot: '#2474b4' },
+  bay: { shallow: '#9ccac4', mid: '#4c8ea6', deep: '#2f688e', far: '#f4d8c4', foot: '#5c90a6' },
+}
+/** Height of the ranges that stand in each sea, far to near. */
+const SEA_AMP: Record<Sea, number[]> = { polar: [0, 96, 82, 66], pacific: [0, 168, 110, 70], bay: [0, 62, 38, 28] }
+/** Far edge of the water in each range. The far water sits high, so the sea and what stands in it clear tall ground. */
+const SHORE: Record<Sea, number[]> = { polar: [0, 190, 245, 290], pacific: [0, 232, 275, 322], bay: [0, 194, 290, 322] }
+/** How far down the view each range hangs, far to near. */
+const DROP = [20, 40, 60, 80]
+
+/**
+ * A parallax range sculpted as a lit 3D height field and baked into images on demand.
+ * `ground` is the battlefield's surface, so a landmark can stand where the ground hides it least.
+ */
+export function buildRange(b: Biome, i: number, seed: number, L: number, skyline: number, ground?: (x: number) => number): Ridge | null {
   const style = b.ridgeStyle
   const lagoon = b.landmark === 'lagoon'
   const islands = lagoon && i > 0
-  const kind = islands ? 6 : style === 'mesa' ? 2 : style === 'terraces' ? (i === 0 ? 0 : 3) : style === 'spires' ? 4 : style === 'hills' ? (lagoon ? 0 : 1) : b.id === 'volcanic' ? 5 : 0
-  const TILT = kind === 2 ? 0.16 : kind === 4 ? 0.22 : islands ? 0.32 : 0.28
-  const shape = kind === 1 ? (i >= 2 ? 1.15 : 0.7) : style === 'terraces' ? (i === 0 ? 1.0 : 0.85) : kind === 4 ? 0.95 : kind === 2 ? 0.95 : lagoon ? 0.6 : b.landmark === 'volcano' && i === 0 ? 0.7 : 1.1
+  const sea = b.sea && i > 0 ? b.sea : null
+  const grove = b.landmark === 'grove'
+  const kind = islands ? 6 : style === 'mesa' ? (b.sea && i === 0 ? 0 : 2) : style === 'terraces' ? (i === 0 ? 0 : 3) : style === 'spires' ? 4 : style === 'hills' ? (lagoon ? 0 : 1) : b.id === 'volcanic' ? 5 : 0
+  const TILT = sea ? 0.3 : kind === 2 ? 0.16 : kind === 4 ? 0.22 : islands ? 0.32 : 0.28
+  const shape = b.sea && i === 0 ? (b.sea === 'bay' ? 0.32 : 0.8) : kind === 1 ? (i >= 2 ? 1.15 : 0.7) : style === 'terraces' ? (i === 0 ? 1.0 : 0.85) : kind === 4 ? 0.95 : kind === 2 ? 0.95 : lagoon ? 0.6 : b.landmark === 'volcano' && i === 0 ? 0.7 : 1.1
   let amp = Math.min(270, [215, 155, 104, 66][i] * shape * skyline)
   if (islands) amp = [0, 60, 52, 48][i] * skyline
-  const spacing = [300, 250, 210, 180][i] * (kind === 2 ? 1.2 : kind === 1 ? 1.15 : islands ? 1.6 : kind === 4 ? 0.75 : 1)
+  if (sea) amp = SEA_AMP[sea][i] * Math.min(1.15, skyline)
+  const spacing = [300, 250, 210, 180][i] * (sea === 'polar' ? (i === 1 ? 1.5 : 1.9) : kind === 2 ? 1.2 : kind === 1 ? 1.15 : islands ? 1.6 : kind === 4 ? 0.75 : 1)
   const sc = [1.25, 1.1, 0.95, 0.85][i]
-  const base = islands ? LAGOON[i] + 60 * TILT : [300, 330, 360, 395][i] - 10
+  const water = sea === 'polar' ? amp * 0.28 : sea ? 6 : 0
   const z0 = islands ? -60 : -spacing * 0.55
-  const z1 = Math.min(spacing * (kind === 2 ? 1.0 : 1.5), (H - base) / TILT + 40)
+  const base = islands ? LAGOON[i] - z0 * TILT : sea ? SHORE[sea][i] - z0 * TILT + water : b.sea === 'bay' ? 213 : [300, 330, 360, 395][i] - 10
+  const z1 = sea ? (H - base) / TILT + 40 : Math.min(spacing * (kind === 2 ? 1.0 : 1.5), (H - base) / TILT + 40)
   const depth = z1 - z0
 
   // Palette: the same atmospheric ramp the flat ranges use, with a little more reach.
@@ -57,20 +81,21 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
   const atmos = Math.min(0.6, [0.22, 0.13, 0.05, 0][i] * b.hazeAmt) * (kind === 4 ? 0.5 : 1)
   const air = (c: RGB) => lerp3(c, haze, atmos)
   const shadeC = lerp3(scale3(lerp3(raw, hex(b.sky[0]), 0.4), 0.6), [10, 14, 30], 0.1)
-  const litC = lerp3(raw, glow, kind === 4 ? 0.2 : b.id === 'autumn' ? 0.32 : lagoon && i === 0 ? 0.25 : b.moon ? 0.32 : kind === 5 ? 0.36 : 0.42)
+  const litC = lerp3(raw, glow, kind === 4 ? 0.2 : b.id === 'autumn' ? 0.32 : lagoon && i === 0 ? 0.25 : b.sea === 'pacific' ? 0.24 : b.moon ? 0.32 : kind === 5 ? 0.36 : 0.42)
   const body = air(raw)
   const dark = air(lerp3(raw, shadeC, [0.85, 1, 1, 1][i]))
   const lit = air(litC)
-  const foot = islands ? hex('#6ae8e0') : lerp3(raw, haze, Math.min(1, (atmos + 0.62 - i * 0.1) * (kind === 4 ? 0.4 : kind === 1 ? 0.85 : lagoon ? 0.6 : 1)))
+  const wet = islands ? WATER.lagoon : sea ? WATER[sea] : null
+  const foot = wet ? hex(wet.foot) : lerp3(raw, haze, Math.min(1, (atmos + 0.62 - i * 0.1) * (kind === 4 ? 0.4 : kind === 1 ? 0.85 : lagoon ? 0.6 : 1)))
 
-  const snowy = !!b.snow && (i < 2 || b.id === 'arctic')
+  const snowy = !!b.snow && (i < 2 || b.id === 'arctic' || b.id === 'antarctica')
   const snow = hex(b.snow ?? '#ffffff')
-  const snowLine = !snowy ? 9 : b.id === 'arctic' ? (i < 2 ? 0.12 : 0.0) : i === 0 ? 0.52 : 0.6
+  const snowLine = !snowy ? 9 : b.id === 'antarctica' ? (i === 0 ? 0 : -1) : b.id === 'arctic' ? (i < 2 ? 0.12 : 0.0) : i === 0 ? 0.52 : 0.6
   const snowDark = air(lerp3(snow, lerp3(shadeC, hex(b.sky[1]), 0.4), 0.62))
   const snowLit = lerp3(lerp3(snow, haze, atmos * 0.4), glow, 0.08)
 
   const wk = b.woods.kind
-  const wooded = (wk === 'pine' || wk === 'round' || wk === 'palm') && (i >= 2 || (islands && i >= 1))
+  const wooded = (wk === 'pine' || wk === 'round' || wk === 'palm') && (i >= 2 || ((islands || sea) && i >= 1) || grove)
   const leaf = air(b.woods.color)
   const leaf2 = air(b.woods.accent ?? (b.id === 'highland' ? [84, 130, 60] : b.id === 'tropical' ? [70, 150, 70] : lerp3(b.woods.color, raw, 0.25)))
   const alt: RGB =
@@ -79,9 +104,12 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
     : b.id === 'sakura' ? [130, 170, 120]
     : b.id === 'tropical' ? (i === 0 ? [80, 170, 130] : [90, 170, 90])
     : b.id === 'ruins' ? [60, 90, 100]
+    : b.id === 'hawaii' ? [96, 170, 70]
+    : b.id === 'redwoods' ? [70, 120, 70]
+    : b.id === 'sanfrancisco' ? (i <= 1 ? [196, 172, 96] : [150, 160, 80])
     : scale3(lerp3(raw, [128, 128, 128], 0.3), 1)
 
-  const glowKind = b.geology === 'basalt' ? 1 : b.geology === 'alien' ? 2 : b.geology === 'slate' && i > 0 ? 3 : 0
+  const glowKind = b.geology === 'basalt' && b.emit > 0.5 ? 1 : b.geology === 'alien' ? 2 : b.geology === 'slate' && i > 0 ? 3 : 0
 
   // Landmarks that belong in the terrain itself.
   const rng = new Rng(seed * 31 + i * 977 + 11)
@@ -101,6 +129,12 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
   } else if (b.landmark === 'glacier' && i === 2) {
     markKind = 3
     along(750, (x) => marks.push([x, 110, 210, 70]))
+  } else if (b.landmark === 'bridge' && i === 1) {
+    // A strait for the bridge to cross, where the battlefield leaves it in view.
+    markKind = 5
+    const pref = W / 2 + (seed % 2 ? 1 : -1) * rng.range(70, 210)
+    const x = SPAN / 2 - W / 2 + (ground ? seatBridge(ground, base - water + DROP[i], pref) : pref)
+    for (const o of [-2600, 0, 2600]) marks.push([x + o, 0, BRIDGE_STRAIT, 0])
   } else if (b.landmark === 'spires') {
     markKind = 4
     along(170 + i * 40, (x) => marks.push([x, rng.range(-20, 120), rng.range(24, 40), rng.range(80, 170) * (1.3 - i * 0.18)]))
@@ -129,9 +163,15 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
     iMark: markKind,
     uShape: [amp, spacing, sc, TILT],
     uBaseY: base,
-    uWater: islands ? 0 : -5000,
+    uWater: islands ? 0 : sea ? water : -5000,
+    iSea: sea === 'polar' ? 1 : sea === 'pacific' ? 2 : sea === 'bay' ? 3 : 0,
+    uSeaA: col3(wet?.shallow ?? '#000000'),
+    uSeaB: col3(wet?.mid ?? '#000000'),
+    uSeaC: col3(wet?.deep ?? '#000000'),
+    uSeaFar: col3(wet?.far ?? '#000000'),
+    uMist: col3(sea ? lerp3(raw, haze, 0.6) : foot),
     uL,
-    uForest: wooded ? (islands ? 0.5 : i === 3 ? 0.54 : 0.5) : 0,
+    uForest: wooded ? (grove ? 0.78 : islands ? 0.5 : i === 3 ? 0.54 : 0.5) : 0,
     uDark: col3(dark),
     uBody: col3(body),
     uLit: col3(lit),
@@ -187,7 +227,7 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
     return [hi, lo]
   }
 
-  const treeSize = islands ? [0, 7, 9, 12][i] : i === 3 ? 13 : 9
+  const treeSize = islands ? [0, 7, 9, 12][i] : grove ? [8, 11, 15, 20][i] : i === 3 ? 13 : 9
   const chunks = new Map<number, Chunk>()
   let failed = false
   let clock = 0
@@ -229,6 +269,11 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
 
   const pal = { dark: css(dark), body: css(body), lit: css(lit), foot: css(foot) }
   const lmSeed = seed + i * 131
+  let city: number | null = null
+  if (b.landmark === 'bridge' && i === 0) {
+    const pref = W / 2 + (seed % 2 ? -1 : 1) * 230
+    city = SPAN / 2 - W / 2 + (ground ? seatSkyline(ground, base - 6 + DROP[i], pref) : pref)
+  }
   const built = b.landmark === 'pagoda' || b.landmark === 'ruins' || b.landmark === 'windmill'
 
   let warmed = false
@@ -257,7 +302,7 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
 
   const draw = (c: CanvasRenderingContext2D, x0: number, x1: number, px: number) => {
     const want = density(px)
-    if (markKind === 1) {
+    if (markKind === 1 && b.emit > 0.5) {
       for (const m of marks) if (m[0] > x0 - 300 && m[0] < x1 + 300) plume(c, m[0], at(m[0]), L, m[0] | 0)
     }
     c.save()
@@ -272,6 +317,9 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
       c.drawImage(ch.cv, 3 * s, 0, (CHUNK + 2) * s, ch.cv.height, n * CHUNK - 1, ch.top, CHUNK + 2, H - ch.top)
     }
     if (built) paintBuilt(c, b, i, pal, SPAN / 2, at, lmSeed, L, x0, x1, px)
+    if (grove && i > 0) paintGrove(c, b, i, pal, at, lmSeed, L, x0, x1)
+    if (markKind === 5) for (const m of marks) if (m[0] > x0 - 560 && m[0] < x1 + 560) paintBridge(c, b, pal, m[0], base - water, L, px, lmSeed)
+    if (city !== null) paintSkyline(c, b, pal, city, base - 6, at, L, x0, x1, px, lmSeed)
     c.restore()
     const keep = Math.max(keepMin, Math.ceil((x1 - x0) / CHUNK) + 4)
     if (chunks.size > keep) {
@@ -285,7 +333,7 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
   const rise = RISE[b.landmark]?.[i] ?? 0
   return {
     x: W / 2 - SPAN / 2,
-    y: [20, 40, 60, 80][i],
+    y: DROP[i],
     w: SPAN,
     h: H,
     depth: [0.08, 0.24, 0.46, 0.74][i],

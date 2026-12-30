@@ -9,7 +9,8 @@ uniform vec4 uView;     // x0, top, width, height of the output in range units
 uniform float uBaseY;
 uniform float uWater;   // water level, or a very low value
 uniform vec4 uMarks[8]; // landmark x, z, radius, height
-uniform int iMark;      // 1 volcano, 2 buttes, 3 glacier, 4 spires
+uniform int iMark;      // 1 volcano, 2 buttes, 3 glacier, 4 spires, 5 strait
+uniform int iSea;       // 0 lagoon or none, 1 polar, 2 pacific, 3 bay
 `
 
 const NOISE = `${FAST_NOISE}
@@ -125,11 +126,16 @@ vec4 field(vec2 p) {
   float mh = -1000.0;
   vec2 mg = vec2(0.0);
   float mf = 0.0;
+  float cut = 0.0;
   for (int k = 0; k < 8; k++) {
     vec4 m = uMarks[k];
     if (m.z <= 0.0) continue;
     vec2 d = p - m.xy;
     if (abs(d.x) > m.z * 1.3) continue;
+    if (iMark == 5) {
+      cut = max(cut, 1.0 - smoothstep(0.45, 1.0, abs(d.x) / m.z + (fn(q / 45.0) - 0.5) * 0.3));
+      continue;
+    }
     float len = length(d);
     float t = len / m.z;
     float v = -1000.0;
@@ -237,14 +243,20 @@ vec4 field(vec2 p) {
   // The ground falls away toward the viewer.
   float front = smoothstep(uShape.y * 0.5, uField.y + uField.w, p.y);
   if (iKind != 6) h -= front * front * 60.0;
+  h = mix(h, min(h, -30.0), cut);
+  if (iSea == 2) {
+    // A broken coast: headlands with open bays between them.
+    float land = smoothstep(0.4, 0.62, fn(vec2(q.x / 420.0 + float(iLayer) * 5.3, 1.7 + q.y / 900.0)) + (ffbm(q / 60.0, 2) - 0.5) * 0.12);
+    h = mix(-30.0, h, land);
+  }
 
   float forest = 0.0;
   if (uForest > 0.0) {
     forest = smoothstep(0.45, 0.55, ffbm(q / 110.0 + 50.0, 3) + uForest - 0.5 + (iKind == 6 ? 0.2 : 0.0));
     forest *= 1.0 - smoothstep(1.0, 1.8, slope);
     forest *= 1.0 - onMark;
-    if (iKind == 6) forest *= smoothstep(uWater + 5.0, uWater + 10.0, h);
-    else forest *= 1.0 - smoothstep(0.55, 0.8, rel) * (iKind == 0 ? 1.0 : 0.3);
+    if (uWater > -1000.0) forest *= smoothstep(uWater + 5.0, uWater + 10.0, h);
+    if (iKind != 6) forest *= 1.0 - smoothstep(0.55, 0.8, rel) * (iKind == 0 ? 1.0 : 0.3);
   }
   return vec4(h, gul, feat, forest);
 }
@@ -356,6 +368,11 @@ uniform vec3 uLeaf2;
 uniform vec3 uAlt;
 uniform vec4 uLook;  // snow line, glow kind, forest, air
 uniform vec2 uHaze;  // top and bottom of the foot haze
+uniform vec3 uSeaA;  // water over the shallows
+uniform vec3 uSeaB;
+uniform vec3 uSeaC;  // deep water
+uniform vec3 uSeaFar;
+uniform vec3 uMist;
 uniform float uTexel;
 in vec3 vW;
 
@@ -373,17 +390,15 @@ void main() {
   vec3 col;
   float emit = 0.0;
 
+  bool sea = uWater > -1000.0;
   if (H.r < uWater) {
-    // Lagoon water: pale over the shallows, deeper offshore.
+    // Water: pale over the shallows, deeper offshore.
     float dep = uWater - H.r;
     float far = clamp((p.y - uField.y) / uField.w, 0.0, 1.0);
-    vec3 shallow = vec3(0.45, 0.95, 0.88);
-    vec3 mid = vec3(0.12, 0.72, 0.8);
-    vec3 deep = vec3(0.08, 0.5, 0.74);
     float reef = ffbm(q / vec2(60.0, 30.0), 3);
-    col = mix(shallow, mid, smoothstep(1.0, 10.0, dep + (reef - 0.5) * 8.0));
-    col = mix(col, deep, smoothstep(8.0, 26.0, dep + (reef - 0.5) * 14.0) * 0.8);
-    col = mix(mix(uFoot, vec3(0.5, 0.85, 0.95), 0.5), col, smoothstep(0.0, 0.3, far));
+    col = mix(uSeaA, uSeaB, smoothstep(1.0, 10.0, dep + (reef - 0.5) * 8.0));
+    col = mix(col, uSeaC, smoothstep(8.0, 26.0, dep + (reef - 0.5) * 14.0) * 0.8);
+    col = mix(mix(uFoot, uSeaFar, 0.5), col, smoothstep(0.0, 0.3, far));
     float w1 = fn(vec2(q.x / 22.0, q.y / 3.0));
     float w2 = fn(vec2(q.x / 7.0, q.y / 1.6) + 30.0);
     col *= 0.95 + 0.1 * w1;
@@ -430,7 +445,16 @@ void main() {
     col *= 0.86 + 0.24 * band + 0.1 * fine;
     float varnish = ffbm(vec2(sp.x / 5.0, vW.y / 60.0), 2);
     col *= 1.0 - smoothstep(0.5, 0.75, varnish) * 0.15 * steep;
-  } else if (iKind == 1 || iKind == 3 || iKind == 6 || (iKind == 0 && iLayer >= 2)) {
+    if (iSea == 1) {
+      // Ice cliffs: fluted faces, blue in the seams and glowing at the waterline.
+      col = ramp(l) * (0.94 + 0.12 * det);
+      float flute = fn(vec2(sp.x / 3.5, vW.y / 50.0));
+      float seam = fn(vec2(vW.y / 5.0 + broad * 2.0, 5.0));
+      col *= 0.9 + 0.16 * flute + 0.06 * seam;
+      col = mix(col, vec3(0.3, 0.68, 0.9), smoothstep(0.55, 0.8, flute) * 0.4 * steep);
+      col = mix(col, vec3(0.5, 0.92, 0.96), (1.0 - smoothstep(0.0, 9.0, vW.y - uWater)) * 0.55);
+    }
+  } else if (iKind == 1 || iKind == 3 || iKind == 6 || (iKind == 0 && (iLayer >= 2 || iSea == 2))) {
     // Meadows and bare rock.
     float grass = (1.0 - smoothstep(0.35, 0.6, steep + (broad - 0.5) * 0.4));
     vec3 alt = uAlt * (0.55 + 0.75 * l);
@@ -458,6 +482,13 @@ void main() {
     vec3 leaf = mix(uLeaf, uLeaf2, smoothstep(0.45, 0.6, ffbm(q / 40.0 + 9.0, 2)));
     vec3 fc = mix(leaf * 0.55 + uDark * 0.3, leaf * 1.1 + uLit * 0.15, l) * (0.8 + 0.4 * cn);
     col = mix(col, mix(fc, uBody, uLook.w), smoothstep(0.2, 0.7, H.a + (cn - 0.5) * 0.4) * 0.85);
+  }
+
+  if (sea && iKind != 6 && iSea != 1) {
+    // Wet rock along the shore.
+    float shore = 1.0 - smoothstep(uWater + 1.0, uWater + 4.0 + det * 4.0, vW.y);
+    vec3 rockC = iSea == 2 ? mix(vec3(0.07, 0.06, 0.08), vec3(0.34, 0.29, 0.27), l) : mix(vec3(0.36, 0.31, 0.27), vec3(0.86, 0.77, 0.63), l);
+    col = mix(col, rockC, shore);
   }
 
   // Snow settles on gentler ground and runs down the gullies.
@@ -523,12 +554,12 @@ void main() {
   float valley = (1.0 - smoothstep(-0.05, 0.4, rel)) * (iKind == 4 ? 0.12 : 0.22);
   float mist = ffbm(vec2(q.x / 160.0, sy / 30.0), 3);
   float air = clamp(valley * (0.6 + 0.8 * mist) + back * (iKind == 4 ? 0.08 : 0.14), 0.0, 0.8);
-  if (iKind == 6) air *= 0.3;
-  col = mix(col, uFoot, air);
+  if (sea) air *= 0.3;
+  col = mix(col, uMist, air);
   col = mix(col, glowC, emit * (1.0 - air * 0.5));
   float hzT = clamp((sy - uHaze.x) / (uHaze.y - uHaze.x), 0.0, 1.0);
   float foot = hzT < 0.45 ? hzT * 0.8 : mix(0.36, 1.0, smoothstep(0.45, 0.97, hzT));
-  if (iKind == 6) foot = smoothstep(uHaze.y - 80.0, uHaze.y, sy);
+  if (sea) foot = smoothstep(uHaze.y - 80.0, uHaze.y, sy);
   col = mix(col, uFoot, foot * (1.0 - emit * 0.4 * (1.0 - hzT)));
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
@@ -628,11 +659,12 @@ void main() {
   col *= 0.75 + 0.25 * q.y;
   if (uSnowy > 0.0) col = mix(col, uSnowLit * (0.7 + 0.3 * l), smoothstep(0.55, 0.8, n.y + (tex - 0.5) * 0.5) * uSnowy);
   col = mix(col, uBody, uLook.w);
-  float valley = iKind == 6 ? 0.05 : (1.0 - smoothstep(-0.05, 0.45, vRel)) * 0.3;
+  bool sea = uWater > -1000.0;
+  float valley = sea ? 0.05 : (1.0 - smoothstep(-0.05, 0.45, vRel)) * 0.3;
   col = mix(col, uFoot, valley);
   float hzT = clamp((vY - uHaze.x) / (uHaze.y - uHaze.x), 0.0, 1.0);
   float foot = hzT < 0.45 ? hzT * 0.8 : mix(0.36, 1.0, smoothstep(0.45, 0.97, hzT));
-  if (iKind == 6) foot = smoothstep(uHaze.y - 80.0, uHaze.y, vY);
+  if (sea) foot = smoothstep(uHaze.y - 80.0, uHaze.y, vY);
   outColor = vec4(clamp(mix(col, uFoot, foot), 0.0, 1.0), 1.0);
 }
 `
