@@ -1,6 +1,6 @@
 import { release } from './cache'
 
-function mount(after: Element, el: HTMLElement) {
+export function mount(after: Element, el: HTMLElement) {
   el.setAttribute('aria-hidden', 'true')
   el.style.position = 'absolute'
   el.style.left = '0'
@@ -81,6 +81,7 @@ export class Layers {
   private next = 0
   private lit = false
   private litShown = false
+  private covered = false
   private flashing = false
   private flashColor = ''
   private k = 1
@@ -119,6 +120,7 @@ export class Layers {
     this.k = k
     this.next = 0
     this.lit = false
+    this.covered = false
   }
 
   /** Marks the light layer as holding this frame's light. */
@@ -127,7 +129,17 @@ export class Layers {
   }
 
   get active() {
-    return this.lit
+    return this.lit || this.covered
+  }
+
+  /** The element GPU effects are laid over. */
+  get under() {
+    return this.gradeEl
+  }
+
+  /** While GPU effects cover the scene, callouts go above them. */
+  cover(on: boolean) {
+    this.covered = on
   }
 
   /** A context for drawing over the light inside a device rectangle, or null when the rectangle is off screen. */

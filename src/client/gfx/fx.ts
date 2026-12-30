@@ -9,6 +9,8 @@ import { TEAM, hex, mix, rgba, type Biome } from './biome'
 import { SoftLayer } from './cache'
 import { Batch, Xform, easeOut, fade, polyline, ribbon } from './fx-draw'
 import * as S from './fx-sprites'
+import { Look, lampOf, rgbOf, type GpuFx } from './gpu-fx'
+import { Swarm } from './gpu-swarm'
 import type { Layers } from './layers'
 import { ANCHORED, drawShape } from './shapes'
 
@@ -99,6 +101,7 @@ interface Wake {
   w: number
 }
 
+const anchored = (e: Entity) => !!e.shape && ANCHORED.has(e.shape)
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 const TAU = Math.PI * 2
 const sat = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -168,6 +171,44 @@ export class Fx {
     this.layers = layers
     if (layers) this.light.host(layers.light, layers.lightCtx)
   }
+  private pipeline: GpuFx | null = null
+  /** Extra effects that only exist on the GPU path. */
+  swarm: Swarm | null = null
+  /** The pipeline while it takes this frame's sprites. */
+  private gpu: GpuFx | null = null
+
+  useGpu(g: GpuFx | null) {
+    this.pipeline = g
+    this.swarm = g ? new Swarm(g) : null
+    if (this.swarm && this.biome) this.swarm.reset(this.biome)
+  }
+
+  private get extra() {
+    return this.pipeline?.alive ? this.swarm : null
+  }
+
+  /** Whether anything worth waking the GPU for is on screen. */
+  get busy() {
+    return this.blasts.length + this.beams.length + this.fields.length > 0 || !!this.swarm?.busy
+  }
+
+  private op(c: Ctx, add: boolean) {
+    c.globalCompositeOperation = add ? 'lighter' : 'source-over'
+    if (this.gpu) this.gpu.additive = add
+  }
+
+  private img(c: Ctx, img: Img, x: number, y: number, w: number, h: number) {
+    if (this.gpu?.image(img, 0, 0, 0, x, y, w, h, c.globalAlpha)) return
+    c.drawImage(img, x, y, w, h)
+  }
+
+  /** A sprite crossfading into the next frame of its animation. */
+  private morph(c: Ctx, img: Img, next: Img, m: number, x: number, y: number, r: number, a: number) {
+    if (a <= 0.01 || r <= 0) return
+    if (this.gpu?.image(img, 0, 0, 0, x - r, y - r, r * 2, r * 2, Math.min(1, a), next, m)) return
+    this.body(c, m < 0.5 ? img : next, x, y, r, a)
+  }
+
   /** Device pixels per CSS pixel, which sets how finely large soft sprites are gathered. */
   dpr = 1
   private blasts: Blast[] = []
@@ -215,6 +256,7 @@ export class Fx {
     this.recoil = [0, 0]
     this.hit = [0, 0]
     this.atm = S.atmosphere(biome)
+    this.swarm?.reset(biome)
     S.muzzleSprite(null)
     S.jetSprite(null)
     S.shockSprite('#ffd9a0')
@@ -228,11 +270,13 @@ export class Fx {
 
   bind(state: GameState) {
     this.state = state
+    this.swarm?.bind(state.terrain)
   }
 
   glow(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, a = 1) {
     const s = S.glowSprite(color)
     const alpha = Math.max(0, Math.min(1, a))
+    if (this.gpu?.image(s, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha)) return
     c.globalAlpha = alpha
     if (this.gather.min !== Infinity && this.gather.add(s, x, y, r, alpha)) return
     c.drawImage(s, x - r, y - r, r * 2, r * 2)
@@ -243,6 +287,8 @@ export class Fx {
     if (a <= 0.01) return
     const s = S.haloSprite(color)
     const alpha = Math.min(1, a)
+    // Real lights now carry the wide cast of each blast.
+    if (this.gpu?.image(s, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha * 0.6)) return
     if (this.gather.min !== Infinity && this.gather.add(s, x, y, r, alpha)) return
     c.globalAlpha = alpha
     c.drawImage(s, x - r, y - r, r * 2, r * 2)
@@ -251,6 +297,7 @@ export class Fx {
   private lit(c: Ctx, img: Img, x: number, y: number, r: number, a: number) {
     if (a <= 0.01) return
     const alpha = Math.min(1, a)
+    if (this.gpu?.image(img, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha)) return
     if (this.gather.min !== Infinity && this.gather.add(img, x, y, r, alpha)) return
     c.globalAlpha = alpha
     c.drawImage(img, x - r, y - r, r * 2, r * 2)
@@ -260,6 +307,7 @@ export class Fx {
   private body(c: Ctx, img: Img, x: number, y: number, r: number, a: number) {
     if (a <= 0.01 || r <= 0) return
     const alpha = Math.min(1, a)
+    if (this.gpu?.image(img, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha)) return
     if (this.gathering && this.soft.add(img, x, y, r, alpha)) return
     c.globalAlpha = alpha
     c.drawImage(img, x - r, y - r, r * 2, r * 2)
@@ -267,6 +315,7 @@ export class Fx {
 
   private sprite(c: Ctx, img: Img, x: number, y: number, r: number, a: number) {
     if (a <= 0.01 || r <= 0) return
+    if (this.gpu?.image(img, 0, 0, 0, x - r, y - r, r * 2, r * 2, Math.min(1, a))) return
     c.globalAlpha = Math.min(1, a)
     c.drawImage(img, x - r, y - r, r * 2, r * 2)
   }
@@ -401,6 +450,7 @@ export class Fx {
           }
           for (let i = 0; i < 9; i++) this.add('spark', x, y, d.x * rnd(2.5, 6) + rnd(-1.2, 1.2), d.y * rnd(2.5, 6) + rnd(-1.2, 1.2), rnd(8, 18), 1.2, energy ? muzzleCol : '#ffd27a', 0.05, 0.9)
           this.shake = Math.max(this.shake, 1.5)
+          this.extra?.muzzle(x, y, d.x, d.y, muzzleCol, energy)
           break
         }
         case 'explode':
@@ -415,6 +465,7 @@ export class Fx {
           } else if (this.popups.length < 8) this.popups.push({ x: e.x, y: e.y - 10, points: e.points, life: 80, tank: e.tank })
           for (let i = 0; i < 6; i++) this.add('spark', e.x, e.y + 12, rnd(-3, 3), rnd(-3, 0), 16, 1.2, e.points > 0 ? '#ffe08a' : '#ff6b6b', 0.1)
           // Armor chips fly off a solid hit.
+          if (!last) this.extra?.hit(e.x, e.y + 12, e.points)
           if (!last && Math.abs(e.points) >= 10) for (let i = 0; i < 5; i++) this.add('clod', e.x, e.y + 10, rnd(-3, 3), rnd(-4.5, -2), rnd(35, 55), rnd(1.5, 2.5), i % 2 ? TEAM[e.tank] : '#3a3f4a', 0.16, 0.99)
           break
         }
@@ -423,6 +474,7 @@ export class Fx {
           if (this.beams.length > 40) this.beams.shift()
           const b: Beam = { ...e, life: max, max, path: e.style === 'sniper' ? this.sniperPath.slice() : [], forks: [] }
           this.beams.push(b)
+          if (Number.isFinite(e.x0 + e.y0 + e.x1 + e.y1)) this.extra?.beam(e.x0, e.y0, e.x1, e.y1, e.color, e.style)
           if (e.style === 'dirt') {
             const dx = e.x1 - e.x0
             const dy = e.y1 - e.y0
@@ -520,6 +572,7 @@ export class Fx {
     const grounded = this.nearGround(x, y, R)
     const atm = this.atm
     if (FIREWORKS.has(kind) && style !== 'dirt') this.fireworks(x, y, R, this.def!.color)
+    this.extra?.explode(x, y, R, main, style, grounded)
     if (r >= 70 && style !== 'dirt' && style !== 'water') {
       this.flash = Math.max(this.flash, Math.min(0.4, r / 240))
       this.flashColor = style === 'nuke' ? '#fff0d0' : main
@@ -906,6 +959,7 @@ export class Fx {
     c.globalAlpha = 1
     for (const e of sim.entities) if (!e.hidden) this.entity(c, e, k)
     c.restore()
+    if (this.pipeline?.active) this.swarm?.carry(sim.entities, anchored)
   }
 
   private glowFn = (c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, a?: number) => this.glow(c, x, y, r, color, a)
@@ -1224,6 +1278,13 @@ export class Fx {
     c.lineCap = 'round'
     c.lineJoin = 'round'
     this.xf.read(c)
+    const gpu = (this.gpu = this.pipeline?.active ? this.pipeline : null)
+    this.xf.gpu = this.batch.gpu = gpu
+    if (gpu) {
+      this.swarm!.step(wind)
+      this.castFields(gpu)
+      this.swarm!.drawBack()
+    }
     for (const w of this.webs) {
       w.life--
       const grow = Math.min(1, (60 - w.life) / 10)
@@ -1256,7 +1317,7 @@ export class Fx {
     c.globalAlpha = 1
     if (this.fields.length) this.drawFields(c)
     this.xf.reset(c)
-    c.globalCompositeOperation = 'source-over'
+    this.op(c, false)
 
     const kk = Math.max(1, Math.min(1.6, 0.9 / zoom))
     for (const w of this.fading) {
@@ -1276,7 +1337,8 @@ export class Fx {
     for (const p of this.ps) if (p.kind === 'smoke' && p.wait <= 0 && ++smoke > 3) break
     let heavy = 0
     for (const b of this.blasts) if (b.style === 'fire' || b.style === 'burst' || b.style === 'nuke') heavy += b.style === 'nuke' ? 4 : 1
-    this.gathering = smoke > 3 || heavy > 2
+    this.gathering = !gpu && (smoke > 3 || heavy > 2)
+    if (gpu) gpu.look = Look.Smoke
     if (this.gathering) {
       soft.begin(c, 'source-over', this.dpr)
       // Gather nearly everything so draw order holds.
@@ -1311,7 +1373,8 @@ export class Fx {
           const f = sat((t - 0.2) / 0.7) * 2
           const i = Math.min(1, f | 0)
           const m = f - i
-          if (m < 0.35 || r * this.xf.s < 24) this.body(c, set[o + (m < 0.5 ? i : i + 1)], p.x, p.y, r, a)
+          if (gpu) this.morph(c, set[o + i], set[o + i + 1], m, p.x, p.y, r, a)
+          else if (m < 0.35 || r * this.xf.s < 24) this.body(c, set[o + (m < 0.5 ? i : i + 1)], p.x, p.y, r, a)
           else if (m > 0.65) this.body(c, set[o + i + 1], p.x, p.y, r, a)
           else {
             const w = (m - 0.35) / 0.3
@@ -1330,6 +1393,7 @@ export class Fx {
         }
       }
     }
+    if (gpu) gpu.look = Look.Fire
     for (const b of this.blasts) {
       if (b.wait > 0) continue
       if (b.style === 'nuke') this.drawMushroom(c, b, wind)
@@ -1337,6 +1401,10 @@ export class Fx {
     }
     if (this.gathering) soft.end(c, 'source-over')
     this.gathering = false
+    if (gpu) {
+      this.swarm!.drawFire()
+      gpu.look = Look.Smoke
+    }
 
     const batch = this.batch
     for (const p of this.ps) {
@@ -1353,7 +1421,7 @@ export class Fx {
           const r = p.size * 1.25
           const st2 = Math.min(1, Math.abs(p.vy) * 0.12)
           c.globalAlpha = sat(t * 1.8)
-          c.drawImage(S.dropSprite(p.color), p.x - r, p.y - r * (1 + st2), r * 2, r * 2 * (1 + st2))
+          this.img(c, S.dropSprite(p.color), p.x - r, p.y - r * (1 + st2), r * 2, r * 2 * (1 + st2))
           break
         }
         case 'bubble':
@@ -1377,15 +1445,20 @@ export class Fx {
     }
     batch.flush(c)
 
-    for (const b of this.blasts) if (b.wait <= 0) this.drawBody(c, b)
+    for (const b of this.blasts) {
+      if (b.wait > 0) continue
+      if (gpu) gpu.look = b.style === 'dirt' || b.style === 'ring' || b.style === 'water' ? Look.Smoke : b.style === 'tiny' || b.style === 'muzzle' ? Look.Fire : Look.Emit
+      this.drawBody(c, b)
+    }
+    if (gpu) gpu.look = Look.Body
     this.xf.reset(c)
     c.globalAlpha = 1
-    c.globalCompositeOperation = 'source-over'
+    this.op(c, false)
 
     if (this.beams.length) this.drawBeams(c)
     this.xf.reset(c)
 
-    c.globalCompositeOperation = 'lighter'
+    this.op(c, true)
     let lit = false
     for (const b of this.blasts) {
       if (b.style === 'dirt' || b.style === 'water' || b.style === 'ring' || b.style === 'burst') continue
@@ -1397,10 +1470,12 @@ export class Fx {
     }
     const light = this.layers ? this.light : soft
     if (lit) {
-      light.begin(c, 'lighter', this.dpr)
-      // Light is smooth enough to gather at any useful size.
-      light.min = 24
-      this.gather = light
+      if (!gpu) {
+        light.begin(c, 'lighter', this.dpr)
+        // Light is smooth enough to gather at any useful size.
+        light.min = 24
+        this.gather = light
+      }
       let n = 0
       for (const b of this.blasts) if (b.wait <= 0 && b.style !== 'burst') n++
       const dim = this.atm.night * Math.min(1, 2.2 / Math.sqrt(Math.max(1, n)))
@@ -1443,7 +1518,11 @@ export class Fx {
       }
     }
     batch.flush(c)
-    if (lit) {
+    if (gpu) {
+      this.swarm!.drawFront()
+      this.gpu = this.xf.gpu = this.batch.gpu = null
+      gpu.additive = false
+    } else if (lit) {
       this.gather = soft
       if (this.layers) {
         if (light.keep()) this.layers.showLight()
@@ -1507,7 +1586,8 @@ export class Fx {
     const i = Math.min(book.length - 1, f | 0)
     const a = (t > 0.7 ? (1 - t) / 0.3 : 1) * (b.style === 'burst' ? Math.min(1, age / 5) * 0.95 : 1)
     const m = f - i
-    if (!b.lite && i < book.length - 1 && m > 0.3 && m < 0.7 && r * this.xf.s > 60) {
+    if (this.gpu) this.morph(c, book.get(i), book.get(Math.min(book.length - 1, i + 1)), m, b.x, y, r, a)
+    else if (!b.lite && i < book.length - 1 && m > 0.3 && m < 0.7 && r * this.xf.s > 60) {
       // Blend into the next frame on large fireballs.
       const w = (m - 0.3) / 0.4
       this.body(c, book.get(i), b.x, y, r, a * (1 - w * 0.7))
@@ -1531,6 +1611,7 @@ export class Fx {
     const a = Math.min(1, (1 - t) * 3)
     const x = b.x + wind * t * 6
     const y = base - r * 0.66
+    if (this.gpu) return this.morph(c, book.get(i), book.get(Math.min(book.length - 1, i + 1)), m, x, y, r, a)
     this.body(c, book.get(i), x, y, r, a)
     if (i < book.length - 1 && m > 0.05) this.body(c, book.get(i + 1), x, y, r, a * m)
   }
@@ -1598,7 +1679,7 @@ export class Fx {
           const s = r * 2.2
           const h = s * (1 - t * t * 0.45)
           c.globalAlpha = Math.min(1, inv * 1.8)
-          c.drawImage(S.acidFans()[b.seed & 1], b.x - s / 2, b.y + R * 0.15 - h * 0.78, s, h)
+          this.img(c, S.acidFans()[b.seed & 1], b.x - s / 2, b.y + R * 0.15 - h * 0.78, s, h)
         } else this.spun(c, S.acidSplats()[b.seed & 1], b.x, b.y + t * t * R * 0.4, r, b.angle, Math.min(1, inv * 1.8))
         return
       }
@@ -1608,11 +1689,11 @@ export class Fx {
           const fr = S.splashFrames()
           const s = R * 3 + 10
           c.globalAlpha = Math.min(1, inv * 3)
-          c.drawImage(fr[Math.min(fr.length - 1, (t * fr.length) | 0)], b.x - s / 2, b.y + R * 0.2 - s * 0.8, s, s)
+          this.img(c, fr[Math.min(fr.length - 1, (t * fr.length) | 0)], b.x - s / 2, b.y + R * 0.2 - s * 0.8, s, s)
           const e = easeOut(t)
           const w = R * (0.6 + e * 1.3) + 4
           c.globalAlpha = inv * 0.7
-          c.drawImage(S.shockSprite('#bfe6ff'), b.x - w, b.y + R * 0.15 - w * 0.25, w * 2, w * 0.5)
+          this.img(c, S.shockSprite('#bfe6ff'), b.x - w, b.y + R * 0.15 - w * 0.25, w * 2, w * 0.5)
         } else {
           this.spun(c, S.waterBurst(), b.x, b.y + t * t * R * 0.5, (R * 1.4 + 4) * (0.4 + easeOut(t) * 0.8), b.seed, Math.min(1, inv * 1.6))
         }
@@ -1644,7 +1725,7 @@ export class Fx {
         const a = Math.min(1, inv * 1.6)
         const top = b.y + R * 0.25 - s * 0.85 + t * t * R * 0.3
         c.globalAlpha = a
-        c.drawImage(fr[f - i > 0.5 ? i + 1 : i], b.x - s / 2, top, s, s)
+        this.img(c, fr[f - i > 0.5 ? i + 1 : i], b.x - s / 2, top, s, s)
         return
       }
       default: {
@@ -1736,6 +1817,30 @@ export class Fx {
     }
   }
 
+  /** Light and distortion from lasting fields. */
+  private castFields(g: GpuFx) {
+    for (const f of this.fields) {
+      const age = f.max - f.life
+      const t = age / f.max
+      const fade = Math.min(1, (age + 1) / 8, f.life / 14)
+      if (f.kind === 'nova') {
+        g.lamp(f.x, f.y, 100 + f.r * 2.5, f.color, (1 - t) * 1.2)
+        g.shock(f.x, f.y, f.r * (0.25 + easeOut(t) * 0.95), 8 + f.r * 0.12, (1 - t) * 8)
+      } else if (f.kind === 'vortex') {
+        g.lamp(f.x, f.y, 100 + f.r * 2.2, f.color, fade * 0.9)
+        g.swirl(f.x, f.y, f.r * 1.3, fade * 22)
+        const col = lampOf(f.color)
+        for (let i = 0; i < 2; i++) this.swarm!.pull(f.x, f.y, f.r, col)
+      } else if (f.kind === 'grind') {
+        g.lamp(f.x, f.y - 6, 110, '#ffb347', fade * (0.5 + Math.random() * 0.4))
+      } else if (f.kind === 'tornado') {
+        g.haze(f.x, f.y - f.r * 1.2, f.r, fade * 5, 1.6)
+      } else if (f.kind === 'wave') {
+        g.haze(f.x, f.y - f.r * 0.3, f.r, fade * 4, 0.6)
+      }
+    }
+  }
+
   private drawFields(c: CanvasRenderingContext2D) {
     const xf = this.xf
     for (const f of this.fields) {
@@ -1748,20 +1853,20 @@ export class Fx {
       switch (f.kind) {
         case 'nova': {
           const ease = easeOut(t)
-          c.globalCompositeOperation = 'lighter'
+          this.op(c, true)
           this.sprite(c, S.shockSprite(f.color), f.x, f.y, R * (0.25 + ease * 0.95), (1 - t) * 0.9)
-          c.globalCompositeOperation = 'source-over'
+          this.op(c, false)
           this.sprite(c, S.plasmaSprites(f.color).shell, f.x, f.y, R * (0.2 + ease * 0.9), (1 - t) * 0.6)
           break
         }
         case 'vortex': {
           const P = S.plasmaSprites(f.color)
           this.spun(c, P.swirl, f.x, f.y, R * 1.05, -this.time * 0.08, fade * 0.5)
-          c.globalCompositeOperation = 'lighter'
+          this.op(c, true)
           this.spun(c, P.swirl, f.x, f.y, R * 0.6, -this.time * 0.14 + 1, fade * 0.3 * this.atm.night)
           xf.reset(c)
           this.halo(c, f.x, f.y, R * 0.7, f.color, fade * 0.3)
-          c.globalCompositeOperation = 'source-over'
+          this.op(c, false)
           if (age % 3 === 0) {
             const a = rnd(0, TAU)
             const px = f.x + Math.cos(a) * R * 0.8
@@ -1781,9 +1886,9 @@ export class Fx {
             const x = f.x + Math.sin(this.time * 0.15 + q * 3) * R * 0.3 * q
             c.globalAlpha = sat(fade * (0.5 - q * 0.15))
             const sw = Math.sin(this.time * 0.4 + i * 2) * w * 0.3
-            c.drawImage(vap[i & 3], x - w * 1.1 + sw, y - H0 * 0.12, w * 2.2, H0 * 0.24)
+            this.img(c, vap[i & 3], x - w * 1.1 + sw, y - H0 * 0.12, w * 2.2, H0 * 0.24)
             c.globalAlpha = sat(fade * (0.6 - q * 0.25))
-            c.drawImage(ring, x - w * 1.3, y - w * 0.3, w * 2.6, w * 0.6)
+            this.img(c, ring, x - w * 1.3, y - w * 0.3, w * 2.6, w * 0.6)
           }
           if (age % 4 === 0) this.dust(f.x + rnd(-R, R) * 0.5, f.y, rnd(-1, 1), -1, 30, R * 0.25, 0.1, 0.5)
           break
@@ -1870,6 +1975,27 @@ export class Fx {
           if (age % 5 === 0) this.restrike(b)
           const w = Math.min(2, 0.8 + (b.width ?? 3) * 0.12)
           const fl = t * (age % 5 === 4 ? 0.6 : 1)
+          if (this.gpu) {
+            const g = this.gpu
+            const col = rgbOf(b.color)
+            const core = rgbOf(tintOf(b.color, '#ffffff', 0.7))
+            const run = (p: number[], k: number) => {
+              for (let i = 2; i < p.length; i += 2) {
+                const x0 = p[i - 2], y0 = p[i - 1], x1 = p[i], y1 = p[i + 1]
+                if (this.atm.night < 1) g.line(x0, y0, x1, y1, 4.5 * w * k, col, fl * 0.6)
+                g.line(x0, y0, x1, y1, 8 * w * k, col, fl * 0.25, 1.2)
+                g.line(x0, y0, x1, y1, 3.4 * w * k, col, fl * 0.8, 1.6)
+                g.line(x0, y0, x1, y1, 1.6 * w * k, core, fl, 2.6)
+              }
+            }
+            run(b.path, 1)
+            for (const f of b.forks) run(f, 0.55)
+            this.op(c, true)
+            this.halo(c, b.x1, b.y1, 34, b.color, t * 0.8)
+            this.halo(c, b.x0, b.y0, 18, b.color, t * 0.7)
+            this.sprite(c, S.flareSprite(b.color), b.x1, b.y1, 16 + t * 8, t)
+            break
+          }
           const main = new Path2D()
           polyline(main, b.path)
           const forks = new Path2D()
@@ -1877,14 +2003,14 @@ export class Fx {
           c.strokeStyle = b.color
           if (this.atm.night < 1) {
             // Keeps the bolt legible against a bright sky.
-            c.globalCompositeOperation = 'source-over'
+            this.op(c, false)
             c.globalAlpha = fl * 0.6
             c.lineWidth = 4.5 * w
             c.stroke(main)
             c.lineWidth = 2 * w
             c.stroke(forks)
           }
-          c.globalCompositeOperation = 'lighter'
+          this.op(c, true)
           if (!many) {
             c.globalAlpha = fl * 0.12
             c.lineWidth = 16 * w
@@ -1916,11 +2042,12 @@ export class Fx {
           const h = (w * 2.6 + 7) * (0.45 + t * 0.55) * pulse
           const img = S.beamSprite(b.color)
           // A body pass keeps the color on bright skies; the additive pass makes it glow.
-          c.globalCompositeOperation = 'source-over'
+          this.op(c, false)
           c.globalAlpha = Math.min(1, t * 1.3) * 0.75
           xf.draw(c, img, b.x0, b.y0, ang, 0, -h * 0.8, len, h * 1.6)
-          c.globalCompositeOperation = 'lighter'
+          this.op(c, true)
           c.globalAlpha = t * (many ? 0.5 : 0.8)
+          if (this.gpu) this.gpu.gain = 1.5
           xf.draw(c, img, b.x0, b.y0, ang, 0, -h * 1.5, len, h * 3)
           if (!many && len > 40) {
             // Energy pulses racing down the beam.
@@ -1933,6 +2060,7 @@ export class Fx {
               xf.draw(c, st, b.x0, b.y0, ang, p, -h * 0.9, L, h * 1.8)
             }
           }
+          if (this.gpu) this.gpu.gain = 1
           xf.reset(c)
           this.halo(c, b.x0, b.y0, w * 4 + 12, b.color, t * 0.8)
           this.halo(c, b.x1, b.y1, w * 5 + 16, b.color, t * 0.9)
@@ -1949,13 +2077,13 @@ export class Fx {
           const p = b.path
           const spread = 1 + (1 - t) * 2.5
           // Lingering vapor.
-          c.globalCompositeOperation = 'source-over'
+          this.op(c, false)
           c.globalAlpha = 1
           c.beginPath()
           ribbon(c, p, 1.5 * spread, 3 * spread, 24)
           c.fillStyle = fade(c, p, '#dfefff', 0.3 * t)
           c.fill()
-          c.globalCompositeOperation = 'lighter'
+          this.op(c, true)
           c.beginPath()
           ribbon(c, p, 0.5, 5 * (0.5 + t * 0.5), 24)
           c.fillStyle = fade(c, p, '#8fd0ff', 0.45 * t)
@@ -1992,7 +2120,7 @@ export class Fx {
           break
         }
         case 'dirt': {
-          c.globalCompositeOperation = 'source-over'
+          this.op(c, false)
           c.globalAlpha = Math.min(1, t * 1.3) * 0.8
           const reach = len * (0.3 + 0.7 * easeOut(Math.min(1, age / 14)))
           const w = 36 + (1 - t) * 14
@@ -2008,7 +2136,7 @@ export class Fx {
     }
     xf.reset(c)
     c.globalAlpha = 1
-    c.globalCompositeOperation = 'source-over'
+    this.op(c, false)
     prune(this.beams)
   }
 }

@@ -8,6 +8,7 @@ import { clampCam, coverScale, finite, safeScale, shakeCam } from './camera'
 import { BIOMES, TEAM, mix, rgba, type Biome, type BiomeId } from './gfx/biome'
 import { Tiles, release, sized } from './gfx/cache'
 import { Fx } from './gfx/fx'
+import { GpuFx } from './gfx/gpu-fx'
 import { Layers } from './gfx/layers'
 import { SkyLayer, type Cam } from './gfx/sky'
 import { Spectacle, WEATHER_GRADE, weatherFor, type Weather } from './gfx/spectacle'
@@ -114,6 +115,12 @@ export class Renderer {
   ambientLine = 0.8
   private tanks = [new TankCache(), new TankCache()]
   private layers: Layers | null
+  private gpu: GpuFx | null = null
+  private gpuTried = false
+  /** Frames the GPU layer stays up after the last effect, so it does not flicker between shots. */
+  private linger = 0
+  /** Extra drawing over the scene before GPU effects are laid on it. */
+  overlay: ((c: CanvasRenderingContext2D, gpu: GpuFx | null) => void) | null = null
   private groundKey = ''
   private lowDirty = new Tiles()
   /** Props, terrain and dressing composited for a resting camera. */
@@ -147,6 +154,8 @@ export class Renderer {
     this.fx.dispose()
     this.show.dispose()
     for (const t of this.tanks) t.dispose()
+    this.gpu?.dispose()
+    this.gpu = null
     this.layers?.dispose()
     release(this.ground)
     this.ground = null
@@ -155,6 +164,7 @@ export class Renderer {
   private publish() {
     const debug = {
       ...this.terrain.status(),
+      ...(this.gpu ? this.gpu.status() : { fx: '2d', fxReason: GpuFx.reason }),
       biome: this.biome.id,
       ambient: this.ambient,
       dpr: this.dpr,
@@ -230,6 +240,13 @@ export class Renderer {
     this.weather = this.ambient ? 'clear' : weatherFor(state.seed, this.biome.id)
     this.show.reset(state, this.biome, this.weather)
     this.layers?.grade(WEATHER_GRADE[this.weather])
+    if (!this.gpuTried) {
+      this.gpuTried = true
+      this.gpu = GpuFx.create(this.canvas, this.layers?.under ?? this.canvas)
+      this.fx.useGpu(this.gpu)
+      this.fx.bind(state)
+    }
+    this.gpu?.setup(this.biome, this.layers ? WEATHER_GRADE[this.weather] : undefined)
     this.terrain.fallen()
     this.champion = null
     this.wear = [0, 0]
@@ -450,6 +467,12 @@ export class Renderer {
       this.draw(view, elapsed)
     } catch (err) {
       this.dirtyCtx = true
+      // Whatever failed, the next frame is drawn the proven way.
+      if (this.gpu?.active) {
+        this.gpu.fail(err instanceof Error ? err.message : String(err))
+        this.fx.useGpu(null)
+        this.show.gpu = null
+      }
       throw err
     }
   }
@@ -526,6 +549,7 @@ export class Renderer {
     c.imageSmoothingEnabled = true
     c.imageSmoothingQuality = quality
     if (this.time % 30 === 0) this.publish()
+    const gpu = this.wake(state, sim, world, !!dirty)
     this.fx.drawEmbers(c, state)
     if (!this.ambient) this.show.drawGround(c, wind)
 
@@ -547,6 +571,17 @@ export class Renderer {
     if (!this.ambient) this.show.drawAir(c, this.cw, this.ch, wind, this.cam)
     if (this.weather !== 'storm' && this.weather !== 'rain') this.sky.drawFlare(c, this.cam, this.anchor)
     if (!this.ambient) this.drawOffscreen(state, sim)
+    if (this.overlay) {
+      this.overlay(c, gpu)
+      c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    if (gpu) {
+      for (let i = 0; i < 2; i++) {
+        const p = this.poses[i]
+        if (p) gpu.tank(i, p.x, p.y, p.scale)
+      }
+      gpu.end(settings().motion)
+    }
     if (this.show.glare > this.fx.flash && settings().motion) {
       this.fx.flash = this.show.glare
       this.fx.flashColor = '#b8c8ff'
@@ -561,6 +596,32 @@ export class Renderer {
       c.globalCompositeOperation = 'source-over'
     }
   }
+
+  /** Opens a GPU frame while effects are live; otherwise the 2D canvas is shown as it is. */
+  private wake(state: GameState, sim: ShotSim | null, world: DOMMatrix, changed: boolean) {
+    const g = this.gpu
+    this.show.gpu = null
+    if (!g) return null
+    g.touch(state.terrain, changed)
+    if (!g.alive) {
+      this.fx.swarm?.clear()
+      return null
+    }
+    const live = !!sim || this.fx.busy || (!this.ambient && this.show.busy) || this.holding
+    this.linger = live ? 20 : this.linger - 1
+    if (this.linger <= 0) {
+      g.idle()
+      return null
+    }
+    g.begin(world)
+    this.layers?.cover(true)
+    this.show.gpu = g
+    this.show.swarm = this.fx.swarm
+    return g
+  }
+
+  /** Keeps the GPU layer awake for effects drawn by `overlay`. */
+  holding = false
 
   /**
    * While the camera rests, the sky and the ground are cached images, so a frame
