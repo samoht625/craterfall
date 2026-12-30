@@ -3,7 +3,7 @@ Craterfall is a turn-based artillery duel between two tanks. Set your angle, jud
 AN ARSENAL OF 391 WEAPONS
 - Homing missiles, burrowing drills, lasers, lightning, meteors and tornadoes
 - Weapons that raise walls, dig tunnels, shove tanks or launch you across the map
-- 39 themed packs, from fireworks and ice to toys and quantum physics
+- 39 themed packs, from Jubilee and Cold Snap to Playtime and Paradox
 - Choose which packs are in play, or browse the whole collection from the title screen
 
 DRAFT BEFORE YOU DUEL

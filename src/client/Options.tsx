@@ -162,7 +162,7 @@ export function PackPicker({ value, onChange }: { value: MatchOptions; onChange:
       <div className="pack-scroll space-y-3">
         {(['classic', 'bonus'] as const).map((era) => (
           <div key={era}>
-            <div className="eyebrow mb-1.5">{era === 'classic' ? 'Classic packs' : 'Bonus packs'}</div>
+            <div className="eyebrow mb-1.5">{era === 'classic' ? 'Main packs' : 'Bonus packs'}</div>
             <div className="pack-grid">
               {PACKS.filter((p) => p.era === era).map((p) => (
                 <button key={p.id} type="button" className="pack-toggle" aria-pressed={on.has(p.id)} style={{ ['--c' as string]: p.color }} onClick={() => toggle(p.id)}>

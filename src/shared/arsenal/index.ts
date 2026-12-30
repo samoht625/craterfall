@@ -13,18 +13,13 @@ export interface PackDef {
   size: number
 }
 
-/** [pack name, color, default blast style, rows of "Name :: description :: spec"] */
-export type PackSource = [string, string, BlastStyle, string]
+/**
+ * [pack id, pack name, color, default blast style, rows of "id | Name :: description :: spec"].
+ * Ids are stored in saved settings and sent in online play, so they stay fixed when a name changes.
+ */
+export type PackSource = [string, string, string, BlastStyle, string]
 
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/\+/g, 'and')
-    .replace(/['’]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-
-export const PACKS: PackDef[] = [{ id: 'original', name: 'Original', color: '#fbbf24', era: 'classic', size: 30 }]
+export const PACKS: PackDef[] = [{ id: 'original', name: 'Starter', color: '#fbbf24', era: 'classic', size: 30 }]
 export const EXPANSION: WeaponDef[] = []
 
 function estimate(list: Effect[]): { r: number; d: number } {
@@ -182,8 +177,7 @@ function utilityFor(s: Spec, d: number): WeaponDef['utility'] {
 }
 
 function add(src: PackSource, era: PackDef['era']) {
-  const [name, color, style, rows] = src
-  const id = slug(name)
+  const [id, name, color, style, rows] = src
   const lines = rows
     .split('\n')
     .map((l) => l.trim())
@@ -191,7 +185,8 @@ function add(src: PackSource, era: PackDef['era']) {
   PACKS.push({ id, name, color, era, size: lines.length })
   for (const line of lines) {
     const parts = line.split('::').map((p) => p.trim())
-    const [wname, desc, body, st] = parts
+    const [head, desc, body, st] = parts
+    const [wid, wname] = head.split('|').map((p) => p.trim())
     const [colr, shapeStyle] = (st ?? '').split('/')
     const spec = parseSpec(body, (colr && !colr.startsWith('#') ? colr : shapeStyle || style) as BlastStyle)
     const f = spec.flight
@@ -202,7 +197,7 @@ function add(src: PackSource, era: PackDef['era']) {
     let value = dmg <= 0 ? 3 : Math.max(3, Math.min(10, Math.round(2 + dmg / 16 + radius / 60)))
     if (f.home) value += 1
     EXPANSION.push({
-      id: slug(wname),
+      id: wid,
       name: wname,
       kind: 'pack',
       desc,
