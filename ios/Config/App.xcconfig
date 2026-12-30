@@ -1,0 +1,6 @@
+// Identity of the iOS app. Change the bundle ID or team here; the Xcode project
+// and the TestFlight workflow both read these values.
+POCKET_TANKS_BUNDLE_ID = site.tido.pockettanks
+DEVELOPMENT_TEAM = 9LTM5ZDPNS
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1

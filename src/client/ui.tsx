@@ -6,20 +6,18 @@ import { category, categoryColor, iconColor, packOf } from './armory'
 import { TEAM } from './gfx/biome'
 import { drawTank } from './gfx/tank'
 import { Icon } from './icons'
+import { useSettings } from './settings'
 import { WeaponIcon } from './WeaponIcon'
 
 export function MuteButton() {
-  const [muted, setMuted] = useState(audio.muted)
+  const { muted } = useSettings()
   return (
     <button
       type="button"
       className="icon-btn"
       aria-label={muted ? 'Unmute' : 'Mute'}
       title={muted ? 'Unmute' : 'Mute'}
-      onClick={() => {
-        audio.setMuted(!muted)
-        setMuted(!muted)
-      }}
+      onClick={() => audio.setMuted(!muted)}
     >
       <Icon name={muted ? 'mute' : 'sound'} />
     </button>
@@ -101,16 +99,16 @@ export function WeaponDetail({ id, compact }: { id: string; compact?: boolean })
   )
 }
 
-export function Counter({ value }: { value: number }) {
-  const [shown, setShown] = useState(value)
-  const from = useRef(value)
+export function Counter({ value, from: initial = value, ms = 500, delay = 0 }: { value: number; from?: number; ms?: number; delay?: number }) {
+  const [shown, setShown] = useState(initial)
+  const from = useRef(initial)
   useEffect(() => {
     const start = from.current
     if (start === value) return
-    const t0 = performance.now()
+    const t0 = performance.now() + delay
     let raf = 0
     const tick = (now: number) => {
-      const t = Math.min(1, (now - t0) / 500)
+      const t = Math.max(0, Math.min(1, (now - t0) / ms))
       const v = Math.round(start + (value - start) * (1 - (1 - t) ** 3))
       from.current = v
       setShown(v)
@@ -118,6 +116,6 @@ export function Counter({ value }: { value: number }) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [value])
+  }, [value, ms, delay])
   return <>{shown}</>
 }

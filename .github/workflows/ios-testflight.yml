@@ -1,0 +1,279 @@
+name: iOS TestFlight
+
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "src/ios/**"
+      - "src/client/**"
+      - "src/shared/**"
+      - "ios.html"
+      - "vite.ios.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/asc-build.py"
+      - ".github/workflows/ios-testflight.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "src/ios/**"
+      - "src/client/**"
+      - "src/shared/**"
+      - "ios.html"
+      - "vite.ios.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/asc-build.py"
+      - ".github/workflows/ios-testflight.yml"
+  workflow_dispatch:
+    inputs:
+      upload_to_testflight:
+        description: "Upload Release archive to TestFlight via Apple Cloud Signing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IOS_PROJECT: "ios/PocketTanks.xcodeproj"
+  IOS_SCHEME: "PocketTanks"
+  # Archives built with Xcode 26.6 ran letterboxed on the unfolded iPhone Duo.
+  DEVELOPER_DIR: "/Applications/Xcode_27.2.app/Contents/Developer"
+
+jobs:
+  testflight:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read app identity
+        run: |
+          set -euo pipefail
+          read_setting() { sed -n "s/^$1[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p" ios/Config/App.xcconfig; }
+          BUNDLE_ID=$(read_setting POCKET_TANKS_BUNDLE_ID)
+          TEAM_ID=$(read_setting DEVELOPMENT_TEAM)
+          test -n "$BUNDLE_ID" && test -n "$TEAM_ID"
+          echo "IOS_BUNDLE_ID=$BUNDLE_ID" >> "$GITHUB_ENV"
+          echo "APPLE_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "Bundle ID $BUNDLE_ID, team $TEAM_ID"
+
+      - name: Determine upload mode
+        id: mode
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.upload_to_testflight }}" == "true" ]]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Inspect Xcode and available simulators
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+          xcrun simctl list devices available iPhone
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build the shared game bundle
+        run: |
+          npm ci
+          npm run build:ios
+          test -f ios/Game/ios.html
+
+      - name: Resolve iOS Simulator destination
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      candidates.append((runtime, d["name"], d["udid"]))
+          candidates.sort(key=lambda x: (x[0], "Pro" in x[1]), reverse=True)
+          if not candidates:
+              sys.exit("No available iPhone Simulator found")
+          print(candidates[0][2])
+          ')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "Selected Simulator UDID: $UDID"
+
+      - name: Run iOS Simulator unit tests
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project "$IOS_PROJECT" \
+            -scheme "$IOS_SCHEME" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/test-derived-data" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            test
+
+      - name: Decode App Store Connect API key
+        id: asc_key
+        if: steps.mode.outputs.upload == 'true'
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ASC_API_KEY_ID" || -z "$ASC_API_ISSUER_ID" || -z "$ASC_API_KEY_P8_BASE64" ]]; then
+            MSG="Skipping TestFlight upload: set the ASC_API_KEY_ID, ASC_API_ISSUER_ID and ASC_API_KEY_P8_BASE64 repository secrets."
+            echo "::notice::$MSG"
+            echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_API_KEY_ID}.p8"
+          export KEY_PATH
+          python3 - <<'PY'
+          import base64, os, sys
+
+          raw_b64 = "".join(os.environ["ASC_API_KEY_P8_BASE64"].split())
+          try:
+              key_bytes = base64.b64decode(raw_b64, validate=True)
+          except Exception:
+              sys.exit("::error::ASC_API_KEY_P8_BASE64 is not valid base64.")
+
+          if not key_bytes.lstrip().startswith(b"-----BEGIN PRIVATE KEY-----"):
+              sys.exit("::error::Decoded ASC_API_KEY_P8_BASE64 does not look like a PKCS#8 .p8 private key.")
+
+          key_path = os.environ["KEY_PATH"]
+          fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "wb") as f:
+              f.write(key_bytes)
+          os.chmod(key_path, 0o600)
+          PY
+          echo "key_path=$KEY_PATH" >> "$GITHUB_OUTPUT"
+          echo "Decoded App Store Connect API key to runner temp storage (chmod 600)."
+
+      - name: Look up the App Store Connect app and next build number
+        id: asc
+        if: steps.asc_key.outputs.key_path != ''
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ steps.asc_key.outputs.key_path }}
+          FALLBACK_VERSION: ${{ github.run_number }}
+        run: python3 scripts/asc-build.py
+
+      - name: Decide whether to upload
+        id: upload
+        env:
+          KEY_PATH: ${{ steps.asc_key.outputs.key_path }}
+          APP_ID: ${{ steps.asc.outputs.app_id }}
+          ASC_VERSION: ${{ steps.asc.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEY_PATH" && -n "$APP_ID" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "version=$ASC_VERSION" >> "$GITHUB_OUTPUT"
+            echo "Uploading build $ASC_VERSION to App Store Connect app $APP_ID"
+            exit 0
+          fi
+          if [[ -n "$KEY_PATH" ]]; then
+            MSG="Skipping TestFlight upload: no App Store Connect app record exists for $IOS_BUNDLE_ID."
+            echo "::notice::$MSG"
+            echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          echo "version=$RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare ExportOptions.plist
+        run: |
+          set -euo pipefail
+          cp ios/ExportOptions.plist "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -replace teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Build Release archive
+        run: |
+          set -o pipefail
+          ARCHIVE_PATH="$RUNNER_TEMP/PocketTanks.xcarchive"
+          rm -rf "$ARCHIVE_PATH"
+          # Archive unsigned and ad-hoc sign the result, so no certificates are
+          # needed in CI; -exportArchive re-signs it with Apple Cloud Signing.
+          xcodebuild \
+            -project "$IOS_PROJECT" \
+            -scheme "$IOS_SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE_PATH" \
+            -derivedDataPath "$RUNNER_TEMP/archive-derived-data" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CURRENT_PROJECT_VERSION="${{ steps.upload.outputs.version }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+          APP_PATH="$ARCHIVE_PATH/Products/Applications/PocketTanks.app"
+          codesign --force --sign - --timestamp=none "$APP_PATH"
+          plutil -replace ApplicationProperties.Team -string "$APPLE_TEAM_ID" "$ARCHIVE_PATH/Info.plist"
+
+      - name: Verify archive metadata
+        env:
+          EXPECTED_BUILD_VERSION: ${{ steps.upload.outputs.version }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="$RUNNER_TEMP/PocketTanks.xcarchive"
+          APP_PATH="$ARCHIVE_PATH/Products/Applications/PocketTanks.app"
+          test -f "$APP_PATH/Game/ios.html"
+          codesign --verify "$APP_PATH"
+          export ARCHIVE_PATH APP_PATH
+          python3 - <<'PY'
+          import os, plistlib, sys
+
+          with open(os.path.join(os.environ["ARCHIVE_PATH"], "Info.plist"), "rb") as f:
+              props = plistlib.load(f).get("ApplicationProperties", {})
+          with open(os.path.join(os.environ["APP_PATH"], "Info.plist"), "rb") as f:
+              app = plistlib.load(f)
+
+          bundle_id = props.get("CFBundleIdentifier")
+          build_ver = str(props.get("CFBundleVersion", ""))
+          if bundle_id != os.environ["IOS_BUNDLE_ID"]:
+              sys.exit(f"Expected CFBundleIdentifier={os.environ['IOS_BUNDLE_ID']}, got {bundle_id}")
+          if build_ver != os.environ["EXPECTED_BUILD_VERSION"]:
+              sys.exit(f"Expected CFBundleVersion={os.environ['EXPECTED_BUILD_VERSION']}, got {build_ver}")
+          sdk = app.get("DTSDKName", "")
+          if sdk != "iphoneos27.2":
+              sys.exit(f"Expected the iOS 27.2 SDK, got {sdk}")
+          print(f"Verified archive: bundle={bundle_id}, build={build_ver}, sdk={sdk}")
+          PY
+
+      - name: Export and upload to TestFlight (Apple Cloud Signing)
+        if: steps.upload.outputs.enabled == 'true'
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          EXPORT_PATH="$RUNNER_TEMP/export"
+          rm -rf "$EXPORT_PATH"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/PocketTanks.xcarchive" \
+            -exportPath "$EXPORT_PATH" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${{ steps.asc_key.outputs.key_path }}" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
+
+      - name: Clean up App Store Connect API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey_"*.p8

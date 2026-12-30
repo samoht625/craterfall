@@ -14,7 +14,9 @@
     "start": "node dist/server.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "build:ios": "npm run typecheck && vite build -c vite.ios.config.ts",
+    "ios": "./scripts/ios.sh"
   },
   "dependencies": {
     "react": "^19.3.1",
