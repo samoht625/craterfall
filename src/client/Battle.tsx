@@ -615,6 +615,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
           {side(1)}
         </div>
+        <div className={`finale-dim ${finale ? 'on' : ''}`} aria-hidden />
       </div>
 
       {picker && can && s.practice && (

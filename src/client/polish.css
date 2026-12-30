@@ -334,23 +334,23 @@
   width: 1300px;
   height: 1300px;
   max-width: none;
-  opacity: 0.34;
+  opacity: 0.28;
   animation: rays 60s linear infinite alternate;
 }
 @keyframes rays {
   0% {
     transform: rotate(0);
-    opacity: 0.3;
+    opacity: 0.25;
   }
   10% {
-    opacity: 0.42;
+    opacity: 0.35;
   }
   20% {
-    opacity: 0.3;
+    opacity: 0.25;
   }
   100% {
     transform: rotate(50deg);
-    opacity: 0.38;
+    opacity: 0.32;
   }
 }
 .letterbox {
@@ -646,6 +646,22 @@
   background:
     repeating-linear-gradient(135deg, rgba(255, 80, 60, 0.12) 0 14px, transparent 14px 28px),
     linear-gradient(90deg, transparent, rgba(40, 4, 4, 0.8) 20%, rgba(40, 4, 4, 0.8) 80%, transparent);
+}
+.callout.callout-end {
+  top: auto;
+  bottom: 13%;
+}
+.finale-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: rgba(5, 7, 12, 0.6);
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+.finale-dim.on {
+  opacity: 1;
 }
 .callout-end b {
   font-size: clamp(34px, min(14cqh, 12cqw), 92px);

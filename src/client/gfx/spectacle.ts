@@ -52,7 +52,7 @@ export const WEATHER_GRADE: Partial<Record<Weather, string>> = {
   mist: 'linear-gradient(rgba(200,210,230,0), rgba(200,210,230,0.14) 60%, rgba(200,210,230,0))',
   sand: 'linear-gradient(rgba(190,120,60,0.26), rgba(220,160,90,0.3))',
   ash: 'linear-gradient(rgba(40,20,16,0.2), rgba(255,90,30,0.08))',
-  rays: 'linear-gradient(rgba(255,214,140,0.16), rgba(255,200,120,0.04) 55%, rgba(60,30,10,0.12))',
+  rays: 'linear-gradient(rgba(255,214,140,0.1), rgba(255,200,120,0.02) 55%, rgba(60,30,10,0.12))',
 }
 
 export interface FallenProp {
@@ -157,7 +157,7 @@ export class Spectacle {
   }
 
   private add(kind: Bit['kind'], x: number, y: number, vx: number, vy: number, life: number, size: number, color: string) {
-    if (this.bits.length > 320 * this.budget) return
+    if (this.bits.length > (kind === 'star' ? 480 : 320) * this.budget) return
     this.bits.push({ x, y, vx, vy, life, max: life, size, rot: rnd(0, TAU), spin: rnd(-0.25, 0.25), color, kind })
   }
 
@@ -387,9 +387,9 @@ export class Spectacle {
       this.party--
       if (this.party % (this.party > 260 ? 14 : 30) === 0) {
         const top = y0 + (y1 - y0) * rnd(0.16, 0.4)
-        this.rockets.push({ x: rnd(x0 + 80, x1 - 80), y: top + 180, vy: -9, top, color: Math.random() < 0.5 ? this.partyColor : ['#ffd166', '#ff6b9a', '#7dffa8', '#8fd0ff'][(Math.random() * 4) | 0] })
+        this.rockets.push({ x: rnd(x0 + 80, x1 - 80), y: top + 180, vy: -9, top, color: Math.random() < 0.4 ? this.partyColor : ['#ffb020', '#ff4f8b', '#2fd67a', '#3fa8ff', '#b46bff'][(Math.random() * 5) | 0] })
       }
-      if (this.party > 250) for (let i = 0; i < 2; i++) this.add('confetti', rnd(x0, x1), y0 + rnd(0, 60), rnd(-0.5, 0.5), rnd(1.5, 2.5), 220, rnd(2.4, 3.6), this.festive(this.party + i))
+      if (this.party > 250) for (let i = 0; i < 2; i++) this.add('confetti', rnd(x0, x1), y0 + rnd(0, 60), rnd(-0.5, 0.5), rnd(1.5, 2.5), 220, rnd(3, 4.4), this.festive(this.party + i))
     }
     if (!this.bits.length && !this.rings.length && !this.marks.length && !this.rockets.length) return
     c.save()
@@ -446,31 +446,21 @@ export class Spectacle {
         const r = b.size * 4
         c.globalAlpha = Math.min(1, b.life / 20)
         c.drawImage(glowSprite(b.color), b.x - r, b.y - r, r * 2, r * 2)
-      } else if (b.kind === 'star') {
-        b.vx *= 0.95
-        b.vy = b.vy * 0.95 + 0.05
-        b.x += b.vx
-        b.y += b.vy
-        c.globalAlpha = (b.life / b.max) * (0.7 + Math.random() * 0.3)
-        c.strokeStyle = b.color
-        c.lineWidth = b.size
-        c.beginPath()
-        c.moveTo(b.x, b.y)
-        c.lineTo(b.x - b.vx * 4, b.y - b.vy * 4 + 0.1)
-        c.stroke()
       }
     }
+    this.drawStars(c)
     for (const r of this.rockets) {
       r.y += r.vy
       c.globalAlpha = 1
       c.drawImage(glowSprite('#ffd9a0'), r.x - 6, r.y - 6, 12, 12)
       if (r.y <= r.top) {
-        const n = Math.round(36 * this.budget)
+        const n = Math.round(40 * this.budget)
         for (let i = 0; i < n; i++) {
           const a = (i / n) * TAU
-          const s = rnd(3.4, 5.6)
-          this.add('star', r.x, r.y, Math.cos(a) * s, Math.sin(a) * s, rnd(50, 75), 2.6, i % 4 ? r.color : '#ffffff')
+          const s = (i % 2 ? 6 : 3.6) * rnd(0.85, 1.1)
+          this.add('star', r.x, r.y, Math.cos(a) * s, Math.sin(a) * s, rnd(55, 80), 3.2, i % 2 ? r.color : '#ffe9a0')
         }
+        this.rings.push({ x: r.x, y: r.y, r: 90, life: 24, max: 24, color: r.color, flat: 1 })
         this.marks.push({ x: r.x, y: r.y, life: 14, color: r.color })
         this.hooks.burst(r.x)
       }
@@ -494,6 +484,35 @@ export class Spectacle {
     this.rings = this.rings.filter((r) => r.life > 0)
     this.marks = this.marks.filter((m) => m.life > 0)
     this.rockets = this.rockets.filter((r) => r.y > r.top)
+  }
+
+  /** Firework sparks, batched by color and blended so they read on bright skies too. */
+  private drawStars(c: Ctx) {
+    const groups = new Map<string, Bit[]>()
+    for (const b of this.bits) {
+      if (b.kind !== 'star') continue
+      b.vx *= 0.95
+      b.vy = b.vy * 0.95 + 0.06
+      b.x += b.vx
+      b.y += b.vy
+      const g = groups.get(b.color)
+      if (g) g.push(b)
+      else groups.set(b.color, [b])
+    }
+    if (!groups.size) return
+    c.globalCompositeOperation = 'source-over'
+    for (const [color, g] of groups) {
+      c.globalAlpha = Math.min(1, (g[0].life / g[0].max) * 1.8)
+      c.strokeStyle = color
+      c.lineWidth = 3.4
+      c.beginPath()
+      for (const b of g) {
+        c.moveTo(b.x, b.y)
+        c.lineTo(b.x - b.vx * 6, b.y - b.vy * 6 + 0.5)
+      }
+      c.stroke()
+    }
+    c.globalCompositeOperation = 'lighter'
   }
 
   /** Precipitation in front of everything, in screen space. */
@@ -631,7 +650,7 @@ export function rayFan(color: string) {
   const [cv, g] = canvas(512, 512)
   g.translate(256, 256)
   const core = g.createRadialGradient(0, 0, 0, 0, 0, 150)
-  core.addColorStop(0, rgba(tint, 0.9))
+  core.addColorStop(0, rgba(tint, 0.6))
   core.addColorStop(1, rgba(tint, 0))
   g.fillStyle = core
   g.fillRect(-150, -150, 300, 300)

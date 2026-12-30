@@ -484,12 +484,12 @@ export class Director {
     }
     if (w !== null) {
       this.focus(s.tanks[w].x, s.tanks[w].y - 20)
-      this.zoomGoal = 1.12
+      this.zoomGoal = 1.08
     }
     this.finale(true)
-    this.call('end', w === null ? 'Draw' : this.me === null ? `${s.tanks[w].name} wins` : lost ? 'Defeat' : 'Victory!', w === null ? '#ffffff' : lost ? '#ff6b6b' : '#ffd166', 2600, `${s.tanks[0].score} – ${s.tanks[1].score}`)
+    this.call('end', w === null ? 'Draw' : this.me === null ? `${s.tanks[w].name} wins` : lost ? 'Defeat' : 'Victory!', w === null ? '#ffffff' : lost ? '#ff6b6b' : '#ffd166', 3000, `${s.tanks[0].score} – ${s.tanks[1].score}`)
     audio.play(snd)
-    this.later(2700, () => this.finale(false))
+    this.later(3100, () => this.finale(false))
   }
 
   /** Advances the staging and returns the simulation's time scale. */
