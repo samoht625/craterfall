@@ -17,9 +17,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "3BF39797FBB42ED094B39DA0"
-               BuildableName = "PocketTanks.app"
-               BlueprintName = "PocketTanks"
-               ReferencedContainer = "container:PocketTanks.xcodeproj">
+               BuildableName = "Craterfall.app"
+               BlueprintName = "Craterfall"
+               ReferencedContainer = "container:Craterfall.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -34,9 +34,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "3BF39797FBB42ED094B39DA0"
-            BuildableName = "PocketTanks.app"
-            BlueprintName = "PocketTanks"
-            ReferencedContainer = "container:PocketTanks.xcodeproj">
+            BuildableName = "Craterfall.app"
+            BlueprintName = "Craterfall"
+            ReferencedContainer = "container:Craterfall.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -46,9 +46,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "9881B7BEBC39AF85C301DF01"
-               BuildableName = "PocketTanksTests.xctest"
-               BlueprintName = "PocketTanksTests"
-               ReferencedContainer = "container:PocketTanks.xcodeproj">
+               BuildableName = "CraterfallTests.xctest"
+               BlueprintName = "CraterfallTests"
+               ReferencedContainer = "container:Craterfall.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -70,9 +70,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "3BF39797FBB42ED094B39DA0"
-            BuildableName = "PocketTanks.app"
-            BlueprintName = "PocketTanks"
-            ReferencedContainer = "container:PocketTanks.xcodeproj">
+            BuildableName = "Craterfall.app"
+            BlueprintName = "Craterfall"
+            ReferencedContainer = "container:Craterfall.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -89,9 +89,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "3BF39797FBB42ED094B39DA0"
-            BuildableName = "PocketTanks.app"
-            BlueprintName = "PocketTanks"
-            ReferencedContainer = "container:PocketTanks.xcodeproj">
+            BuildableName = "Craterfall.app"
+            BlueprintName = "Craterfall"
+            ReferencedContainer = "container:Craterfall.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>

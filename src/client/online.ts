@@ -2,7 +2,7 @@ import { restore, type MatchOptions } from '../shared/game'
 import type { ClientMsg, RoomInfo, ServerMsg } from '../shared/protocol'
 import { MatchController } from './controller'
 
-const key = (code: string) => `pt-room-${code}`
+const key = (code: string) => `craterfall-room-${code}`
 
 export class OnlineSession {
   room: RoomInfo | null = null

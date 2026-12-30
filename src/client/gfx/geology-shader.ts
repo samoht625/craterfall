@@ -415,7 +415,7 @@ void main() {
     hgt -= (1.0 - smoothstep(0.0, wdt + 6.0, e)) * 8.0 * on;
     gloss *= 1.0 - lavaA;
   } else if (uGeo == 5) {
-    // Reef limestone: soft layered beds with coral pockets.
+    // Reef limestone: soft layered beds with coral hollows.
     vec2 q = p + (vec2(fbm(p * 0.015, 3), fbm(p * 0.015 + 3.0, 3)) - 0.5) * 50.0;
     Cell c = cells(q / vec2(120.0, 64.0), 1.0);
     float e = c.edge * 64.0;

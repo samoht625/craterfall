@@ -1,5 +1,5 @@
 import XCTest
-@testable import PocketTanks
+@testable import Craterfall
 
 final class GameBundleTests: XCTestCase {
     private var root: URL { Bundle.main.resourceURL!.appendingPathComponent("Game", isDirectory: true) }
@@ -23,16 +23,16 @@ final class GameBundleTests: XCTestCase {
 
     func testBundleRejectsEscapingPaths() {
         let bundle = GameBundle(root: root)
-        XCTAssertNil(bundle.file(for: URL(string: "pockettanks://app/../Info.plist")!))
+        XCTAssertNil(bundle.file(for: URL(string: "craterfall://app/../Info.plist")!))
     }
 
     func testStoreKeepsGameSettings() {
         let defaults = UserDefaults(suiteName: "GameBundleTests")!
         defaults.removePersistentDomain(forName: "GameBundleTests")
         let store = GameStore(defaults: defaults)
-        store.set("pt-name", "Tido")
+        store.set("craterfall-name", "Tido")
         store.set("other", "x")
-        XCTAssertEqual(store.values, ["pt-name": "Tido"])
+        XCTAssertEqual(store.values, ["craterfall-name": "Tido"])
     }
 }
 

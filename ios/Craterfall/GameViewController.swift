@@ -49,7 +49,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         let relay = MessageRelay()
         relay.target = self
-        config.userContentController.add(relay, name: "pt")
+        config.userContentController.add(relay, name: "craterfall")
 
         let web = GameWebView(frame: view.bounds, configuration: config)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -114,7 +114,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         ]
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
-        controller.addUserScript(WKUserScript(source: "window.__ptBoot = \(Self.json(boot));", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: "window.__craterfallBoot = \(Self.json(boot));", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         sentInsets = nil
         webView.load(URLRequest(url: GameBundle.start))
         // Never leave the launch cover up if the page fails to report in.
@@ -159,7 +159,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         let dict = next as NSDictionary
         if let sentInsets, sentInsets.isEqual(dict) { return }
         sentInsets = dict
-        webView.evaluateJavaScript("window.__ptShell && window.__ptShell.insets(\(Self.json(next)))")
+        webView.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.insets(\(Self.json(next)))")
     }
 
     // MARK: Lifecycle
@@ -174,7 +174,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         } else {
             haptics.suspend()
         }
-        webView.evaluateJavaScript("window.__ptShell && window.__ptShell.pause(\(!on))")
+        webView.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.pause(\(!on))")
         if !on {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
@@ -188,7 +188,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             let local = view.convert(frame, from: screen.coordinateSpace)
             height = max(0, view.bounds.maxY - local.minY)
         }
-        webView.evaluateJavaScript("window.__ptShell && window.__ptShell.keyboard(\(height))")
+        webView.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.keyboard(\(height))")
     }
 
     @objc private func interrupted(_ note: Notification) {
@@ -196,7 +196,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         if type == .ended, active {
             try? AVAudioSession.sharedInstance().setActive(true)
-            webView.evaluateJavaScript("window.__ptShell && (window.__ptShell.pause(true), window.__ptShell.pause(false))")
+            webView.evaluateJavaScript("window.__craterfallShell && (window.__craterfallShell.pause(true), window.__craterfallShell.pause(false))")
         }
     }
 
@@ -235,7 +235,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             lastRecovery = Date()
             load()
         case "log":
-            NSLog("PocketTanks: %@", body["text"] as? String ?? "")
+            NSLog("Craterfall: %@", body["text"] as? String ?? "")
         default:
             break
         }

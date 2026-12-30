@@ -54,8 +54,6 @@ export interface WeaponDef {
   pack: string
   cat?: Category
   spec?: Spec
-  /** Behavior reconstructed from partial documentation. */
-  approx?: boolean
 }
 
 const w = (

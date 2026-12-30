@@ -110,7 +110,7 @@ export const packsLabel = (packs?: readonly string[]) => {
 
 export const PRESETS: { id: string; name: string; packs: string[] }[] = [
   { id: 'all', name: 'Random', packs: PACKS.map((p) => p.id) },
-  { id: 'classic', name: 'PC Classic', packs: PACKS.filter((p) => p.era === 'classic').map((p) => p.id) },
+  { id: 'classic', name: 'All Classics', packs: PACKS.filter((p) => p.era === 'classic').map((p) => p.id) },
   { id: 'deluxe', name: 'Original + Deluxe', packs: ['original', 'deluxe'] },
   { id: 'original', name: 'Original 30', packs: ['original'] },
 ]

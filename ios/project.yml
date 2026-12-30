@@ -1,4 +1,4 @@
-name: PocketTanks
+name: Craterfall
 options:
   deploymentTarget:
     iOS: "18.0"
@@ -21,12 +21,12 @@ settings:
     DEVELOPMENT_LANGUAGE: en
 
 targets:
-  PocketTanks:
+  Craterfall:
     type: application
     platform: iOS
     deploymentTarget: "18.0"
     sources:
-      - path: PocketTanks
+      - path: Craterfall
         excludes:
           - Info.plist
       - path: Game
@@ -34,27 +34,27 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(POCKET_TANKS_BUNDLE_ID)
-        PRODUCT_NAME: PocketTanks
-        INFOPLIST_FILE: PocketTanks/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: $(CRATERFALL_BUNDLE_ID)
+        PRODUCT_NAME: Craterfall
+        INFOPLIST_FILE: Craterfall/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_USER_SCRIPT_SANDBOXING: YES
     scheme:
       testTargets:
-        - PocketTanksTests
+        - CraterfallTests
 
-  PocketTanksTests:
+  CraterfallTests:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "18.0"
     sources:
-      - path: PocketTanksTests
+      - path: CraterfallTests
     dependencies:
-      - target: PocketTanks
+      - target: Craterfall
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(POCKET_TANKS_BUNDLE_ID).tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(CRATERFALL_BUNDLE_ID).tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PocketTanks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PocketTanks"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Craterfall.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Craterfall"
         BUNDLE_LOADER: "$(TEST_HOST)"

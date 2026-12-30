@@ -36,7 +36,7 @@ export function PackTag({ id }: { id: string }) {
   const p = packOf(id)
   return (
     <span className="pack-tag" style={{ ['--c' as string]: p.color }}>
-      {p.mixed ? 'Mobile' : p.name}
+      {p.name}
     </span>
   )
 }

@@ -350,8 +350,21 @@ html[data-native][data-layout='book'] {
   .title-brand {
     margin-bottom: 18px;
   }
+  .title-layout {
+    grid-template-rows: 1fr auto auto auto 1fr;
+    grid-template-areas:
+      '. . brief'
+      'tools . brief'
+      'brand . brief'
+      'rail . brief'
+      '. . brief';
+  }
+  .title-layout > .top-tools {
+    grid-area: tools;
+    margin-bottom: 12px;
+  }
   .wordmark {
-    font-size: clamp(44px, calc(var(--uh) * 0.1), 68px);
+    font-size: clamp(30px, min(calc((min(var(--fold-x), 458px) - 40px) / 8.8), calc(var(--uh) * 0.075)), 47px);
   }
   .mode-rail {
     gap: 10px;
@@ -706,6 +719,16 @@ html[data-native]:is([data-layout='base'], [data-layout='compact']) {
   }
 }
 @media (max-width: 719px) and (min-height: 700px) {
+  html[data-native][data-layout='compact'] .wordmark {
+    --wm-w: var(--wm-stack);
+    --wm-h: var(--wm-stack-h);
+    --wm-x: 0px;
+    --wm-y: var(--wm-row);
+    --wm-flat: none;
+    --wm-tall: block;
+    --wm-mark: 2.8em;
+    font-size: clamp(24px, min(calc((var(--uw) - 130px) / 8.8), calc((var(--uh) - 560px) / 6)), 36px);
+  }
   html[data-native][data-layout='compact'] .brief .versus .fighter {
     flex-direction: column;
     gap: 4px;
@@ -740,7 +763,14 @@ html[data-native]:is([data-layout='base'], [data-layout='compact']) {
       padding: 12px 16px;
     }
     .wordmark {
-      font-size: 34px;
+      --wm-w: var(--wm-stack);
+      --wm-h: var(--wm-stack-h);
+      --wm-x: 0px;
+      --wm-y: var(--wm-row);
+      --wm-flat: none;
+      --wm-tall: block;
+      --wm-mark: 2.8em;
+      font-size: clamp(19px, calc((var(--uw) - 48px) / 8.8), 25px);
     }
     .brand-tag {
       display: none;

@@ -10,9 +10,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 npm run build:ios
 
 if [[ "${1:-}" == "--build" ]]; then
-  xcodebuild -project ios/PocketTanks.xcodeproj -scheme PocketTanks \
+  xcodebuild -project ios/Craterfall.xcodeproj -scheme Craterfall \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build \
     CODE_SIGNING_ALLOWED=NO build
 else
-  open ios/PocketTanks.xcodeproj
+  open ios/Craterfall.xcodeproj
 fi

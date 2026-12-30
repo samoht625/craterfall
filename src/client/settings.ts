@@ -15,7 +15,7 @@ export interface Settings {
   motion: boolean
 }
 
-const KEY = 'pt-settings'
+const KEY = 'craterfall-settings'
 
 function defaults(): Settings {
   const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -33,7 +33,7 @@ function load(): Settings {
     // Unreadable preferences fall back to the defaults.
   }
   return {
-    muted: platform.store.get('pt-muted') === '1',
+    muted: platform.store.get('craterfall-muted') === '1',
     sfx: volume(raw.sfx, d.sfx),
     music: volume(raw.music, d.music),
     haptics: raw.haptics === 'off' || raw.haptics === 'light' ? raw.haptics : d.haptics,
@@ -53,7 +53,7 @@ export function updateSettings(patch: Partial<Settings>) {
   current = { ...current, ...patch }
   platform.hapticLevel(hapticGain())
   const { muted, ...rest } = current
-  platform.store.set('pt-muted', muted ? '1' : '0')
+  platform.store.set('craterfall-muted', muted ? '1' : '0')
   platform.store.set(KEY, JSON.stringify(rest))
   for (const fn of listeners) fn()
 }

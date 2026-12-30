@@ -12,6 +12,7 @@ import { MatchController, type MatchStats } from './controller'
 import { DraftScreen } from './DraftScreen'
 import { setTeamPair } from './gfx/biome'
 import { Icon, type IconName } from './icons'
+import { Logo } from './Logo'
 import { MatchSettings } from './MatchSettings'
 import type { OnlineSession } from './online'
 import { Slider } from './Options'
@@ -52,10 +53,10 @@ const store = platform.store
 function savedPacks(): MatchOptions {
   try {
     if (platform.rememberSetup) {
-      const all = store.get('pt-options')
+      const all = store.get('craterfall-options')
       if (all) return sanitizeOptions(JSON.parse(all))
     }
-    const packs = sanitizeOptions({ packs: JSON.parse(store.get('pt-packs') ?? 'null') }).packs
+    const packs = sanitizeOptions({ packs: JSON.parse(store.get('craterfall-packs') ?? 'null') }).packs
     return packs ? { ...DEFAULT_OPTIONS, packs } : DEFAULT_OPTIONS
   } catch {
     return DEFAULT_OPTIONS
@@ -63,7 +64,7 @@ function savedPacks(): MatchOptions {
 }
 
 function savedLevel() {
-  const n = platform.rememberSetup ? Number(store.get('pt-level')) : 0
+  const n = platform.rememberSetup ? Number(store.get('craterfall-level')) : 0
   return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 5
 }
 
@@ -116,24 +117,24 @@ function webModes(online: OnlineMode): ModeEntry[] {
 
 export function App({ online }: { online?: OnlineMode }) {
   const modes = useMemo(() => (online ? webModes(online) : OFFLINE_MODES), [online])
-  const [name, setName] = useState(() => store.get('pt-name') ?? '')
-  const [name2, setName2] = useState(() => store.get('pt-name-2') ?? '')
+  const [name, setName] = useState(() => store.get('craterfall-name') ?? '')
+  const [name2, setName2] = useState(() => store.get('craterfall-name-2') ?? '')
   const [options, setOptionsState] = useState<MatchOptions>(savedPacks)
   const setOptions = (o: MatchOptions) => {
     setOptionsState(o)
-    store.set('pt-packs', JSON.stringify(o.packs ?? null))
-    if (platform.rememberSetup) store.set('pt-options', JSON.stringify(o))
+    store.set('craterfall-packs', JSON.stringify(o.packs ?? null))
+    if (platform.rememberSetup) store.set('craterfall-options', JSON.stringify(o))
   }
   const [catalog, setCatalog] = useState(false)
   const [level, setLevelState] = useState(savedLevel)
   const setLevel = (n: number) => {
     setLevelState(n)
-    if (platform.rememberSetup) store.set('pt-level', String(n))
+    if (platform.rememberSetup) store.set('craterfall-level', String(n))
   }
-  const [mode, setModeState] = useState<Choice>(() => (platform.rememberSetup && store.get('pt-mode') === 'local' ? 'local' : 'cpu'))
+  const [mode, setModeState] = useState<Choice>(() => (platform.rememberSetup && store.get('craterfall-mode') === 'local' ? 'local' : 'cpu'))
   const setMode = (m: Choice) => {
     setModeState(m)
-    if (platform.rememberSetup) store.set('pt-mode', m)
+    if (platform.rememberSetup) store.set('craterfall-mode', m)
   }
   const [screen, setScreen] = useState<Screen>(() => {
     const session = online?.resume()
@@ -165,11 +166,11 @@ export function App({ online }: { online?: OnlineMode }) {
 
   const saveName = (n: string) => {
     setName(n)
-    store.set('pt-name', n)
+    store.set('craterfall-name', n)
   }
   const saveName2 = (n: string) => {
     setName2(n)
-    store.set('pt-name-2', n)
+    store.set('craterfall-name-2', n)
   }
 
   const home = () => {
@@ -201,10 +202,7 @@ export function App({ online }: { online?: OnlineMode }) {
                 <SettingsButton />
               </div>
               <div className="title-brand rise" data-testid="title">
-                <h1 className="wordmark" aria-label="Pocket Tanks">
-                  <span data-text="Pocket">Pocket</span>
-                  <em data-text="Tanks">Tanks</em>
-                </h1>
+                <Logo />
                 <button className="brand-tag" onClick={() => setCatalog(true)}>
                   <span><b className="num">{WEAPONS.length}</b> weapons</span> <i>·</i> <span><b className="num">{VOLLEYS}</b> volleys</span> <i>·</i> <span>Highest score wins</span>
                 </button>

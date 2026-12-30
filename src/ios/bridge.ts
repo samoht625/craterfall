@@ -33,14 +33,14 @@ type Message =
 
 declare global {
   interface Window {
-    __ptBoot?: Boot
-    __ptShell?: Shell
-    webkit?: { messageHandlers?: { pt?: { postMessage(m: Message): void } } }
+    __craterfallBoot?: Boot
+    __craterfallShell?: Shell
+    webkit?: { messageHandlers?: { craterfall?: { postMessage(m: Message): void } } }
   }
 }
 
-export const boot: Boot = window.__ptBoot ?? { store: {}, match: null, insets: { top: 0, right: 0, bottom: 0, left: 0 } }
+export const boot: Boot = window.__craterfallBoot ?? { store: {}, match: null, insets: { top: 0, right: 0, bottom: 0, left: 0 } }
 
 export function send(m: Message) {
-  window.webkit?.messageHandlers?.pt?.postMessage(m)
+  window.webkit?.messageHandlers?.craterfall?.postMessage(m)
 }
