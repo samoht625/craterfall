@@ -205,7 +205,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     const r = new Renderer(cv)
     renderer.current = r
     const layer = (name: string) => stage.current!.querySelector<HTMLElement>(`.stage-${name}`)!
-    const dir = new Director(ctl, r, { cam: layer('cam'), grade: layer('grade'), rays: layer('rays'), glow: layer('glow'), hurt: layer('hurt') }, (c) => callouts.current?.say(c), setFinale)
+    const dir = new Director(ctl, r, { cam: layer('cam'), rays: layer('rays'), glow: layer('glow'), hurt: layer('hurt') }, (c) => callouts.current?.say(c), setFinale)
     director.current = dir
     // A shot settles inside the tick that produced its last events, so those play first.
     const settled = ctl.onSettled
@@ -471,7 +471,6 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
             <div className="stage-rays" aria-hidden />
             <div className="stage-glow" aria-hidden />
           </div>
-          <div className="stage-grade" aria-hidden />
           <div className="scene-vignette" aria-hidden />
           <div className="stage-hurt" aria-hidden />
           <div className="stage-curtain" aria-hidden />

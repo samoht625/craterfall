@@ -6,7 +6,7 @@ import { categoryOf, isTracer } from './armory'
 import { audio, panAt, type Sfx } from './audio'
 import type { MatchController, ShotResult } from './controller'
 import { TEAM } from './gfx/biome'
-import { WEATHER_GRADE, WEATHER_NAME, rayFan, type Weather } from './gfx/spectacle'
+import { WEATHER_NAME, rayFan, type Weather } from './gfx/spectacle'
 import { platform, type HapticTexture } from './platform'
 import type { Renderer } from './renderer'
 import { settings } from './settings'
@@ -25,7 +25,6 @@ export interface Callout {
 export interface Stage {
   /** Wrapper around the scene canvases, moved by the camera. */
   cam: HTMLElement
-  grade: HTMLElement
   rays: HTMLElement
   glow: HTMLElement
   hurt: HTMLElement
@@ -135,7 +134,6 @@ export class Director {
     this.finale(false)
     const b = this.r.scene
     const w = this.r.weather
-    this.stage.grade.style.background = WEATHER_GRADE[w] ?? 'none'
     this.stage.rays.replaceChildren()
     if (w === 'rays') {
       const fan = rayFan(b.glow)

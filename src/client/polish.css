@@ -285,7 +285,6 @@
   overflow: hidden;
 }
 .stage-cam,
-.stage-grade,
 .stage-glow,
 .stage-hurt,
 .stage-curtain {
@@ -295,7 +294,6 @@
 .stage-cam {
   transform-origin: 0 0;
 }
-.stage-grade,
 .stage-glow,
 .stage-hurt,
 .stage-curtain,

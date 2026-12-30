@@ -10,7 +10,7 @@ import { Tiles, release, sized } from './gfx/cache'
 import { Fx } from './gfx/fx'
 import { Layers } from './gfx/layers'
 import { SkyLayer, type Cam } from './gfx/sky'
-import { Spectacle, weatherFor, type Weather } from './gfx/spectacle'
+import { Spectacle, WEATHER_GRADE, weatherFor, type Weather } from './gfx/spectacle'
 import { TankCache, visualPivot, type TankPose } from './gfx/tank'
 import { TerrainLayer } from './gfx/terrain'
 import { platform } from './platform'
@@ -229,6 +229,7 @@ export class Renderer {
     state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
     this.weather = this.ambient ? 'clear' : weatherFor(state.seed, this.biome.id)
     this.show.reset(state, this.biome, this.weather)
+    this.layers?.grade(WEATHER_GRADE[this.weather])
     this.terrain.fallen()
     this.champion = null
     this.wear = [0, 0]

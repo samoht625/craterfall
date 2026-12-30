@@ -44,7 +44,7 @@ export function weatherFor(seed: number, biome: BiomeId): Weather {
   return new Rng(Math.imul(seed ^ 0x77ea, 0x2c1b3c6d)).pick(SKIES[biome])
 }
 
-/** Color grade laid over the scene for each kind of weather. */
+/** Color grade laid over the scenery, beneath the light of effects, for each kind of weather. */
 export const WEATHER_GRADE: Partial<Record<Weather, string>> = {
   storm: 'linear-gradient(rgba(22,30,52,0.5), rgba(30,40,62,0.32) 55%, rgba(20,26,40,0.22))',
   rain: 'linear-gradient(rgba(50,62,84,0.36), rgba(60,72,92,0.22) 55%, rgba(40,48,64,0.14))',

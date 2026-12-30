@@ -69,12 +69,13 @@ class Patch {
 }
 
 /**
- * Layers the browser composites over the scene: the gathered additive light at a
+ * Layers the browser composites over the scene: the weather's color grade, the gathered additive light at a
  * reduced resolution, the small callouts that sit above that light, and the screen flash.
  */
 export class Layers {
   readonly light = document.createElement('canvas')
   readonly lightCtx = this.light.getContext('2d')!
+  private gradeEl = document.createElement('div')
   private flashEl = document.createElement('div')
   private patches: Patch[] = []
   private next = 0
@@ -92,7 +93,10 @@ export class Layers {
   }
 
   private constructor(scene: HTMLCanvasElement) {
-    mount(scene, this.light)
+    mount(scene, this.gradeEl)
+    this.gradeEl.style.width = '100%'
+    this.gradeEl.style.height = '100%'
+    mount(this.gradeEl, this.light)
     this.light.style.width = '100%'
     this.light.style.height = '100%'
     this.light.style.mixBlendMode = 'plus-lighter'
@@ -100,6 +104,12 @@ export class Layers {
     this.flashEl.style.width = '100%'
     this.flashEl.style.height = '100%'
     this.flashEl.style.mixBlendMode = 'plus-lighter'
+  }
+
+  /** Tints the scene while light and callouts stay vivid above it. */
+  grade(background: string | undefined) {
+    this.gradeEl.style.background = background ?? ''
+    this.gradeEl.style.display = background ? '' : 'none'
   }
 
   /** Starts a frame over a scene of `w` by `h` device pixels. */
@@ -157,6 +167,7 @@ export class Layers {
   }
 
   dispose() {
+    this.gradeEl.remove()
     this.light.remove()
     release(this.light)
     this.flashEl.remove()
