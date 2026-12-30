@@ -171,6 +171,8 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         if on {
             try? AVAudioSession.sharedInstance().setActive(true)
             haptics.prepare()
+        } else {
+            haptics.suspend()
         }
         webView.evaluateJavaScript("window.__ptShell && window.__ptShell.pause(\(!on))")
         if !on {
@@ -213,12 +215,18 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             if active, let kind = body["kind"] as? String {
                 haptics.play(kind, strength: (body["strength"] as? NSNumber)?.doubleValue ?? 1)
             }
+        case "texture":
+            if active, let kind = body["kind"] as? String {
+                haptics.setTexture(kind, level: (body["level"] as? NSNumber)?.doubleValue ?? 0)
+            }
+        case "hapticLevel":
+            haptics.setLevel((body["level"] as? NSNumber)?.doubleValue ?? 1)
         case "match":
             inMatch = body["on"] as? Bool ?? false
             UIApplication.shared.isIdleTimerDisabled = active && inMatch
             setNeedsUpdateOfHomeIndicatorAutoHidden()
             setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-            if inMatch { haptics.prepare() }
+            if inMatch { haptics.prepare() } else { haptics.endTexture() }
         case "save":
             match = body["data"] as? String
         case "reload":
@@ -245,6 +253,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // Reload and hand the running match back to the game.
+        haptics.endTexture()
         load()
     }
 

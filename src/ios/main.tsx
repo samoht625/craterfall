@@ -1,8 +1,10 @@
 import { flushMatch } from './setup'
 import { createRoot } from 'react-dom/client'
 import { App } from '../client/App'
-import { isPaused, platform, setPaused } from '../client/platform'
+import { isPaused, setPaused } from '../client/platform'
+import { voiceControls } from '../client/SettingsPanel'
 import '../client/styles.css'
+import '../client/polish.css'
 import { refreshViewport, startViewport } from '../client/viewport'
 import { WeaponCardHost } from '../client/WeaponCard'
 import { boot, send, type Insets } from './bridge'
@@ -59,13 +61,7 @@ document.addEventListener('selectstart', (e) => {
 window.addEventListener('scroll', () => {
   if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
 })
-document.addEventListener('input', (e) => {
-  if (e.target instanceof HTMLInputElement && e.target.type === 'range') platform.haptic('tick')
-})
-document.addEventListener('click', (e) => {
-  const b = e.target instanceof Element ? e.target.closest('button') : null
-  if (b && !b.disabled && b.matches('.toggle, .seg button, .chip, .pack-toggle, .setting-row, .icon-btn, .btn-ghost')) platform.haptic('select')
-})
+voiceControls()
 window.addEventListener('error', (e) => send({ t: 'log', text: String(e.message) }))
 window.addEventListener('unhandledrejection', (e) => send({ t: 'log', text: String(e.reason) }))
 

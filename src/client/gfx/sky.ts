@@ -891,7 +891,7 @@ export class SkyLayer {
     return g
   }
 
-  private sun(cam: Cam, anchor: Cam) {
+  sun(cam: Cam, anchor: Cam) {
     const { cw, ch } = cam
     const horizon = Math.max(ch * 0.45, Math.min(ch, anchor.oy + 420 * anchor.scale))
     const sx = this.sunX * cw + (cam.ox - anchor.ox) * 0.05

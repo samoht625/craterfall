@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot } from '../shared/game'
 import { dirOf } from '../shared/math'
-import { GRAVITY, launchSpeed } from '../shared/sim'
+import { GRAVITY, launchSpeed, type BlastStyle } from '../shared/sim'
 import { BIOME_IDS, type BiomeId } from './gfx/biome'
 import { isPaused } from './platform'
 import { Renderer, TEAM } from './renderer'
 import { onViewport } from './viewport'
 
 const menuBiome = BIOME_IDS[Math.floor(Math.random() * BIOME_IDS.length)]
+
+const SHOW: [BlastStyle, string][] = [['fire', ''], ['fire', ''], ['plasma', '#c084fc'], ['firework', ''], ['ice', '#bfeaff'], ['electric', '#8fd0ff']]
 
 /** Live scenic battlefield behind the menus, in a random biome unless one is given. */
 export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: boolean }) {
@@ -77,9 +79,10 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
           shell.trail.push(shell.x, shell.y)
           if (shell.trail.length > 50) shell.trail.splice(0, 2)
           if (st.terrain.solid(shell.x, shell.y) || shell.x < 0 || shell.x > 960) {
-            r.fx.explode(shell.x, shell.y, 22, TEAM[shell.i], 'fire')
+            const [style, col] = SHOW[(Math.random() * SHOW.length) | 0]
+            r.fx.explode(shell.x, shell.y, 24 + Math.random() * 14, col || TEAM[shell.i], style)
             shell = null
-            wait = 200
+            wait = 150
           }
         }
       }
@@ -117,7 +120,7 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
   }, [])
 
   return (
-    <div className="pointer-events-none fixed inset-0" aria-hidden>
+    <div className={`pointer-events-none fixed inset-0 ${hero ? 'backdrop-hero' : ''}`} aria-hidden>
       <canvas ref={ref} className="absolute inset-0 h-full w-full" />
       <div className="scene-vignette" />
     </div>

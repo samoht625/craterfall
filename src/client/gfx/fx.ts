@@ -5,7 +5,7 @@ import { EMPTY, H, W } from '../../shared/terrain'
 import { weapon, type WeaponDef } from '../../shared/weapons'
 import { categoryOf, isTracer, type Category } from '../armory'
 import { platform } from '../platform'
-import { hex, mix, rgba, type Biome } from './biome'
+import { TEAM, hex, mix, rgba, type Biome } from './biome'
 import { SoftLayer } from './cache'
 import { Batch, Xform, easeOut, fade, polyline, ribbon } from './fx-draw'
 import * as S from './fx-sprites'
@@ -316,7 +316,11 @@ export class Fx {
     this.cloud(this.atm.smoke, x, y, vx, vy, life, size, size * 0.018, 0.6, -0.004, 0.96)
   }
 
-  private dust(x: number, y: number, vx: number, vy: number, life: number, size: number, grow = 0.15, a = 0.6) {
+  smoke(x: number, y: number, size: number, life: number, dark: boolean) {
+    if (this.atm) this.cloud(dark ? this.atm.soot : this.atm.smoke, x, y, rnd(-0.15, 0.15), rnd(-0.7, -0.4), life, size, 0.1, dark ? 0.4 : 0.5, -0.003, 0.98)
+  }
+
+  dust(x: number, y: number, vx: number, vy: number, life: number, size: number, grow = 0.15, a = 0.6) {
     return this.cloud(this.atm.dust, x, y, vx, vy, life, size, grow, a, -0.002, 0.94)
   }
 
@@ -410,6 +414,8 @@ export class Fx {
             last.life = 80
           } else if (this.popups.length < 8) this.popups.push({ x: e.x, y: e.y - 10, points: e.points, life: 80, tank: e.tank })
           for (let i = 0; i < 6; i++) this.add('spark', e.x, e.y + 12, rnd(-3, 3), rnd(-3, 0), 16, 1.2, e.points > 0 ? '#ffe08a' : '#ff6b6b', 0.1)
+          // Armor chips fly off a solid hit.
+          if (!last && Math.abs(e.points) >= 10) for (let i = 0; i < 5; i++) this.add('clod', e.x, e.y + 10, rnd(-3, 3), rnd(-4.5, -2), rnd(35, 55), rnd(1.5, 2.5), i % 2 ? TEAM[e.tank] : '#3a3f4a', 0.16, 0.99)
           break
         }
         case 'beam': {
@@ -769,7 +775,7 @@ export class Fx {
       }
       tr.push(e.x, e.y)
       const crowd = sim.entities.length > 40
-      const keep = crowd ? 10 : this.cat === 'Precision' ? 60 : this.cat === 'Energy' ? 36 : e.look === 'spark' || e.look === 'bullet' ? 18 : 48
+      const keep = crowd ? 10 : this.cat === 'Precision' ? 60 : this.cat === 'Energy' ? 36 : e.look === 'spark' || e.look === 'bullet' ? 18 : sim.entities.length <= 3 ? 72 : 48
       if (tr.length > keep) tr.splice(0, tr.length - keep)
 
       if (e.shape && (ANCHORED.has(e.shape) || (e.vx === 0 && e.vy === 0))) continue
@@ -924,7 +930,7 @@ export class Fx {
   private trail(c: Ctx, e: Entity, tr: number[], k: number) {
     const color = e.color
     const cat = this.cat
-    const width = ((Math.min(e.size, 8) * 1.1 + 1) * k * (cat === 'Precision' ? 0.6 : 1)) / 2
+    const width = ((Math.min(e.size, 8) * 1.1 + 1) * k * (cat === 'Precision' ? 0.6 : 1) * (this.crowd <= 3 ? 1.35 : 1)) / 2
     const solid = cat === 'Terrain'
     if (cat === 'Precision' && e.look === 'tracer') {
       c.globalCompositeOperation = 'lighter'
@@ -967,6 +973,7 @@ export class Fx {
         }
       }
     }
+    if ((cat === 'Explosive' || cat === 'Homing') && this.crowd <= 3 && this.time % 3 === 0) this.add('ember', e.x, e.y, rnd(-0.5, 0.5), rnd(-0.3, 0.5), rnd(14, 26), 1, color, 0.03)
     if (cat === 'Spread' && this.time % 3 === 0) this.add('spark', e.x, e.y, rnd(-0.3, 0.3), rnd(-0.3, 0.3), 14, 0.9, color, 0.02)
     if (cat === 'Burrowing' && this.time % 4 === 0) this.add('clod', e.x, e.y, 0, 0, 14, 1, color, 0.05)
     if (cat === 'Energy' && this.time % 4 === 0) this.add('glint', e.x, e.y, 0, 0, 12, 2, color, 0)
@@ -1455,14 +1462,17 @@ export class Fx {
     for (const p of this.popups) {
       p.life--
       const age = 80 - p.life
-      p.y -= 0.45
-      const pop = age < 8 ? 0.6 + (age / 8) * 0.6 : age < 14 ? 1.2 - ((age - 8) / 6) * 0.2 : 1
-      const size = (16 + Math.min(10, Math.abs(p.points) / 8)) * u * pop
+      p.y -= (0.25 + Math.max(0, 1 - age / 20) * 1.1) * u
+      // Overshoot, settle, and shrink away.
+      const pop = (age < 6 ? 0.5 + (age / 6) * 0.95 : age < 14 ? 1.45 - ((age - 6) / 8) * 0.45 : 1) * Math.min(1, 0.6 + p.life / 30)
+      const pts = Math.abs(p.points)
+      const size = (18 + Math.min(16, pts / 5)) * u * pop
+      const jolt = pts >= 30 && age < 16 ? Math.sin(age * 2.5) * 3 * u * (1 - age / 16) : 0
       const s = `${p.points > 0 ? '+' : ''}${p.points}`
       let g = c
       if (over && m) {
-        const hw = (size * 0.5 * s.length + 4 * u) * m.a
-        const hh = (size + 4 * u) * m.a
+        const hw = (size * 0.5 * s.length + 8 * u) * m.a
+        const hh = (size + 8 * u) * m.a
         const px = m.e + p.x * m.a
         const py = m.f + p.y * m.a
         const patch = over.patch(px - hw, py - hh, px + hw, py + hh)
@@ -1475,11 +1485,12 @@ export class Fx {
       g.globalAlpha = Math.min(1, p.life / 20)
       g.font = `800 ${size * 1.15}px "Russo One", "Outfit", system-ui, sans-serif`
       g.lineJoin = 'round'
-      g.lineWidth = 4 * u
-      g.strokeStyle = 'rgba(10,14,24,0.9)'
-      g.strokeText(s, p.x, p.y)
-      g.fillStyle = p.points > 0 ? '#7dffa8' : '#ff6b6b'
-      g.fillText(s, p.x, p.y)
+      g.lineWidth = 5 * u
+      g.strokeStyle = 'rgba(10,14,24,0.92)'
+      g.strokeText(s, p.x + jolt, p.y + 2 * u)
+      g.strokeText(s, p.x + jolt, p.y)
+      g.fillStyle = age < 5 ? '#ffffff' : p.points < 0 ? '#ff6b6b' : pts >= 60 ? '#ffb347' : pts >= 30 ? '#ffe066' : '#7dffa8'
+      g.fillText(s, p.x + jolt, p.y)
     }
     prune(this.popups)
     c.restore()

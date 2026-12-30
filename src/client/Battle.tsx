@@ -3,13 +3,17 @@ import { MAX_MOVES, VOLLEYS, isBuried, pivot, sidesSwapped, teamPairFor, winner 
 import { weapon } from '../shared/weapons'
 import { ArsenalBrowser, EquipCard, WeaponRow } from './Arsenal'
 import { iconColor } from './armory'
+import { audio } from './audio'
+import { Callouts, ScoreChart, type CalloutHost } from './Callouts'
 import type { MatchController } from './controller'
+import { Director } from './director'
 import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
 import { Pacer } from './pacing'
 import { isPaused, platform } from './platform'
 import { PowerControl } from './PowerControl'
 import { Renderer, TEAM, type View } from './renderer'
+import { SettingsControls } from './SettingsPanel'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { onViewport, viewport } from './viewport'
 import { useTouch, WeaponInfoButton, weaponCard } from './WeaponCard'
@@ -122,7 +126,7 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
 function WindMeter({ wind, on }: { wind: number; on: boolean }) {
   const mag = Math.abs(wind)
   return (
-    <span className="wind" data-testid="wind" title={on ? 'Wind' : 'Wind is off'}>
+    <span key={wind} className={`wind ${on && mag > 0 ? (wind < 0 ? 'blow-l' : 'blow-r') : ''}`} data-testid="wind" title={on ? 'Wind' : 'Wind is off'} style={{ ['--gust' as string]: `${Math.max(0.5, 1.8 - mag * 0.13)}s` }}>
       <Icon name="wind" size={13} />
       {mag > 0 && wind < 0 && <Icon name="left" size={9} />}
       <span className="num font-bold">{on ? mag : '0'}</span>
@@ -191,11 +195,26 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const [menu, setMenu] = useState(false)
   const [portrait, setPortrait] = useState(false)
   const [overview, setOverview] = useState(false)
+  const [finale, setFinale] = useState(false)
+  const stage = useRef<HTMLDivElement>(null)
+  const callouts = useRef<CalloutHost>(null)
+  const director = useRef<Director | null>(null)
 
   useEffect(() => {
     const cv = canvas.current!
     const r = new Renderer(cv)
     renderer.current = r
+    const layer = (name: string) => stage.current!.querySelector<HTMLElement>(`.stage-${name}`)!
+    const dir = new Director(ctl, r, { cam: layer('cam'), grade: layer('grade'), rays: layer('rays'), glow: layer('glow'), hurt: layer('hurt') }, (c) => callouts.current?.say(c), setFinale)
+    director.current = dir
+    // A shot settles inside the tick that produced its last events, so those play first.
+    const settled = ctl.onSettled
+    let ticking = false
+    let pending: (() => void) | null = null
+    ctl.onSettled = (res, skipped) => {
+      if (ticking) pending = () => settled?.(res, skipped)
+      else settled?.(res, skipped)
+    }
     const fit = () => {
       const v = viewport()
       const top = hud.current ? hud.current.getBoundingClientRect().bottom : 0
@@ -222,11 +241,12 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     const view: View = { state: ctl.state, sim: null, aim, showArc: false }
     const pacer = platform.adaptive ? new Pacer() : null
     let drawn = -Infinity
+    let owed = 0
     const loop = (now: number) => {
       // Queue the next frame first so one failed frame cannot freeze the match.
       raf = requestAnimationFrame(loop)
       const step = 1000 / 60
-      if (isPaused()) {
+      if (isPaused() || ctl.held) {
         last = now
         return
       }
@@ -238,18 +258,27 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       }
       const dt = now > last ? Math.min(now - last, 100) : 0
       last = now
-      acc = Math.min(acc + dt, 100)
       guard(() => r.prepare(ctl.state))
+      let scale = 1
+      guard(() => (scale = dir.frame(dt)))
+      acc = Math.min(acc + dt * scale, 100)
       while (acc >= step) {
         acc -= step
+        ticking = true
         const sim = ctl.tick()
+        ticking = false
         if (sim && sim.events.length) {
           const evs = sim.events.splice(0)
           guard(() => {
             r.prepare(ctl.state)
             r.handle(evs)
           })
+          guard(() => dir.handle(evs))
           if (evs.some((e) => e.type === 'score')) ctl.changed()
+        }
+        if (pending) {
+          guard(pending)
+          pending = null
         }
       }
       aim.angle = ctl.angle
@@ -258,7 +287,13 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       view.sim = ctl.sim
       view.showArc = ctl.canAct || dragging.current
       view.weapon = ctl.weapon
-      guard(() => r.frame(view, dt / step))
+      // Effects step once per drawn frame, so slow motion draws fewer of them.
+      owed = Math.min(owed + scale, 2)
+      if (scale === 1 || owed >= 1) {
+        owed = Math.max(0, owed - 1)
+        guard(() => r.frame(view, (dt * scale) / step))
+      }
+      guard(() => dir.after())
     }
     raf = requestAnimationFrame(loop)
     ctl.resume()
@@ -269,6 +304,8 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       cancelAnimationFrame(raf)
       ro.disconnect()
       unfollow()
+      dir.dispose()
+      ctl.held = false
       ctl.dispose()
       r.dispose()
       cv.removeEventListener('touchmove', prevent)
@@ -281,9 +318,25 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   }, [overview])
 
   useEffect(() => {
+    ctl.held = menu && !ctl.link
+    if (ctl.held) director.current?.pause()
+    audio.muffle(menu)
+  }, [menu, ctl])
+
+  const over = ctl.state.over && !ctl.sim && !finale
+  useEffect(() => {
+    if (!over) return
+    for (let i = 0; i < 12; i++) audio.sound('count', { delay: 0.25 + (i / 12) ** 1.5, rate: 1 + i * 0.05 })
+  }, [over])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('.modal-shade')) {
         if (e.key === 'Escape') setPicker(false)
+        return
+      }
+      if (ctl.held) {
+        if (e.key === 'Escape') setMenu(false)
         return
       }
       if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
@@ -334,8 +387,10 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const aimAt = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = renderer.current
     if (!r || !ctl.canAct) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    const w = r.toWorld(e.clientX - rect.left, e.clientY - rect.top)
+    const cv = e.currentTarget
+    const rect = cv.getBoundingClientRect()
+    const k = rect.width / (cv.clientWidth || 1) || 1
+    const w = r.toWorld((e.clientX - rect.left) / k, (e.clientY - rect.top) / k)
     const p = pivot(ctl.state.tanks[ctl.state.turn])
     const dx = w.x - p.x
     const dy = p.y - w.y
@@ -356,6 +411,9 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   setTeamPair(teamPairFor(s.seed, s.options))
   const left = sidesSwapped(s.seed, s.options) ? 1 : 0
   const team = TEAM[s.turn]
+  const me = ctl.link ? ctl.link.seat : ctl.cpuLevel !== null ? 0 : null
+  const lost = win !== null && me !== null && win !== me
+  const last = !s.practice && !s.over && volley === VOLLEYS
 
   const corner = (i: number) => {
     const t = s.tanks[i]
@@ -363,6 +421,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     return (
       <div className={`corner ${i !== left ? 'right' : ''} ${on ? 'on' : ''}`} style={{ ['--c' as string]: TEAM[i] }}>
         <div className="corner-score num" data-testid={`score-${i}`}>
+          {t.score !== 0 && <i key={t.score} className="score-flash" />}
           <Counter value={t.score} />
         </div>
         <div className="min-w-0">
@@ -393,39 +452,51 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   return (
     <div ref={wrap} className="battle relative flex h-full flex-col overflow-hidden bg-ink" data-testid="battle" style={{ ['--c' as string]: team }}>
       <div className="field-view">
-        <canvas
-          ref={canvas}
-          className="absolute inset-0 h-full w-full touch-none"
-          style={{ cursor: can ? 'crosshair' : 'default' }}
-          onPointerDown={(e) => {
-            if (!ctl.canAct) return
-            dragging.current = true
-            e.currentTarget.setPointerCapture(e.pointerId)
-            aimAt(e)
-          }}
-          onPointerMove={(e) => dragging.current && aimAt(e)}
-          onPointerUp={() => (dragging.current = false)}
-          onPointerCancel={() => (dragging.current = false)}
-        />
-        <div className="scene-vignette" aria-hidden />
+        <div ref={stage} className="stage">
+          <div className="stage-cam">
+            <canvas
+              ref={canvas}
+              className="absolute inset-0 h-full w-full touch-none"
+              style={{ cursor: can ? 'crosshair' : 'default' }}
+              onPointerDown={(e) => {
+                if (!ctl.canAct) return
+                dragging.current = true
+                e.currentTarget.setPointerCapture(e.pointerId)
+                aimAt(e)
+              }}
+              onPointerMove={(e) => dragging.current && aimAt(e)}
+              onPointerUp={() => (dragging.current = false)}
+              onPointerCancel={() => (dragging.current = false)}
+            />
+            <div className="stage-rays" aria-hidden />
+            <div className="stage-glow" aria-hidden />
+          </div>
+          <div className="stage-grade" aria-hidden />
+          <div className="scene-vignette" aria-hidden />
+          <div className="stage-hurt" aria-hidden />
+          <div className="stage-curtain" aria-hidden />
+        </div>
+        <div className={`letterbox ${finale ? 'on' : ''}`} aria-hidden />
+        <Callouts ref={callouts} />
+        {finale && <button className="finale-skip" aria-label="Show results" onClick={() => setFinale(false)} />}
 
-        <div ref={hud} className="hud">
+        <div ref={hud} className={`hud ${finale ? 'away' : ''}`}>
           <div className="hud-row">
             {corner(left)}
-            <div className="roundel">
+            <div className={`roundel ${last ? 'last' : ''}`}>
               <div className="roundel-main">
                 {s.practice ? (
                   <span className="head">Practice</span>
                 ) : (
                   <>
                     <span className="roundel-k">Volley</span>
-                    <span className="roundel-n num">{volley}</span>
+                    <span key={volley} className="roundel-n num">{volley}</span>
                     <span className="roundel-l">of {VOLLEYS}</span>
                   </>
                 )}
               </div>
               <div className="roundel-sub">
-                <span key={s.turn} className="turn-tag fade" style={{ color: team }}>
+                <span key={s.turn} className="turn-tag" style={{ color: team }}>
                   {active.name}
                 </span>
                 <WindMeter wind={s.wind} on={s.options.wind} />
@@ -509,10 +580,10 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
               <button className="step" aria-label="Previous weapon" disabled={!can || !cur} onClick={() => ctl.cycleWeapon(-1)}>
                 <Icon name="back" size={13} stroke={3} />
               </button>
-              <button className="weapon-btn" aria-disabled={!can || !cur || undefined} onClick={() => can && cur && setPicker(true)} data-testid="weapon-button" aria-expanded={picker} {...weaponCard(cur?.id, true)}>
-                {cur && <WeaponIcon id={cur.id} size={34} />}
+              <button className="weapon-btn" aria-disabled={!can || !cur || undefined} onClick={() => can && cur && (audio.play('open'), setPicker(true))} data-testid="weapon-button" aria-expanded={picker} {...weaponCard(cur?.id, true)}>
+                {cur && <WeaponIcon key={cur.id} id={cur.id} size={34} />}
                 <span className="min-w-0 flex-1">
-                  <span key={cur?.id} className="weapon-name fade">
+                  <span key={cur?.id} className="weapon-name">
                     {cur?.name ?? '—'}
                   </span>
                   <span className="weapon-sub">{s.practice ? 'Browse arsenal' : `${active.weapons.length} left`}</span>
@@ -536,7 +607,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
           </div>
 
           <div className="sys" style={{ gridArea: 'sys' }}>
-            <button className="icon-btn" aria-label="Menu" onClick={() => setMenu(true)}>
+            <button className="icon-btn" aria-label="Menu" onClick={() => (audio.play('open'), setMenu(true))}>
               <Icon name="menu" size={16} />
             </button>
             <MuteButton />
@@ -563,10 +634,20 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
       {menu && (
         <div className="battle-modal pause-modal fade absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4" onClick={() => setMenu(false)}>
-          <div className="glass glass-strong pop w-full max-w-xs space-y-2 p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Match menu">
-            <h2 className="head mb-3 text-center text-xl">Paused</h2>
-            <button className="btn btn-primary w-full" onClick={() => setMenu(false)}>
-              Resume
+          <div className="glass glass-strong pop pause-card scroll-thin w-full max-w-xs space-y-2 p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Match menu">
+            <div className="mb-3 text-center">
+              <h2 className="head text-xl">Paused</h2>
+              {!s.practice && (
+                <p className="num mt-1 text-sm text-slate-400">
+                  Volley {volley} of {VOLLEYS} · <b style={{ color: TEAM[left] }}>{s.tanks[left].score}</b> – <b style={{ color: TEAM[1 - left] }}>{s.tanks[1 - left].score}</b>
+                </p>
+              )}
+            </div>
+            <div className="well mb-4 p-3.5">
+              <SettingsControls />
+            </div>
+            <button className="btn btn-primary w-full" data-quiet onClick={() => (audio.play('close'), setMenu(false))}>
+              <Icon name="play" size={15} /> Resume
             </button>
             <button className="btn btn-ghost w-full" onClick={onExit}>
               <Icon name="home" size={16} /> Leave match
@@ -576,31 +657,28 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
         </div>
       )}
 
-      {s.over && !ctl.sim && (
+      {over && (
         <div className="battle-modal over-modal fade absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm" data-testid="game-over">
-          <div className="results glass glass-strong pop my-auto w-full max-w-md overflow-hidden">
-            <div className="results-head px-6 pt-6 pb-5 text-center" style={{ background: `radial-gradient(120% 100% at 50% 0%, ${win === null ? 'rgba(255,255,255,.12)' : TEAM[win] + '40'}, transparent 70%)` }}>
-              {win === null ? (
-                <Icon name="trophy" size={32} className="mx-auto mb-3" />
-              ) : (
-                <TankPortrait i={win} width={130} angle={90} className="mx-auto mb-2" />
-              )}
-              <div className="eyebrow">Match complete</div>
-              <h2 className="head mt-1 text-3xl" style={{ color: win === null ? '#fff' : TEAM[win] }}>
-                {win === null ? "It's a tie!" : `${s.tanks[win].name} wins!`}
-              </h2>
+          <div className={`results glass glass-strong my-auto w-full max-w-md overflow-hidden ${lost ? 'lost' : ''}`} style={{ ['--k' as string]: win === null ? '#ffffff' : TEAM[win] }}>
+            <div className="results-head px-6 pt-6 pb-5 text-center">
+              <div className="results-hero">
+                {win === null ? <Icon name="trophy" size={48} /> : <TankPortrait i={win} width={150} angle={90} />}
+              </div>
+              <div className="eyebrow">{win === null || me === null ? 'Match complete' : lost ? `${s.tanks[win].name} wins` : 'Match complete'}</div>
+              <h2 className="head results-title mt-1 text-3xl">{win === null ? "It's a tie!" : me === null ? `${s.tanks[win].name} wins!` : lost ? 'Defeat' : 'Victory!'}</h2>
             </div>
             <div className="results-body space-y-4 px-6 pb-6">
               <div className="grid grid-cols-2 gap-2">
-                {[0, 1].map((i) => (
-                  <div key={i} className="well p-3 text-center" style={win === i ? { borderColor: TEAM[i] + '80' } : undefined}>
+                {[left, 1 - left].map((i) => (
+                  <div key={i} className={`well results-score p-3 text-center ${win === i ? 'won' : ''}`}>
                     <div className="truncate text-xs font-medium text-slate-400">{s.tanks[i].name}</div>
                     <div className="num text-3xl font-bold" style={{ color: TEAM[i] }}>
-                      {s.tanks[i].score}
+                      <Counter value={s.tanks[i].score} from={0} ms={1100} delay={250} />
                     </div>
                   </div>
                 ))}
               </div>
+              {ctl.stats.log && <ScoreChart log={ctl.stats.log} />}
               <div className="well divide-y divide-white/5 text-[13px]">
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5">
                   <span className="text-slate-400">Biggest shot</span>
@@ -625,8 +703,8 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
                   <div key={label} className="flex items-center justify-between px-3 py-2.5">
                     <span className="text-slate-400">{label}</span>
                     <span className="num flex gap-3 font-bold">
-                      <span style={{ color: TEAM[0] }}>{v[0]}</span>
-                      <span style={{ color: TEAM[1] }}>{v[1]}</span>
+                      <span style={{ color: TEAM[left] }}>{v[left]}</span>
+                      <span style={{ color: TEAM[1 - left] }}>{v[1 - left]}</span>
                     </span>
                   </div>
                 ))}

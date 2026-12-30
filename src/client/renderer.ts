@@ -4,16 +4,17 @@ import { GRAVITY, WIND_ACCEL, launchSpeed, type ShotSim, type SimEvent } from '.
 import { H, W } from '../shared/terrain'
 import { isWeapon, weapon } from '../shared/weapons'
 import { isTracer } from './armory'
-import { audio } from './audio'
 import { clampCam, coverScale, finite, safeScale, shakeCam } from './camera'
 import { BIOMES, TEAM, mix, rgba, type Biome, type BiomeId } from './gfx/biome'
 import { Tiles, release, sized } from './gfx/cache'
 import { Fx } from './gfx/fx'
 import { Layers } from './gfx/layers'
 import { SkyLayer, type Cam } from './gfx/sky'
+import { Spectacle, weatherFor, type Weather } from './gfx/spectacle'
 import { TankCache, visualPivot, type TankPose } from './gfx/tank'
 import { TerrainLayer } from './gfx/terrain'
 import { platform } from './platform'
+import { settings } from './settings'
 
 export { TEAM }
 
@@ -59,6 +60,25 @@ export class Renderer {
   private terrain = new TerrainLayer()
   private sky = new SkyLayer()
   readonly fx = new Fx()
+  readonly show = new Spectacle({
+    smoke: (x, y, size, life, dark) => this.fx.smoke(x, y, size, life, dark),
+    dust: (x, y, vx, size) => void this.fx.dust(x, y, vx, -0.2, 40 + size * 4, size, 0.12, 0.5),
+    clod: (x, y, power) => this.fx.clod(x, y, power),
+    thunder: (delay) => this.cue?.('thunder', delay),
+    burst: (x) => this.cue?.('firework', x),
+    surface: (x) => this.terrain.surface[clamp(Math.round(x), 0, W - 1)],
+  })
+  weather: Weather = 'clear'
+  /** Sounds the scene itself asks for. */
+  cue: ((name: 'thunder' | 'firework' | 'land' | 'crumble', v: number, x?: number) => void) | null = null
+  /** The seat that won, once the match is decided. */
+  champion: number | null = null
+  private fall = [0, 0]
+  private bounce = [0, 0]
+  private bounceV = [0, 0]
+  private wear = [0, 0]
+  private barrel = [-1, -1]
+  private turnAt = -100
   private seed = -1
   private biome: Biome = BIOMES.highland
   private tilt = [0, 0]
@@ -79,8 +99,6 @@ export class Renderer {
   private zoom = 1
   private snap = true
   private poses: TankPose[] = []
-  private lastBoom = -100
-  private lastSfx = -100
   private lastImpact: { x: number; y: number; t: number } | null = null
   private launch = { x: -1e9, y: -1e9 }
   /** Rendering frames elapsed since the last one, in 60 Hz units. */
@@ -127,6 +145,7 @@ export class Renderer {
     this.terrain.dispose()
     this.sky.dispose()
     this.fx.dispose()
+    this.show.dispose()
     for (const t of this.tanks) t.dispose()
     this.layers?.dispose()
     release(this.ground)
@@ -172,6 +191,26 @@ export class Renderer {
     return (this.insetLeft + this.cw - this.insetRight) / 2
   }
 
+  get scene() {
+    return this.biome
+  }
+
+  toScreen(x: number, y: number) {
+    return { x: x * this.cam.scale + this.cam.ox, y: y * this.cam.scale + this.cam.oy }
+  }
+
+  get sunAt() {
+    return this.sky.sun(this.cam, this.anchor)
+  }
+
+  /** Calls attention to the tank whose turn begins. */
+  announce(i: number) {
+    this.turnAt = this.time
+    const s = this.shown[i]
+    this.show.ping(s.x, s.y, TEAM[i])
+    this.bounceV[i] = 1.6
+  }
+
   toWorld(cx: number, cy: number) {
     return { x: (cx - this.cam.ox) / this.cam.scale, y: (cy - this.cam.oy) / this.cam.scale }
   }
@@ -188,6 +227,12 @@ export class Renderer {
     this.fx.reset(this.biome)
     this.fx.bind(state)
     state.tanks.forEach((t, i) => (this.shown[i] = { x: t.x, y: t.y }))
+    this.weather = this.ambient ? 'clear' : weatherFor(state.seed, this.biome.id)
+    this.show.reset(state, this.biome, this.weather)
+    this.terrain.fallen()
+    this.champion = null
+    this.wear = [0, 0]
+    this.barrel = [-1, -1]
     this.lastImpact = null
     this.snap = true
     this.publish()
@@ -201,6 +246,7 @@ export class Renderer {
       this.ready = true
     }
     this.fx.bind(state)
+    this.show.bind(state)
   }
 
   handle(events: SimEvent[]) {
@@ -210,25 +256,24 @@ export class Renderer {
       if (e.type === 'fire') {
         this.lastImpact = null
         this.launch = { x: e.x, y: e.y }
-        if (!this.ambient) platform.haptic('fire')
+        const t = this.poses[e.tank]
+        if (t && !this.ambient) {
+          const d = dirOf(t.angle)
+          this.show.launch(d.x, t.x, t.y, 60)
+          this.bounceV[e.tank] = -1.8
+        }
       } else if (e.type === 'explode') {
         // Blasts at the barrel are part of the launch, not an impact.
         const atBarrel = Math.hypot(e.x - this.launch.x, e.y - this.launch.y) < 60
         if (Number.isFinite(e.x) && Number.isFinite(e.y) && !atBarrel) this.lastImpact = { x: e.x, y: e.y, t: this.time }
-        // Large barrages would otherwise stack dozens of overlapping booms.
-        if (!this.ambient && (this.time - this.lastBoom >= 5 || e.r >= 40)) {
-          audio.explode(e.r)
-          this.lastBoom = this.time
-        }
+        if (!this.ambient) this.show.explode(e.x, e.y, e.r, e.color, e.style)
       } else if (e.type === 'score') {
         if (Number.isFinite(e.x) && Number.isFinite(e.y)) this.lastImpact = { x: e.x, y: e.y, t: this.time }
-        if (e.points > 0) {
-          audio.play('score')
-          if (!this.ambient) platform.haptic('hit')
-        } else if (!this.ambient) platform.haptic('hurt')
-      } else if (e.type === 'sound' && !this.ambient && (e.name === 'tommy' || this.time - this.lastSfx >= 2)) {
-        audio.play(e.name)
-        this.lastSfx = this.time
+        if (!this.ambient) {
+          this.wear[e.tank] += Math.abs(e.points)
+          this.bounceV[e.tank] = -2
+          this.show.hit(e.x, e.y + 12, e.points, TEAM[1 - e.tank])
+        }
       }
     }
   }
@@ -417,6 +462,11 @@ export class Renderer {
     if (dirty) {
       state.terrain.dirty = null
       this.terrain.paint(state, dirty.x0, dirty.y0, dirty.x1, dirty.y1)
+      if (!this.ambient) {
+        const down = this.terrain.fallen()
+        for (const p of down) this.show.topple(p)
+        if (down.length) this.cue?.('crumble', down.length, down[0].x)
+      }
     }
     this.time++
     this.updateCamera(view)
@@ -433,7 +483,7 @@ export class Renderer {
     const wind = state.wind
     this.fx.dpr = dpr
     this.layers?.begin(this.canvas.width, this.canvas.height, dpr)
-    const sh = clamp(finite(this.fx.shake, 0), 0, 10)
+    const sh = settings().motion ? clamp(finite(this.fx.shake, 0), 0, 10) : 0
     const sx = sh ? Math.sin(this.time * 1.7) * sh * 0.6 : 0
     const sy = sh ? Math.cos(this.time * 2.3) * sh * 0.6 : 0
     this.fx.shake = sh < 0.15 ? 0 : sh * 0.88
@@ -462,6 +512,7 @@ export class Renderer {
       this.groundKey = ''
       c.setTransform(dpr, 0, 0, dpr, 0, 0)
       this.sky.draw(c, this.cam, this.time, wind, this.anchor, this.sky.plated)
+      this.drawSkyLife(c)
       c.setTransform(world)
       this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
       c.imageSmoothingEnabled = true
@@ -475,6 +526,7 @@ export class Renderer {
     c.imageSmoothingQuality = quality
     if (this.time % 30 === 0) this.publish()
     this.fx.drawEmbers(c, state)
+    if (!this.ambient) this.show.drawGround(c, wind)
 
     for (let i = 0; i < 2; i++) this.drawTank(state, i, view)
 
@@ -488,10 +540,16 @@ export class Renderer {
       this.fx.drawEntities(c, sim, this.cam.scale)
     }
     this.fx.draw(c, wind, this.cam.scale)
+    if (!this.ambient) this.show.drawFront(c, wind, x0, x1, y0, y1)
 
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
-    this.sky.drawFlare(c, this.cam, this.anchor)
+    if (!this.ambient) this.show.drawAir(c, this.cw, this.ch, wind, this.cam)
+    if (this.weather !== 'storm' && this.weather !== 'rain') this.sky.drawFlare(c, this.cam, this.anchor)
     if (!this.ambient) this.drawOffscreen(state, sim)
+    if (this.show.glare > this.fx.flash && settings().motion) {
+      this.fx.flash = this.show.glare
+      this.fx.flashColor = '#b8c8ff'
+    }
     if (this.layers) {
       this.layers.flash(this.fx.flashColor, this.fx.flash)
       this.layers.end()
@@ -567,6 +625,7 @@ export class Renderer {
     const hidden = shaken ? Math.min(H0, Math.ceil(dy + solid * f) + 2) : solid
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     this.sky.draw(c, this.cam, this.time, wind, this.anchor, true, hidden)
+    this.drawSkyLife(c)
     c.setTransform(now)
     this.sky.drawMotes(c, x0, x1, y0, Math.min(y1, H), this.time, wind)
     c.save()
@@ -595,6 +654,10 @@ export class Renderer {
     }
     c.restore()
     return true
+  }
+
+  private drawSkyLife(c: CanvasRenderingContext2D) {
+    if (this.weather === 'meteors' || this.weather === 'storm') this.show.drawSky(c, this.cw, this.sunAt.horizon)
   }
 
   private drawOffscreen(state: GameState, sim: ShotSim | null) {
@@ -650,21 +713,50 @@ export class Renderer {
       s.x += Math.abs(dx) < 0.3 ? dx : Math.sign(dx) * Math.min(Math.abs(dx), 1.1)
       s.y += (t.y - s.y) * 0.2
       if (Math.abs(dx) > 0.3 && this.time % 6 === 0) this.fx.puff(s.x - Math.sign(dx) * 14, s.y - 12, 2.5, 40)
+      if (Math.abs(dx) > 0.3 && this.time % 8 === 0 && !this.ambient) this.fx.dust(s.x - Math.sign(dx) * 12, s.y - 2, -Math.sign(dx) * 0.5, -0.2, 40, 4, 0.1, 0.45)
+    }
+    if (!this.ambient) {
+      // Hulls rock on their suspension after a landing, a shot or a hit.
+      if (t.vy > this.fall[i]) this.fall[i] = t.vy
+      else if (t.vy === 0 && this.fall[i] > 0) {
+        const k = clamp(this.fall[i] / 8, 0, 1)
+        if (this.fall[i] > 2.5) {
+          this.show.land(s.x, s.y, 0.4 + k * 0.6)
+          this.bounceV[i] = -1.5 - k * 2
+          this.cue?.('land', k, s.x)
+        }
+        this.fall[i] = 0
+      }
+      this.bounceV[i] = (this.bounceV[i] - this.bounce[i] * 0.25) * 0.82
+      this.bounce[i] = clamp(this.bounce[i] + this.bounceV[i], -4, 5)
+      if (Math.abs(this.bounce[i]) + Math.abs(this.bounceV[i]) < 0.02) this.bounce[i] = this.bounceV[i] = 0
     }
     this.roll[i] += s.x - prevX
     const l = state.terrain.floorBelow(s.x - 10, s.y - 10)
     const r = state.terrain.floorBelow(s.x + 10, s.y - 10)
-    const target = t.vy !== 0 ? 0 : clamp(Math.atan2(r - l, 20), -0.55, 0.55)
+    const target = t.vy !== 0 ? (this.ambient ? 0 : clamp(t.vx * 0.06 + t.vy * 0.02 * Math.sign(t.vx || 1), -0.5, 0.5)) : clamp(Math.atan2(r - l, 20), -0.55, 0.55)
     this.tilt[i] += (target - this.tilt[i]) * 0.15
     if (Math.abs(target - this.tilt[i]) < 1e-4) this.tilt[i] = target
     if (Math.abs(t.y - s.y) < 1e-3) s.y = t.y
     const active = state.turn === i && !state.over
-    const angle = active && view.aim && !view.sim ? view.aim.angle : t.angle
+    let angle = active && view.aim && !view.sim ? view.aim.angle : t.angle
+    let hop = 0
+    if (this.champion === i) {
+      hop = Math.abs(Math.sin(this.time * 0.09)) * 7
+      angle = 90 + Math.sin(this.time * 0.12) * 40
+    }
+    if (!this.ambient) {
+      // The barrel swings to large changes and tracks fine ones exactly.
+      const prev = this.barrel[i]
+      const d = ((angle - prev + 540) % 360) - 180
+      angle = prev < 0 || view.sim || Math.abs(d) < 4 ? angle : (prev + d * 0.35 + 360) % 360
+      this.barrel[i] = angle
+    }
     const scale = this.ambient ? 1.5 : clamp(44 / (32 * this.cam.scale), 1.2, 1.9)
     const pose: TankPose = {
       x: s.x,
-      y: s.y,
-      tilt: this.tilt[i],
+      y: s.y - Math.max(-1, this.bounce[i]) - hop,
+      tilt: this.tilt[i] + this.bounce[i] * 0.025,
       angle,
       recoil: this.fx.recoil[i],
       hit: this.fx.hit[i],
@@ -680,13 +772,17 @@ export class Renderer {
     this.poses[i] = pose
     this.tanks[i].draw(c, i, pose)
     if (this.time % 90 === i * 45) this.fx.puff(s.x - pose.facing * 12 * scale, s.y - 13 * scale, 1.8, 45, 0, -0.3)
+    // Battered tanks trail smoke.
+    if (this.wear[i] > 80 && this.time % (this.wear[i] > 200 ? 14 : 26) === i * 7) this.fx.smoke(s.x - pose.facing * 6, s.y - 14 * scale, 3, 70, true)
     this.fx.recoil[i] = this.fx.recoil[i] < 1e-3 ? 0 : this.fx.recoil[i] * 0.86
     this.fx.hit[i] = this.fx.hit[i] < 1e-3 ? 0 : this.fx.hit[i] * 0.88
 
     if (active && !view.sim && !this.ambient) {
       const u = 1 / this.cam.scale
       const bob = Math.sin(this.time * 0.08) * 3 * u
-      const y = s.y - 34 * scale - 10 * u + bob
+      const since = this.time - this.turnAt
+      const drop = since < 30 ? (1 - since / 30) ** 3 * 60 * u : 0
+      const y = s.y - 34 * scale - 10 * u + bob - drop
       c.save()
       c.translate(s.x, y)
       c.scale(u, u)
@@ -733,9 +829,17 @@ export class Renderer {
     const col = TEAM[state.turn]
     c.save()
     c.globalCompositeOperation = 'lighter'
-    this.fx.glow(c, mx, my, 12 * u, col, 0.8)
+    this.fx.glow(c, mx, my, (10 + aim.power * 0.1) * u, col, 0.6 + Math.sin(this.time * 0.15) * 0.2)
     c.globalCompositeOperation = 'source-over'
     c.globalAlpha = 1
+    // A protractor arc around the barrel while aiming.
+    c.lineCap = 'round'
+    c.strokeStyle = rgba(col, 0.55)
+    c.lineWidth = 2.5 * u
+    const rad = (-aim.angle * Math.PI) / 180
+    c.beginPath()
+    c.arc(vp.x, vp.y, 30 * pose.scale, d.x >= 0 ? 0 : Math.PI, rad, d.x >= 0 ? aim.angle <= 180 : aim.angle > 180)
+    c.stroke()
     const phase = (this.time / 6) % 3
     for (let i = 0; i < n; i++) {
       vy += g
@@ -753,7 +857,7 @@ export class Renderer {
       c.beginPath()
       c.arc(px, py, r + 1.2 * u, 0, Math.PI * 2)
       c.fill()
-      c.fillStyle = '#ffffff'
+      c.fillStyle = f < 0.35 ? col : '#ffffff'
       c.globalAlpha = 0.95 - f * 0.85
       c.beginPath()
       c.arc(px, py, r, 0, Math.PI * 2)

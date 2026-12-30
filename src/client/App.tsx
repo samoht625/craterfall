@@ -17,7 +17,8 @@ import type { OnlineSession } from './online'
 import { Slider } from './Options'
 import { isPaused, platform } from './platform'
 import { TEAM } from './renderer'
-import { MuteButton, TankPortrait } from './ui'
+import { SettingsButton } from './SettingsPanel'
+import { TankPortrait } from './ui'
 
 type Mode = 'cpu' | 'local' | 'practice'
 type Choice = Mode | 'online'
@@ -104,6 +105,8 @@ const MODES: ModeEntry[] = [
   { id: 'practice', title: 'Target Practice', desc: `Test all ${WEAPONS.length} weapons`, icon: 'target', color: '#7fd18b' },
 ]
 
+const RANKS = ['Recruit', 'Private', 'Corporal', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Colonel', 'General', 'Legend']
+
 const OFFLINE_MODES = MODES.filter((m) => m.id !== 'practice')
 
 function webModes(online: OnlineMode): ModeEntry[] {
@@ -140,7 +143,10 @@ export function App({ online }: { online?: OnlineMode }) {
 
   useEffect(() => {
     platform.inMatch(screen.kind !== 'menu')
-    if (screen.kind === 'menu') platform.saveMatch(null)
+    if (screen.kind === 'menu') {
+      platform.saveMatch(null)
+      audio.scene('menu')
+    }
   }, [screen.kind])
 
   useEffect(() => {
@@ -148,6 +154,8 @@ export function App({ online }: { online?: OnlineMode }) {
     // iOS only lets audio start on the end of a touch.
     const events = platform.native ? ['pointerdown', 'pointerup', 'touchend', 'click'] : ['pointerdown']
     for (const e of events) window.addEventListener(e, unlock, true)
+    // The iOS shell allows playback at once, so the theme starts with the menu.
+    if (platform.native) unlock()
     window.addEventListener('keydown', unlock)
     return () => {
       for (const e of events) window.removeEventListener(e, unlock, true)
@@ -171,7 +179,7 @@ export function App({ online }: { online?: OnlineMode }) {
   }
 
   const startLocal = (m: Mode, quick: boolean) => {
-    audio.play('click')
+    audio.play('deploy')
     track('new-game', { mode: m, quick })
     setScreen({ kind: 'local', mode: m, options, level, quick, seed: matchSeed(options) })
   }
@@ -181,7 +189,7 @@ export function App({ online }: { online?: OnlineMode }) {
       const cur = modes.find((m) => m.id === mode)!
       setTeamPair(0)
       return (
-        <div className="relative h-full overflow-hidden">
+        <div className="menu-screen relative h-full overflow-hidden">
           <Backdrop hero />
           <div className="title-shade pointer-events-none fixed inset-0" />
           <div className="safe scroll-thin relative h-full overflow-y-auto">
@@ -190,12 +198,12 @@ export function App({ online }: { online?: OnlineMode }) {
                 <button className="icon-btn" aria-label="Browse arsenal" title="Browse arsenal" onClick={() => setCatalog(true)}>
                   <Icon name="book" />
                 </button>
-                <MuteButton />
+                <SettingsButton />
               </div>
               <div className="title-brand rise" data-testid="title">
-                <h1 className="wordmark">
-                  <span>Pocket</span>
-                  <em>Tanks</em>
+                <h1 className="wordmark" aria-label="Pocket Tanks">
+                  <span data-text="Pocket">Pocket</span>
+                  <em data-text="Tanks">Tanks</em>
                 </h1>
                 <button className="brand-tag" onClick={() => setCatalog(true)}>
                   <span><b className="num">{WEAPONS.length}</b> weapons</span> <i>·</i> <span><b className="num">{VOLLEYS}</b> volleys</span> <i>·</i> <span>Highest score wins</span>
@@ -210,7 +218,7 @@ export function App({ online }: { online?: OnlineMode }) {
                     aria-pressed={mode === m.id}
                     style={{ ['--c' as string]: m.color }}
                     onClick={() => {
-                      audio.play('click')
+                      audio.play('select')
                       setMode(m.id)
                     }}
                   >
@@ -275,14 +283,14 @@ export function App({ online }: { online?: OnlineMode }) {
                           </div>
                         </div>
                       )}
-                      {mode === 'cpu' && <Slider label="CPU difficulty" value={level} min={1} max={10} onChange={setLevel} />}
+                      {mode === 'cpu' && <Slider label={`CPU difficulty · ${RANKS[level - 1]}`} value={level} min={1} max={10} onChange={setLevel} />}
                       <MatchSettings options={options} setOptions={setOptions} />
                       {mode === 'practice' ? (
-                        <button className="btn btn-primary btn-lg w-full" onClick={() => startLocal(mode, true)}>
+                        <button className="btn btn-primary btn-lg w-full" data-quiet onClick={() => startLocal(mode, true)}>
                           <Icon name="target" size={18} /> Start Practice
                         </button>
                       ) : (
-                        <div className="start-actions grid gap-2">
+                        <div className="start-actions grid gap-2" data-quiet>
                           <button className="btn btn-primary btn-lg w-full" onClick={() => startLocal(mode, false)}>
                             Weapon Shop Draft <Icon name="next" size={18} stroke={2.6} />
                           </button>
@@ -367,6 +375,7 @@ function LocalMatch({ mode, options, level, quick, seed, names, avoid, saved, on
     const t = setTimeout(() => {
       if (isPaused()) return bump()
       draftPick(draft, aiDraftPick(draft, level, rng))
+      audio.sound('equip', { vol: 0.6, pan: 0.4, rate: 0.85 })
       bump()
     }, 450)
     return () => clearTimeout(t)

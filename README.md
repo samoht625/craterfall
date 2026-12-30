@@ -47,9 +47,13 @@ npm run smoke      # headless browser check against a running server
 
 The deterministic simulation lives in `src/shared` and runs on both the client and the server. The server validates each turn and sends the resulting state snapshot.
 
+## Sound, effects and staging
+
+All sound and music is synthesized in code (`src/client/sound`), so the game ships no audio files. `src/client/director.ts` stages each battle with sound, haptics, camera moves, slow motion and callouts, and `src/client/gfx/spectacle.ts` adds weather and lingering effects. None of this touches the simulation, and online matches skip slow motion. `?weather=storm` pins the weather for testing.
+
 ## iOS app
 
-The iOS app in `ios/` is a native Swift shell around the same game. `npm run build:ios` bundles `src/client` and `src/shared` with the fonts into `ios/Game`, and the shell serves that bundle from inside the app, so play is fully offline. iOS offers vs CPU and Pass & Play; the iOS build leaves out online play and the server.
+The iOS app in `ios/` is a native Swift shell around the same game. `npm run build:ios` bundles `src/client` and `src/shared` with the fonts into `ios/Game`, and the shell serves that bundle from inside the app, so play is fully offline. iOS offers vs CPU and Pass & Play; the iOS build leaves out online play and the server. `ios/PocketTanks/Haptics.swift` plays Core Haptics patterns for each game moment; players can set haptics to Off, Light or Full in Settings.
 
 ```sh
 npm run ios             # build the game bundle and open Xcode

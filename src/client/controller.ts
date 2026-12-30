@@ -2,7 +2,7 @@ import { aiShot } from '../shared/ai'
 import { finishTurn, moveTank, restore, stateHash, validateShot, type GameState, type ShotInput, type Snapshot } from '../shared/game'
 import { Rng, clamp, normAngle } from '../shared/math'
 import { ShotSim } from '../shared/sim'
-import { audio } from './audio'
+import { audio, panAt } from './audio'
 import { isPaused, platform } from './platform'
 
 export interface OnlineLink {
@@ -16,9 +16,21 @@ export interface MatchStats {
   best: { points: number; seat: number; weapon: string } | null
   hits: [number, number]
   self: [number, number]
+  /** Points each shot scored, in order. */
+  log?: { seat: number; points: number }[]
 }
 
-const emptyStats = (): MatchStats => ({ best: null, hits: [0, 0], self: [0, 0] })
+/** How a finished shot went. */
+export interface ShotResult {
+  seat: number
+  points: number
+  self: number
+  weapon: string
+  /** Scores before the shot. */
+  before: [number, number]
+}
+
+const emptyStats = (): MatchStats => ({ best: null, hits: [0, 0], self: [0, 0], log: [] })
 
 type Queued =
   | { kind: 'shot'; shot: ShotInput; before: number; after: number; state: Snapshot }
@@ -44,6 +56,12 @@ export class MatchController {
   version = 0
   stats = emptyStats()
   private shotHits = { hit: false, self: 0 }
+  private before: [number, number] = [0, 0]
+  private aimAt = 0
+  /** The local pause menu holds the match still. */
+  held = false
+  /** Called when a shot has played out. */
+  onSettled: ((r: ShotResult, skipped: boolean) => void) | null = null
 
   constructor(state: GameState, readonly cpuLevel: number | null = null, readonly link: OnlineLink | null = null) {
     this.state = state
@@ -90,13 +108,17 @@ export class MatchController {
     this.scheduleCpu()
   }
 
-  private scheduleCpu() {
+  private get frozen() {
+    return isPaused() || this.held
+  }
+
+  private scheduleCpu(delay = 700) {
     if (!this.isCpuTurn || this.state.over || this.sim) return
     this.clearCpu()
     this.aiTimer = window.setTimeout(() => {
       this.aiTimer = null
       if (!this.isCpuTurn || this.state.over || this.sim) return
-      if (isPaused()) return this.scheduleCpu()
+      if (this.frozen) return this.scheduleCpu(400)
       let shot: ShotInput
       try {
         shot = aiShot(this.state, this.cpuLevel!, this.rng)
@@ -104,16 +126,39 @@ export class MatchController {
         console.error(err)
         shot = { weapon: this.state.tanks[this.state.turn].weapons[0], angle: this.angle, power: this.power }
       }
-      this.angle = shot.angle
-      this.power = shot.power
       this.weapon = shot.weapon
+      audio.sound('equip', { vol: 0.6 })
       this.changed()
-      this.aiTimer = window.setTimeout(() => {
-        this.aiTimer = null
-        if (isPaused()) return this.scheduleCpu()
-        if (this.isCpuTurn && !this.state.over && !this.sim) this.start(shot)
-      }, 600)
-    }, 500)
+      this.aimCpu(shot)
+    }, delay)
+  }
+
+  /** Swings the barrel and charges the shot the way a player would. */
+  private aimCpu(shot: ShotInput) {
+    const a0 = this.angle
+    const p0 = this.power
+    const da = ((shot.angle - a0 + 540) % 360) - 180
+    const dp = shot.power - p0
+    const steps = Math.max(8, Math.min(28, Math.round(Math.abs(da) * 0.6 + Math.abs(dp) * 0.5)))
+    let i = 0
+    const next = () => {
+      this.aiTimer = null
+      if (!this.isCpuTurn || this.state.over || this.sim) return
+      if (this.frozen) {
+        this.aiTimer = window.setTimeout(next, 200)
+        return
+      }
+      i++
+      if (i > steps) return this.start(shot)
+      const u = i / steps
+      const e = u < 0.5 ? 2 * u * u : 1 - (2 - 2 * u) ** 2 / 2
+      this.angle = normAngle(Math.round(a0 + da * e))
+      this.power = Math.round(p0 + dp * e)
+      this.aimChanged()
+      if (i % 4 === 0) audio.sound('tick', { vol: 0.6, rate: 0.8 + u * 0.3 })
+      this.aiTimer = window.setTimeout(next, i === steps ? 350 : 25)
+    }
+    this.aiTimer = window.setTimeout(next, 200)
   }
 
   private clearCpu() {
@@ -143,17 +188,48 @@ export class MatchController {
     if (!this.canAct) return
     const a = normAngle(angle)
     const p = clamp(Math.round(power), 0, 100)
-    if (a !== this.angle || p !== this.power) platform.haptic('tick')
+    if (a !== this.angle || p !== this.power) this.feelAim(a, p)
     this.angle = a
     this.power = p
     this.aimChanged()
     this.syncAim()
   }
 
+  /** Detents on the dial and a rising charge on the power meter. */
+  private feelAim(a: number, p: number) {
+    const now = performance.now()
+    const slow = now - this.aimAt > 120
+    this.aimAt = now
+    if (a !== this.angle) {
+      const d = ((a - this.angle + 540) % 360) - 180
+      const crossed = (n: number) => Math.floor((this.angle + (d < 0 ? -1 : 0)) / n) !== Math.floor((this.angle + d + (d < 0 ? -1 : 0)) / n)
+      if (crossed(45)) {
+        platform.haptic('detent')
+        audio.sound('tick', { vol: 2, rate: 0.7 })
+      } else if (slow || crossed(3)) {
+        platform.haptic('tick', 0.3)
+        audio.sound('tick', { rate: 0.9 })
+      }
+    }
+    if (p !== this.power) {
+      const k = p / 100
+      if (p === 0 || p === 100) {
+        platform.haptic('limit')
+        audio.sound('tick', { vol: 2.2, rate: 0.6 })
+      } else if (Math.floor(p / 25) !== Math.floor(this.power / 25) || p % 25 === 0) {
+        platform.haptic('detent')
+        audio.sound('tick', { vol: 1.8, rate: 0.8 + k })
+      } else if (slow || Math.floor(p / 2) !== Math.floor(this.power / 2)) {
+        platform.haptic('tick', 0.2 + k * 0.8)
+        audio.sound('tick', { rate: 0.8 + k })
+      }
+    }
+  }
+
   selectWeapon(id: string) {
     if (!this.canAct) return
     this.weapon = id
-    audio.play('click')
+    audio.play('equip')
     this.changed()
     this.syncAim()
   }
@@ -191,14 +267,14 @@ export class MatchController {
       return
     }
     if (moveTank(this.state, dir)) {
-      audio.play('move')
+      audio.play('move', { pan: panAt(this.state.tanks[this.state.turn].x) })
       this.notice = ''
     } else this.flash("Can't move that way")
     this.changed()
   }
 
   flash(msg: string) {
-    platform.haptic('warn')
+    audio.play('deny')
     this.notice = msg
     this.changed()
     setTimeout(() => {
@@ -228,6 +304,7 @@ export class MatchController {
     this.power = shot.power
     this.weapon = shot.weapon
     this.shotHits = { hit: false, self: 0 }
+    this.before = [this.state.tanks[0].score, this.state.tanks[1].score]
     try {
       this.sim = new ShotSim(this.state, shot)
     } catch (err) {
@@ -242,12 +319,13 @@ export class MatchController {
 
   /** Closes out a finished shot and starts the next turn. */
   private settle(force = false) {
+    const sim = this.sim
     this.sim = null
     if (this.after) {
       if (force || stateHash(this.state) !== this.after.hash) this.state = restore(this.after.state)
       this.after = null
     }
-    if (this.state.over && !force) audio.play('win')
+    if (sim) this.onSettled?.({ seat: sim.owner, points: sim.total, self: this.shotHits.self, weapon: sim.def.id, before: this.before }, force)
     this.loadTurn()
     this.drain()
   }
@@ -284,6 +362,7 @@ export class MatchController {
 
   private closeStats(sim: ShotSim) {
     const s = this.stats
+    if (!this.state.practice) (s.log ??= []).push({ seat: sim.owner, points: sim.total })
     if (this.shotHits.hit) s.hits[sim.owner]++
     s.self[sim.owner] += this.shotHits.self
     if (sim.total > 0 && (!s.best || sim.total > s.best.points)) s.best = { points: sim.total, seat: sim.owner, weapon: sim.def.id }

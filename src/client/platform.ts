@@ -7,7 +7,20 @@ export interface Store {
   set(key: string, value: string): void
 }
 
-export type Haptic = 'tap' | 'tick' | 'select' | 'fire' | 'boom' | 'hit' | 'hurt' | 'win' | 'warn'
+export type Haptic =
+  // Interface
+  | 'tap' | 'tick' | 'detent' | 'limit' | 'select' | 'toggle' | 'open' | 'equip' | 'pick' | 'deploy' | 'warn'
+  // Weapons
+  | 'fire' | 'launch' | 'burst' | 'zap' | 'laser' | 'snipe' | 'rumble' | 'bounce' | 'pop'
+  // Impacts
+  | 'boom' | 'nuke' | 'shatter' | 'shock' | 'pulse' | 'splash' | 'crumble' | 'crackle'
+  // Tanks
+  | 'tread' | 'land' | 'hit' | 'crit' | 'hurt'
+  // Match flow
+  | 'start' | 'turn' | 'final' | 'heartbeat' | 'win' | 'lose' | 'draw'
+
+/** Continuous textures that follow a shot in flight. */
+export type HapticTexture = 'flight' | 'dig' | 'beam' | 'burn'
 
 export interface Platform {
   native: boolean
@@ -15,6 +28,10 @@ export interface Platform {
   /** Remember every match setting and the CPU level between launches. */
   rememberSetup: boolean
   haptic(kind: Haptic, strength?: number): void
+  /** Drives a continuous texture; a level of 0 ends it. */
+  texture(kind: HapticTexture, level: number): void
+  /** Scales all haptics; 0 turns them off. */
+  hapticLevel(gain: number): void
   /** A match, including its draft, is on screen. */
   inMatch(on: boolean): void
   /** Saves the running match so it survives a reload of the web view. */
@@ -36,6 +53,8 @@ export const platform: Platform = {
   },
   rememberSetup: false,
   haptic: () => {},
+  texture: () => {},
+  hapticLevel: () => {},
   inMatch: () => {},
   saveMatch: () => {},
   loadMatch: () => null,

@@ -24,6 +24,8 @@ type Message =
   | { t: 'ready' }
   | { t: 'store'; key: string; value: string }
   | { t: 'haptic'; kind: string; strength: number }
+  | { t: 'texture'; kind: string; level: number }
+  | { t: 'hapticLevel'; level: number }
   | { t: 'match'; on: boolean }
   | { t: 'save'; data: string | null }
   | { t: 'reload' }

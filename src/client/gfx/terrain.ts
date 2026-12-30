@@ -1,7 +1,7 @@
 import type { GameState } from '../../shared/game'
 import { Rng, clamp } from '../../shared/math'
 import { H, SOIL, W, generateTerrain, worldRect } from '../../shared/terrain'
-import { hash, noise, rgb, type Biome, type RGB } from './biome'
+import { hash, noise, rgb, type Biome, type PropKind, type RGB } from './biome'
 import { blitIn, release, sized, type Box } from './cache'
 import { PROP_RES, isRigid, propSprite } from './props'
 import { GpuTerrain, type Columns } from './terrain-gl'
@@ -24,6 +24,9 @@ interface Prop {
   s: number
   k: number
   rigid: boolean
+  kind: PropKind
+  /** Whether the prop stood when last checked. */
+  up?: boolean
   /** World columns whose ground holds the prop up. */
   foot: number
   plate?: HTMLCanvasElement
@@ -420,9 +423,22 @@ export class TerrainLayer {
         s,
         k: rng.next(),
         rigid: sp.rigid,
+        kind: sp.kind,
         foot: sp.kind === 'arch' ? Math.round(12 * s) : 3,
       })
     }
+  }
+
+  /** Props knocked down since the last call. */
+  fallen() {
+    const out: { img: HTMLCanvasElement; x: number; y: number; w: number; h: number; kind: PropKind }[] = []
+    for (const p of this.props) {
+      if (p.x < 0 || p.x >= W) continue
+      const up = this.stands(p)
+      if (p.up && !up) out.push({ img: p.img, x: p.x, y: p.y + 2, w: (p.img.width / PROP_RES) * p.s, h: (p.img.height / PROP_RES) * p.s, kind: p.kind })
+      p.up = up
+    }
+    return out
   }
 
   private stands(p: Prop) {

@@ -35,3 +35,19 @@ final class GameBundleTests: XCTestCase {
         XCTAssertEqual(store.values, ["pt-name": "Tido"])
     }
 }
+
+final class HapticsTests: XCTestCase {
+    func testEveryPatternBuilds() throws {
+        for kind in HapticLibrary.kinds {
+            for k: Float in [0, 0.4, 1] {
+                let score = try XCTUnwrap(HapticLibrary.score(kind, k), kind)
+                XCTAssertFalse(score.taps.isEmpty && score.hums.isEmpty, kind)
+                XCTAssertNoThrow(try score.pattern(gain: 1), kind)
+            }
+        }
+        for kind in ["flight", "dig", "beam", "burn"] {
+            XCTAssertNoThrow(try XCTUnwrap(HapticLibrary.texture(kind)).pattern(gain: 1), kind)
+        }
+        XCTAssertNil(HapticLibrary.score("unknown", 1))
+    }
+}

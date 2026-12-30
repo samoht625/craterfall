@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { VOLLEYS, teamPairFor, type Draft, type MatchOptions } from '../shared/game'
 import { arsenal, weapon } from '../shared/weapons'
 import { ArsenalBrowser, WeaponRow } from './Arsenal'
@@ -69,6 +69,10 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
   setTeamPair(teamPairFor(draft.seed, options))
 
   const [focus, setFocus] = useState('')
+  useEffect(() => {
+    audio.scene('menu')
+    audio.setEnergy(0.55)
+  }, [])
   const [catalog, setCatalog] = useState(false)
   const color = TEAM[draft.turn]
   const taken = draft.picks[0].length + draft.picks[1].length
@@ -87,7 +91,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
   const shown = touch && stock.includes(preview) ? preview : ''
 
   const pick = (id: string) => {
-    audio.play('click')
+    audio.play('pick', { pan: draft.turn ? 0.4 : -0.4, rate: 1 + taken * 0.01 })
     setFocus(id)
     setPreview('')
     onPick(id)
@@ -122,7 +126,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
           </div>
         </div>
         {onRestock && (
-          <button className="icon-btn" aria-label="Restock shop" title="Deal a new set of weapons" onClick={() => (audio.play('click'), setFocus(''), onRestock())}>
+          <button className="icon-btn" aria-label="Restock shop" title="Deal a new set of weapons" data-quiet onClick={() => (audio.play('whoosh'), setFocus(''), onRestock())}>
             <Icon name="refresh" />
           </button>
         )}
@@ -142,7 +146,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
             <span className="head truncate">{canPick ? `${names[draft.turn]}'s pick` : `${names[draft.turn]} is picking…`}</span>
             <span className="num ml-auto shrink-0 text-[11px] opacity-80">{status ? <span className="sm:hidden">{status}</span> : touch && canPick ? <span className="cue-hint">Tap to view · PICK to draft</span> : `${draft.pool.length} left`}</span>
           </div>
-          <div ref={list} className="stock-list scroll-thin">
+          <div ref={list} className="stock-list scroll-thin" data-quiet>
             {stock.map((id) => {
               const o = owner.get(id)
               if (o !== undefined)
@@ -165,7 +169,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
                       if (shown === id) {
                         if (canPick) pick(id)
                       } else {
-                        audio.play('click')
+                        audio.play('select')
                         inspect(id, e.currentTarget)
                       }
                     }}
@@ -187,7 +191,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
                     <span className="wcard-note">Already drafted by {names[owner.get(shown)!]}</span>
                   ) : (
                     <>
-                      <button type="button" className="btn btn-primary wcard-go" data-testid="pick-weapon" disabled={!canPick} onClick={() => pick(shown)}>
+                      <button type="button" className="btn btn-primary wcard-go" data-quiet data-testid="pick-weapon" disabled={!canPick} onClick={() => pick(shown)}>
                         <Icon name="check" size={15} /> {canPick ? 'Pick' : 'Waiting…'}
                       </button>
                       {canPick && <span className="wcard-tip">or tap it again</span>}
@@ -208,7 +212,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
 
       <footer className="shop-foot">
         <div className="shop-detail min-w-0 flex-1">{!touch && detail && <WeaponDetail id={detail} />}</div>
-        <div className="shop-actions">
+        <div className="shop-actions" data-quiet>
           <button className="btn btn-ghost" disabled={!canPick} onClick={() => pick(draft.pool[Math.floor(Math.random() * draft.pool.length)])}>
             <Icon name="dice" size={15} /> Random
           </button>
@@ -217,7 +221,7 @@ export function DraftScreen({ draft, names, canPick, onPick, onRandom, onExit, s
             disabled={!canPick}
             title="Fill the remaining slots at random and start"
             onClick={() => {
-              audio.play('click')
+              audio.play('deploy')
               onRandom()
             }}
           >
