@@ -25,7 +25,7 @@ uniform vec4 uLightCol[${MAX_LIGHTS}];
 uniform int uLights;
 float falloff(float d, float reach) {
   float q = clamp(1.0 - d / reach, 0.0, 1.0);
-  return q * q * (0.35 + 0.65 * q) * 1.6;
+  return q * q * (3.0 - 2.0 * q) * (0.45 + 0.55 * q) * 1.25;
 }
 `
 
@@ -60,7 +60,7 @@ void main() {
   vec3 nGround = normalize(vec3(n2 * 1.5, 0.55 + depth * 0.8));
   // Props stand in the band just above the ground.
   float near = textureLod(uField, clamp((w + vec2(0.0, 34.0)) / uWorld, vec2(0.002), vec2(0.998)), 0.0).r;
-  float air = mix(0.42, 0.85, near);
+  float air = mix(0.36, 0.7, near);
   float hull = 0.0;
   vec3 nHull = vec3(0.0, 0.0, 1.0);
   for (int i = 0; i < 2; i++) {
@@ -84,8 +84,8 @@ void main() {
     float s = air;
     if (solid > 0.0) {
       float lam = max(dot(nGround, dir), 0.0);
-      float sink = exp(-depth * 3.2);
-      float g = (0.12 + lam * 1.9) * sink + 0.1 * exp(-depth * 1.2);
+      float sink = exp(-depth * 2.2);
+      float g = (0.3 + lam * 1.6) * sink + 0.22 * exp(-depth * 0.8);
       s = mix(air, g, solid);
     }
     if (uSteps > 0 && solid < 0.9) {
@@ -137,7 +137,7 @@ void main() {
       float prof = exp(-x * x * 1.4);
       vec2 n = d / max(l, 0.001);
       off -= n * prof * W.w * (x * 1.6 + 0.6);
-      glint += prof * W.w * 0.012;
+      glint += prof * W.w * 0.006;
     } else if (B.x < 1.5) {
       vec2 q = d / vec2(W.z, W.z * B.w);
       float m = 1.0 - smoothstep(0.2, 1.0, length(q));
@@ -219,7 +219,7 @@ uniform float uHdr;
 vec3 fireRamp(float h) {
   vec3 c = mix(vec3(0.45, 0.06, 0.02), vec3(0.95, 0.32, 0.05), smoothstep(0.0, 0.35, h));
   c = mix(c, vec3(1.0, 0.66, 0.16), smoothstep(0.3, 0.65, h));
-  return mix(c, vec3(1.0, 0.93, 0.72), smoothstep(0.62, 1.0, h));
+  return mix(c, vec3(1.0, 0.86, 0.5), smoothstep(0.7, 1.1, h));
 }
 
 void main() {
@@ -228,7 +228,7 @@ void main() {
   if (mode > 9.5) {
     vec4 s = texture(uAtlas, vUv) * a;
     float b = max(s.r, max(s.g, s.b)) / max(s.a, 0.004);
-    o = vec4(s.rgb * (1.0 + smoothstep(0.5, 1.0, b) * vMode.y * uHdr), s.a);
+    o = vec4(s.rgb * (1.0 + smoothstep(0.6, 1.0, b) * vMode.y * uHdr), s.a);
     return;
   }
   if (mode < 3.5) {
@@ -244,8 +244,8 @@ void main() {
     if (mode < 2.5) { o = vec4(s.rgb + lit, s.a); return; }
     // Fire: hot, saturated texels burn brighter than white; soot catches the light around it.
     float hot = smoothstep(0.25, 0.75, col.r - col.b * 0.8) * smoothstep(0.3, 0.8, col.r);
-    vec3 rgb = s.rgb * (1.0 + hot * vMode.y * uHdr) + lit * (1.0 - hot) * 0.7;
-    o = vec4(rgb, s.a * (1.0 - hot * 0.25));
+    vec3 rgb = s.rgb * (1.0 + hot * vMode.y * uHdr) + lit * (1.0 - hot) * 0.5;
+    o = vec4(rgb, s.a);
     return;
   }
   vec2 p = vLocal;
@@ -285,9 +285,9 @@ void main() {
       vec3 flame = fireRamp(heat) * vCol.rgb;
       float burn = smoothstep(0.12, 0.4, heat);
       vec3 soot = vec3(0.16, 0.13, 0.13) * (0.6 + billow) + vLight * 0.5;
-      vec3 c = mix(soot, flame * (1.0 + heat * 1.3 * uHdr), burn);
+      vec3 c = mix(soot, flame * (1.0 + heat * 0.35 * uHdr), burn);
       float al = dens * a;
-      o = vec4(c * al, al * mix(0.85, 0.55, burn));
+      o = vec4(c * al, al * mix(0.85, 0.8, burn));
     } else {
       float er = vMode.y;
       float dens = smoothstep(er, er + 0.55, body) * edge;
@@ -325,7 +325,7 @@ void main() {
   c += texture(uSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb * 0.125;
-  c = min(c, vec3(12.0));
+  c = min(c, vec3(4.0));
   float b = max(c.r, max(c.g, c.b));
   float knee = uThreshold * 0.6;
   float soft = clamp(b - uThreshold + knee, 0.0, 2.0 * knee);
@@ -395,7 +395,7 @@ float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
 vec3 shoulder(vec3 c) {
   // Untouched below the knee, rolling off smoothly above it.
-  const float k = 0.72;
+  const float k = 0.8;
   vec3 over = max(c - k, 0.0);
   return min(c, k) + (1.0 - k) * (1.0 - exp(-over / (1.0 - k)));
 }
@@ -425,13 +425,18 @@ void main() {
   }
   vec3 dimmed = base * uLook.z;
   vec3 albedo = mix(vec3(luma(base)), base, 0.75);
+  L = L / (1.0 + max(L.r, max(L.g, L.b)) * 0.45);
   vec3 lit = dimmed + (albedo * uLook.x + uLook.y) * L * relief + wp.z;
 
   vec4 fx = texture(uFx, uv);
   vec3 c = lit * (1.0 - fx.a) + fx.rgb;
-  c += texture(uBloom, uv).rgb * uBloomGain;
+  // Bloom spills around bright effects and stays light over their cores, keeping the painted detail.
+  vec3 bl = texture(uBloom, uv).rgb * uBloomGain;
+  bl /= 1.0 + max(bl.r, max(bl.g, bl.b)) * 0.8;
+  c += bl * (1.0 - fx.a * 0.65);
   // Only light added on top of the scene is rolled off, so the untouched scene matches the canvas beneath.
-  vec3 mapped = max(shoulder(c), min(c, base));
+  vec3 keep = min(c, dimmed * (1.0 - fx.a) + min(fx.rgb, vec3(fx.a)));
+  vec3 mapped = max(shoulder(c), keep);
   o = vec4(mapped, 1.0);
 }
 `

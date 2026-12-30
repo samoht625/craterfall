@@ -80,7 +80,7 @@
 }
 
 /* ---------- Title ---------- */
-.backdrop-hero canvas {
+.backdrop-hero .backdrop-scene {
   animation: hero-drift 38s ease-in-out infinite alternate;
   will-change: transform;
 }

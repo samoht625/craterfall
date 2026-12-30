@@ -1,6 +1,6 @@
 import { release } from './cache'
 
-export function mount(after: Element, el: HTMLElement) {
+function mount(after: Element, el: HTMLElement) {
   el.setAttribute('aria-hidden', 'true')
   el.style.position = 'absolute'
   el.style.left = '0'

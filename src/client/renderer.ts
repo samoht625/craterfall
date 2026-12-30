@@ -240,13 +240,14 @@ export class Renderer {
     this.weather = this.ambient ? 'clear' : weatherFor(state.seed, this.biome.id)
     this.show.reset(state, this.biome, this.weather)
     this.layers?.grade(WEATHER_GRADE[this.weather])
-    if (!this.gpuTried) {
+    // Callouts and flashes need the layers above the GPU canvas.
+    if (!this.gpuTried && this.layers) {
       this.gpuTried = true
-      this.gpu = GpuFx.create(this.canvas, this.layers?.under ?? this.canvas)
+      this.gpu = GpuFx.create(this.canvas, this.layers.under)
       this.fx.useGpu(this.gpu)
       this.fx.bind(state)
     }
-    this.gpu?.setup(this.biome, this.layers ? WEATHER_GRADE[this.weather] : undefined)
+    this.gpu?.setup(this.biome, WEATHER_GRADE[this.weather])
     this.terrain.fallen()
     this.champion = null
     this.wear = [0, 0]
@@ -580,7 +581,7 @@ export class Renderer {
         const p = this.poses[i]
         if (p) gpu.tank(i, p.x, p.y, p.scale)
       }
-      gpu.end(settings().motion)
+      gpu.end(settings().motion, elapsed)
     }
     if (this.show.glare > this.fx.flash && settings().motion) {
       this.fx.flash = this.show.glare

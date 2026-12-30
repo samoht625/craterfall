@@ -124,7 +124,9 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
 
   return (
     <div className={`pointer-events-none fixed inset-0 ${hero ? 'backdrop-hero' : ''}`} aria-hidden>
-      <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      <div className="backdrop-scene absolute inset-0">
+        <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      </div>
       <div className="scene-vignette" />
     </div>
   )

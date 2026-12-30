@@ -493,7 +493,7 @@ export class Spectacle {
       r.life--
       const u = 1 - r.life / r.max
       const s = r.r * (0.25 + 0.75 * (1 - (1 - u) ** 3))
-      c.globalAlpha = (1 - u) * 0.7
+      c.globalAlpha = (1 - u) * (this.gpu ? 0.45 : 0.7)
       this.shine(c, shockSprite(r.color), r.x - s, r.y - s * r.flat, s * 2, s * 2 * r.flat)
     }
     for (const m of this.marks) {

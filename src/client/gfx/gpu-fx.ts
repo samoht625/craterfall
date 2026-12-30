@@ -59,7 +59,7 @@ function startTier() {
   const nav = navigator as Navigator & { deviceMemory?: number }
   const cores = nav.hardwareConcurrency || 4
   const mem = nav.deviceMemory ?? 8
-  if (platform.native) return platform.effects < 0.6 ? 2 : 1
+  if (platform.native) return 1
   if (cores <= 2 || mem <= 2) return 2
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   return touch || cores <= 4 || mem <= 4 ? 1 : 0
@@ -278,6 +278,7 @@ export class GpuFx {
   private seen = 0
   private spent = 0
   private checked = 0
+  private strikes = 0
 
   /** Blend state and look applied to sprites routed from the 2D effect code. */
   additive = false
@@ -451,13 +452,13 @@ export class GpuFx {
     const h = this.scene.height
     if (w === this.sw && h === this.sh && this.built === this.tier) return
     const T = TIERS[this.tier]
+    // The output matches the canvas beneath so switching between them is invisible, except at the lowest quality.
+    const out = this.tier === 2 ? Math.min(1, Math.sqrt(2_100_000 / (w * h))) : 1
+    this.canvas.width = Math.max(1, Math.round(w * out))
+    this.canvas.height = Math.max(1, Math.round(h * out))
     if (w !== this.sw || h !== this.sh) {
       this.sw = w
       this.sh = h
-      // The output matches the canvas beneath so switching between them is invisible.
-      const k = Math.min(1, Math.sqrt((this.tier === 2 ? 2_100_000 : 4_200_000) / (w * h)))
-      this.canvas.width = Math.max(1, Math.round(w * k))
-      this.canvas.height = Math.max(1, Math.round(h * k))
       gl.deleteTexture(this.sceneTex)
       this.sceneTex = texture(gl, 0, gl.LINEAR, gl.CLAMP_TO_EDGE)
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h)
@@ -733,7 +734,7 @@ export class GpuFx {
     const lx = rx + hw
     const ly = ry + hh
     const mode = this.additive ? Look.Add : this.look
-    const param = this.additive ? this.gain : mode === Look.Fire ? 1.1 : mode === Look.Emit ? 0.7 : 0
+    const param = this.additive ? this.gain : mode === Look.Fire ? 0.3 : mode === Look.Emit ? 0.25 : 0
     this.put(this.data, this.n++, x + lx * co - ly * si, y + lx * si + ly * co, co * hw, si * hw, -si * hh, co * hh, s, mode, param, 1, 1, 1, Math.min(1, a), s2 ? s2.u0 - s.u0 : 0, s2 ? s2.v0 - s.v0 : 0, s2 ? mixv : 0)
     return true
   }
@@ -820,18 +821,18 @@ export class GpuFx {
   }
 
   /** Renders the collected frame over the finished 2D scene. */
-  end(motion: boolean) {
+  end(motion: boolean, elapsed = 1) {
     if (!this.open) return
     this.open = false
     if (!this.alive) return this.hide()
     try {
-      this.render(motion)
+      this.render(motion, elapsed)
     } catch (err) {
       this.fail(err instanceof Error ? err.message : String(err))
     }
   }
 
-  private render(motion: boolean) {
+  private render(motion: boolean, elapsed: number) {
     const gl = this.gl
     this.flushBehind()
     this.fit()
@@ -858,7 +859,7 @@ export class GpuFx {
       this.lampB[o + 3] = l.z
     }
     // The eye adapts a little to a big flash, which lets its light read in daylight.
-    const want = 1 - Math.min(this.night ? 0.06 : 0.14, Math.max(0, total - 0.8) * (this.night ? 0.04 : 0.09))
+    const want = 1 - Math.min(this.night ? 0.05 : 0.07, Math.max(0, total - 0.8) * 0.05)
     this.exposure += (want - this.exposure) * (want < this.exposure ? 0.35 : 0.08)
 
     const [s, ox, oy] = this.view
@@ -925,7 +926,7 @@ export class GpuFx {
       const p = this.sprite.use()
       setView(p)
       setLamps(p)
-      p.f('uLightGain', this.night ? 0.9 : 0.6)
+      p.f('uLightGain', this.night ? 0.8 : 0.5)
       p.f('uHdr', this.hdr ? 1 : 0.3)
       this.tex(0, this.atlas)
       this.tex(1, this.noise)
@@ -943,7 +944,7 @@ export class GpuFx {
       this.bind(mips[0])
       this.tex(0, fx.tex)
       p.v2('uTexel', 1 / fx.w, 1 / fx.h)
-      p.f('uThreshold', this.hdr ? 0.55 : 0.4)
+      p.f('uThreshold', this.hdr ? 0.6 : 0.45)
       this.pass()
       p = this.down.use()
       for (let i = 1; i < mips.length; i++) {
@@ -975,10 +976,10 @@ export class GpuFx {
     c.v2('uWarpScale', s / this.sw, -s / this.sh)
     c.f('uEncode', enc)
     c.f('uChroma', warps ? T.chroma : 0)
-    c.f('uBloomGain', this.n ? (this.night ? 0.42 : 0.3) * (this.hdr ? 1 : 1.6) : 0)
+    c.f('uBloomGain', this.n ? (this.night ? 0.26 : 0.16) * (this.hdr ? 1 : 1.5) : 0)
     c.f('uShade', shade)
     if (this.night) c.v4('uLook', 2.6, 0.1, this.exposure, T.relief)
-    else c.v4('uLook', 1.15, 0.07, this.exposure, T.relief)
+    else c.v4('uLook', 1.3, 0.1, this.exposure, T.relief)
     c.v2('uTexel', 1 / this.sw, 1 / this.sh)
     const g = this.grade.s
     c.v4('uGrade0', g[0][0], g[0][1], g[0][2], g[0][3])
@@ -1004,16 +1005,17 @@ export class GpuFx {
       this.canvas.style.visibility = ''
       this.shown = true
     }
-    this.govern()
+    this.govern(elapsed)
   }
 
   /** Steps quality down when frames with effects keep running long. */
-  private govern() {
+  private govern(elapsed: number) {
     const now = performance.now()
     const ms = now - this.last
     const had = this.last > 0
     this.last = now
-    if (pinned || !had || ms > 250) return
+    // Frames held back on purpose for slow motion say nothing about the device.
+    if (pinned || !had || ms > 250 || ms > elapsed * (1000 / 60) * 1.4 + 4) return
     this.seen++
     this.spent += ms
     if (ms > 24) this.slow++
@@ -1021,9 +1023,12 @@ export class GpuFx {
     const avg = this.spent / this.seen
     const bad = avg > 22 && this.slow > this.seen * 0.4
     this.seen = this.spent = this.slow = 0
-    if (!bad) return
+    if (!bad) {
+      this.strikes = 0
+      return
+    }
     if (this.tier < TIERS.length - 1) sessionTier = ++this.tier
-    else if (avg > 45) this.fail('Too slow for GPU effects')
+    else if (avg > 45 && ++this.strikes >= 2) this.fail('Too slow for GPU effects')
   }
 
   dispose() {

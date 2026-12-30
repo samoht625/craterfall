@@ -178,7 +178,7 @@ export class Swarm {
     const p = this.add(FLAME, x, y, vx, vy, life, size, c, -0.03, 0.9)
     p.grow = size * 0.015
     p.wait = wait
-    p.a = 0.8
+    p.a = 0.6
     return p
   }
 
@@ -224,7 +224,7 @@ export class Swarm {
     const k = Math.min(2.2, Math.sqrt(R / 30))
     const c = lampOf(color)
     const up = grounded ? 1 : 0
-    const reach = 110 + R * 4.2
+    const reach = 130 + R * 4.8
     const lift = grounded ? y - R * 0.35 : y
     const amount = Math.min(2.5, 0.35 + R / 32)
     switch (style) {
@@ -236,7 +236,7 @@ export class Swarm {
         if (R >= 12) this.wave(x, y, R * (nuke ? 5 : 3.4) + 30, Math.min(14, 3 + R * 0.16), nuke ? 50 : 22 + Math.min(16, R / 4))
         this.heat(x, y - R * 0.6, R * 1.5 + 14, Math.min(6, 2.5 + R / 15), nuke ? 220 : 90 + R)
         const m = nuke ? 2.2 : amount
-        this.spray(SPARK, x, y - 2, 70 * m, 2.5 * k, 9 * k, 18, 55, 1.1, HOT, 0.13, 0.955, up)
+        this.spray(SPARK, x, y - 2, 70 * m, 4 * k, 10 * k, 18, 55, 1.1, HOT, 0.13, 0.955, up)
         this.spray(EMBER, x, y - R * 0.3, 26 * m, 0.5, 3.5 * k, 60, 150, 2.6, HOT, -0.004, 0.96, up * 0.8)
         // Billows roll out around the painted fireball.
         for (let i = this.count(Math.min(16, 4 + R / 4) * (nuke ? 1.5 : 1)); i > 0; i--) {
@@ -272,7 +272,7 @@ export class Swarm {
         const zap = style === 'electric'
         this.glow(x, lift, reach * 1.1, c, 1.4 + Math.min(0.6, R / 60), zap ? 30 : 44, zap ? 0.5 : 0.08)
         if (R >= 10) this.wave(x, y, R * 3.2 + 24, Math.min(12, 3 + R * 0.15), 24)
-        this.spray(SPARK, x, y, 60 * amount, 2 * k, 8 * k, 12, zap ? 26 : 40, 1.1, c, zap ? 0.04 : 0.02, zap ? 0.9 : 0.93)
+        this.spray(SPARK, x, y, 45 * amount, 3.5 * k, 9 * k, 12, zap ? 26 : 40, 1.1, c, zap ? 0.04 : 0.02, zap ? 0.9 : 0.93)
         this.spray(MOTE, x, y, 30 * amount, 0.5, 3.5 * k, 30, 80, 3, c, -0.008, 0.95)
         if (!zap) for (let i = this.count(4 * amount); i > 0; i--) this.puff(x + rnd(-R, R) * 0.5, y + rnd(-R, R) * 0.5, rnd(-0.6, 0.6), rnd(-0.8, 0), rnd(50, 90), R * 0.5 + 6, blend(this.soot, c, 0.3), 0.3, 8)
         return
@@ -328,13 +328,13 @@ export class Swarm {
     const len = Math.hypot(x1 - x0, y1 - y0)
     const n = Math.min(5, Math.max(1, Math.round(len / 140)))
     const busy = this.glows.length > 24
-    if (!busy) for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n && !busy; i++) {
       const t = (i + 0.5) / n
       this.glow(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 150, c, 0.7, style === 'zap' ? 24 : 18, style === 'zap' ? 0.5 : 0.1)
     }
     this.glow(x1, y1, 200, c, 1.3, 24, style === 'zap' ? 0.5 : 0.1)
     this.spray(SPARK, x1, y1, 24, 2, 7, 10, 30, 1, c, 0.1, 0.93)
-    if (style === 'laser' && !busy) this.heat((x0 + x1) / 2, (y0 + y1) / 2, Math.min(80, len / 3), 3, 30)
+    if (style === 'laser' && !busy) this.heat(x1, y1 - 10, 40, 3.5, 40)
     if (style === 'sniper') this.wave(x1, y1, 70, 5, 18)
   }
 
@@ -436,8 +436,7 @@ export class Swarm {
     const T = this.terrain
     const bits = this.bits
     let n = 0
-    const len = bits.length
-    for (let i = 0; i < len; i++) {
+    for (let i = 0; i < bits.length; i++) {
       const p = bits[i]
       if (p.wait > 0) {
         p.wait--
@@ -470,7 +469,6 @@ export class Swarm {
       }
       bits[n++] = p
     }
-    for (let i = len; i < bits.length; i++) bits[n++] = bits[i]
     bits.length = n
     for (let i = 0; i < n; i++) {
       const p = bits[i]
@@ -501,7 +499,7 @@ export class Swarm {
       if (p.wait > 0 || p.kind !== FLAME) continue
       const t = 1 - p.life / p.max
       const a = p.a * Math.min(1, t * 10) * (1 - t * t)
-      g.shape(Look.Flame, p.x, p.y, p.size, p.size, p.rot, p.c, a, 1.15 - t * 1.05, t, p.seed)
+      g.shape(Look.Flame, p.x, p.y, p.size, p.size, p.rot, p.c, a, 0.95 - t * 0.9, t, p.seed)
     }
   }
 
@@ -515,7 +513,7 @@ export class Swarm {
       switch (p.kind) {
         case SPARK: {
           const c = p.c === HOT ? RAMP[Math.min(7, (t * 8) | 0)] : p.c
-          g.streak(p.x, p.y, -p.vx * 3.2, -p.vy * 3.2, p.size * 1.5, c, Math.min(1, t * 1.8), 2.2 * boost)
+          g.streak(p.x, p.y, -p.vx * 3.2, -p.vy * 3.2, p.size * 1.5, c, Math.min(1, t * 1.8), 1.8 * boost)
           break
         }
         case EMBER: {

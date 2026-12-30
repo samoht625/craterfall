@@ -288,7 +288,7 @@ export class Fx {
     const s = S.haloSprite(color)
     const alpha = Math.min(1, a)
     // Real lights now carry the wide cast of each blast.
-    if (this.gpu?.image(s, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha * 0.6)) return
+    if (this.gpu?.image(s, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha * 0.5)) return
     if (this.gather.min !== Infinity && this.gather.add(s, x, y, r, alpha)) return
     c.globalAlpha = alpha
     c.drawImage(s, x - r, y - r, r * 2, r * 2)
@@ -297,7 +297,7 @@ export class Fx {
   private lit(c: Ctx, img: Img, x: number, y: number, r: number, a: number) {
     if (a <= 0.01) return
     const alpha = Math.min(1, a)
-    if (this.gpu?.image(img, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha)) return
+    if (this.gpu?.image(img, 0, 0, 0, x - r, y - r, r * 2, r * 2, alpha * 0.75)) return
     if (this.gather.min !== Infinity && this.gather.add(img, x, y, r, alpha)) return
     c.globalAlpha = alpha
     c.drawImage(img, x - r, y - r, r * 2, r * 2)
