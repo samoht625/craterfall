@@ -178,7 +178,7 @@ export class Renderer {
   private setup(state: GameState) {
     this.seed = state.seed
     this.biome = biomeFor(state, this.backdrop)
-    this.sky.setup(this.biome, state.seed)
+    this.sky.setup(this.biome, state.seed, (x) => state.terrain.surface(clamp(Math.round(x), 0, W - 1)))
     this.terrain.scenic = this.ambient
     this.terrain.setup(state, this.biome, this.sky.lightDir)
     state.terrain.dirty = null

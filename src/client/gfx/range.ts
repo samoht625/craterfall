@@ -5,7 +5,7 @@ import { hex, type Biome, type RGB, type Sea } from './biome'
 import { release } from './cache'
 import { LAGOON } from './landmarks'
 import { paintBuilt } from './range-landmarks'
-import { paintBridge, paintGrove, paintSkyline } from './range-scenes'
+import { BRIDGE_STRAIT, paintBridge, paintGrove, paintSkyline, seatBridge, seatSkyline } from './range-scenes'
 import { CREST_FRAG, HEIGHT_FRAG, MESH_FRAG, MESH_VERT, SHADE_FRAG, TREE_FRAG, TREE_VERT } from './range-shader'
 import type { Ridge } from './ridges'
 
@@ -32,7 +32,7 @@ const RISE: Partial<Record<Biome['landmark'], number[]>> = {
   pagoda: [0, 160, 200],
   ruins: [0, 110, 140, 170],
   windmill: [0, 0, 110],
-  bridge: [70, 130],
+  bridge: [110, 200],
   grove: [0, 260, 370, 500],
 }
 
@@ -44,10 +44,17 @@ const WATER: Record<Sea | 'lagoon', { shallow: string; mid: string; deep: string
   bay: { shallow: '#9ccac4', mid: '#4c8ea6', deep: '#2f688e', far: '#f4d8c4', foot: '#5c90a6' },
 }
 /** Height of the ranges that stand in each sea, far to near. */
-const SEA_AMP: Record<Sea, number[]> = { polar: [0, 96, 82, 66], pacific: [0, 168, 110, 70], bay: [0, 92, 38, 28] }
+const SEA_AMP: Record<Sea, number[]> = { polar: [0, 96, 82, 66], pacific: [0, 168, 110, 70], bay: [0, 62, 38, 28] }
+/** Far edge of the water in each range. The far water sits high, so the sea and what stands in it clear tall ground. */
+const SHORE: Record<Sea, number[]> = { polar: [0, 190, 245, 290], pacific: [0, 232, 275, 322], bay: [0, 194, 290, 322] }
+/** How far down the view each range hangs, far to near. */
+const DROP = [20, 40, 60, 80]
 
-/** A parallax range sculpted as a lit 3D height field and baked into images on demand. */
-export function buildRange(b: Biome, i: number, seed: number, L: number, skyline: number): Ridge | null {
+/**
+ * A parallax range sculpted as a lit 3D height field and baked into images on demand.
+ * `ground` is the battlefield's surface, so a landmark can stand where the ground hides it least.
+ */
+export function buildRange(b: Biome, i: number, seed: number, L: number, skyline: number, ground?: (x: number) => number): Ridge | null {
   const style = b.ridgeStyle
   const lagoon = b.landmark === 'lagoon'
   const islands = lagoon && i > 0
@@ -55,7 +62,7 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
   const grove = b.landmark === 'grove'
   const kind = islands ? 6 : style === 'mesa' ? (b.sea && i === 0 ? 0 : 2) : style === 'terraces' ? (i === 0 ? 0 : 3) : style === 'spires' ? 4 : style === 'hills' ? (lagoon ? 0 : 1) : b.id === 'volcanic' ? 5 : 0
   const TILT = sea ? 0.3 : kind === 2 ? 0.16 : kind === 4 ? 0.22 : islands ? 0.32 : 0.28
-  const shape = b.sea && i === 0 ? (b.sea === 'bay' ? 0.45 : 0.8) : kind === 1 ? (i >= 2 ? 1.15 : 0.7) : style === 'terraces' ? (i === 0 ? 1.0 : 0.85) : kind === 4 ? 0.95 : kind === 2 ? 0.95 : lagoon ? 0.6 : b.landmark === 'volcano' && i === 0 ? 0.7 : 1.1
+  const shape = b.sea && i === 0 ? (b.sea === 'bay' ? 0.32 : 0.8) : kind === 1 ? (i >= 2 ? 1.15 : 0.7) : style === 'terraces' ? (i === 0 ? 1.0 : 0.85) : kind === 4 ? 0.95 : kind === 2 ? 0.95 : lagoon ? 0.6 : b.landmark === 'volcano' && i === 0 ? 0.7 : 1.1
   let amp = Math.min(270, [215, 155, 104, 66][i] * shape * skyline)
   if (islands) amp = [0, 60, 52, 48][i] * skyline
   if (sea) amp = SEA_AMP[sea][i] * Math.min(1.15, skyline)
@@ -63,7 +70,7 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
   const sc = [1.25, 1.1, 0.95, 0.85][i]
   const water = sea === 'polar' ? amp * 0.28 : sea ? 6 : 0
   const z0 = islands ? -60 : -spacing * 0.55
-  const base = islands || sea ? LAGOON[i] - z0 * TILT + water : [300, 330, 360, 395][i] - 10
+  const base = islands ? LAGOON[i] - z0 * TILT : sea ? SHORE[sea][i] - z0 * TILT + water : b.sea === 'bay' ? 213 : [300, 330, 360, 395][i] - 10
   const z1 = sea ? (H - base) / TILT + 40 : Math.min(spacing * (kind === 2 ? 1.0 : 1.5), (H - base) / TILT + 40)
   const depth = z1 - z0
 
@@ -123,10 +130,11 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
     markKind = 3
     along(750, (x) => marks.push([x, 110, 210, 70]))
   } else if (b.landmark === 'bridge' && i === 1) {
-    // A strait for the bridge to cross, kept near the middle of the view.
+    // A strait for the bridge to cross, where the battlefield leaves it in view.
     markKind = 5
-    const x = SPAN / 2 + (seed % 2 ? 1 : -1) * rng.range(70, 210)
-    for (const o of [-2600, 0, 2600]) marks.push([x + o, 0, 210, 0])
+    const pref = W / 2 + (seed % 2 ? 1 : -1) * rng.range(70, 210)
+    const x = SPAN / 2 - W / 2 + (ground ? seatBridge(ground, base - water + DROP[i], pref) : pref)
+    for (const o of [-2600, 0, 2600]) marks.push([x + o, 0, BRIDGE_STRAIT, 0])
   } else if (b.landmark === 'spires') {
     markKind = 4
     along(170 + i * 40, (x) => marks.push([x, rng.range(-20, 120), rng.range(24, 40), rng.range(80, 170) * (1.3 - i * 0.18)]))
@@ -261,6 +269,11 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
 
   const pal = { dark: css(dark), body: css(body), lit: css(lit), foot: css(foot) }
   const lmSeed = seed + i * 131
+  let city: number | null = null
+  if (b.landmark === 'bridge' && i === 0) {
+    const pref = W / 2 + (seed % 2 ? -1 : 1) * 230
+    city = SPAN / 2 - W / 2 + (ground ? seatSkyline(ground, base - 6 + DROP[i], pref) : pref)
+  }
   const built = b.landmark === 'pagoda' || b.landmark === 'ruins' || b.landmark === 'windmill'
 
   let warmed = false
@@ -305,8 +318,8 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
     }
     if (built) paintBuilt(c, b, i, pal, SPAN / 2, at, lmSeed, L, x0, x1, px)
     if (grove && i > 0) paintGrove(c, b, i, pal, at, lmSeed, L, x0, x1)
-    if (markKind === 5) for (const m of marks) if (m[0] > x0 - 420 && m[0] < x1 + 420) paintBridge(c, b, pal, m[0], base - water, L, px, lmSeed)
-    if (b.landmark === 'bridge' && i === 0) paintSkyline(c, b, pal, SPAN / 2 + (seed % 2 ? -1 : 1) * 230, base - 6, at, L, x0, x1, px, lmSeed)
+    if (markKind === 5) for (const m of marks) if (m[0] > x0 - 560 && m[0] < x1 + 560) paintBridge(c, b, pal, m[0], base - water, L, px, lmSeed)
+    if (city !== null) paintSkyline(c, b, pal, city, base - 6, at, L, x0, x1, px, lmSeed)
     c.restore()
     const keep = Math.max(keepMin, Math.ceil((x1 - x0) / CHUNK) + 4)
     if (chunks.size > keep) {
@@ -320,7 +333,7 @@ export function buildRange(b: Biome, i: number, seed: number, L: number, skyline
   const rise = RISE[b.landmark]?.[i] ?? 0
   return {
     x: W / 2 - SPAN / 2,
-    y: [20, 40, 60, 80][i],
+    y: DROP[i],
     w: SPAN,
     h: H,
     depth: [0.08, 0.24, 0.46, 0.74][i],

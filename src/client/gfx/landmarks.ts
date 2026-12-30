@@ -78,14 +78,14 @@ export function paintLandmarks(c: CanvasRenderingContext2D, b: Biome, i: number,
   const pal = { dark, body: color, lit, foot: mix(color, b.haze, 0.5) }
   if (b.sea && i >= 1) {
     const [topC, midC, footC] = b.sea === 'polar' ? ['#9cc8e2', '#2a7fae', '#2f6796'] : b.sea === 'pacific' ? ['#e8c4a0', '#1c86c2', '#2474b4'] : ['#ecd4c0', '#4c8ea6', '#5c90a6']
-    water(LAGOON[i] + 26, topC, midC, footC)
+    water(LAGOON[i] + (b.sea === 'bay' && i === 1 ? -44 : 26), topC, midC, footC)
   }
 
   switch (lm) {
     case 'none':
       return
     case 'bridge':
-      if (i === 1) paintBridge(c, b, pal, mid + (seed % 2 ? 150 : -150), LAGOON[1] + 30, L, 1, seed)
+      if (i === 1) paintBridge(c, b, pal, mid + (seed % 2 ? 150 : -150), LAGOON[1] - 40, L, 1, seed)
       else if (i === 0) paintSkyline(c, b, pal, mid + (seed % 2 ? -230 : 230), base(mid, 200) + 10, at, L, x0, x1, 1, seed)
       return
     case 'grove':

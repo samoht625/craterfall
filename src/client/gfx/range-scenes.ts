@@ -1,4 +1,5 @@
 import { Rng } from '../../shared/math'
+import { W } from '../../shared/terrain'
 import { canvas, mix, rgba, type Biome, type RGB } from './biome'
 import { release } from './cache'
 import { across, down, poly, rect, type Ctx, type LandmarkPalette } from './range-landmarks'
@@ -36,31 +37,79 @@ const TOWER = 106
 const DECK = 27
 const HALF = 132
 const REACH = 262
+/** How much larger than its drawing the bridge stands, so it clears tall ground. */
+export const BRIDGE_SIZE = 1.35
+/** Half the width of the strait the bridge needs. */
+export const BRIDGE_STRAIT = 210 * BRIDGE_SIZE
+
+const deckY = (dx: number) => -DECK - 3.2 * (1 - (dx / REACH) ** 2)
+const cableY = (dx: number) => {
+  const a = Math.abs(dx)
+  if (a <= HALF) {
+    const t = a / HALF
+    return deckY(0) - 3 + (-TOWER + 3 - (deckY(0) - 3)) * t * t
+  }
+  const t = (a - HALF) / (REACH - HALF)
+  return -TOWER + 3 + (deckY(REACH) - 1 - (-TOWER + 3)) * (1 - (1 - t) ** 1.7)
+}
+
+/**
+ * The x near `pref` where a shape standing on `y` shows the most above the ground.
+ * `outline` gives the shape's top and bottom at an offset from its centre, up from `y`, and how much that column matters.
+ */
+function seat(ground: (x: number) => number, y: number, pref: number, reach: number, outline: (dx: number) => [number, number, number]): number {
+  let best = pref
+  let bestScore = -Infinity
+  for (let x = Math.min(W / 2, reach * 0.55); x <= Math.max(W / 2, W - reach * 0.55); x += 12) {
+    let seen = 0
+    let all = 0
+    for (let dx = -reach; dx <= reach; dx += 10) {
+      const [top, bottom, weight] = outline(dx)
+      const gx = x + dx
+      all += (bottom - top) * weight
+      if (gx < 0 || gx >= W) continue
+      seen += Math.max(0, Math.min(ground(gx), y + bottom) - (y + top)) * weight
+    }
+    const score = seen / all - Math.abs(x - pref) * 0.0001
+    if (score > bestScore) {
+      bestScore = score
+      best = x
+    }
+  }
+  return best
+}
+
+/** Where the bridge, standing on water at `y`, is hidden least by the ground. */
+export function seatBridge(ground: (x: number) => number, y: number, pref: number): number {
+  const S = BRIDGE_SIZE
+  return seat(ground, y, pref, REACH * S, (dx) => {
+    const u = dx / S
+    // The towers carry the silhouette; the cables and deck fill it in.
+    if (Math.abs(Math.abs(u) - HALF) < 6) return [-TOWER * S, 0, 8]
+    return [cableY(u) * S, (deckY(u) + 5) * S, 1]
+  })
+}
+
+/** Where the downtown skyline, standing on a shore at `y`, is hidden least by the ground. */
+export function seatSkyline(ground: (x: number) => number, y: number, pref: number): number {
+  return seat(ground, y, pref, 130, (dx) => [-20 - 50 * Math.exp(-((dx / 64) ** 2)), 0, 1])
+}
 
 /** A red suspension bridge across a strait, with fog rolling through it. `y` is the waterline. */
 export function paintBridge(c: Ctx, b: Biome, pal: LandmarkPalette, x: number, y: number, L: number, px: number, seed: number) {
   const rng = new Rng((seed * 7919 + 4421) | 0)
-  const hw = REACH + 60
-  const up = TOWER + 24
-  const dn = 40
+  const S = BRIDGE_SIZE
+  const hw = (REACH + 60) * S
+  const up = (TOWER + 24) * S
+  const dn = 40 * S
   const k = Math.min(3, 1 / px)
   const [cv, g] = canvas(Math.ceil(hw * 2 * k), Math.ceil((up + dn) * k))
-  g.setTransform(k, 0, 0, k, hw * k, up * k)
+  g.setTransform(k * S, 0, 0, k * S, hw * k, up * k)
 
   const paint = mix('#c8402c', b.haze, 0.16)
   const lit = mix(paint, b.glow, 0.42)
   const dark = mix(mix(paint, '#4a1c30', 0.5), pal.dark, 0.18)
   const pier = mix(mix('#a89c94', b.haze, 0.35), pal.dark, 0.1)
-  const deckY = (dx: number) => -DECK - 3.2 * (1 - (dx / REACH) ** 2)
-  const cableY = (dx: number) => {
-    const a = Math.abs(dx)
-    if (a <= HALF) {
-      const t = a / HALF
-      return deckY(0) - 3 + (-TOWER + 3 - (deckY(0) - 3)) * t * t
-    }
-    const t = (a - HALF) / (REACH - HALF)
-    return -TOWER + 3 + (deckY(REACH) - 1 - (-TOWER + 3)) * (1 - (1 - t) ** 1.7)
-  }
 
   // Reflections on the water.
   for (const s of [-1, 1]) rect(g, s * HALF - 9, 0, 18, 30, down(g, 0, 30, rgba(paint, 0.3), rgba(paint, 0)))
@@ -154,7 +203,7 @@ export function paintBridge(c: Ctx, b: Biome, pal: LandmarkPalette, x: number, y
     e.addColorStop(0, 'rgba(0,0,0,0)')
     e.addColorStop(1, 'rgba(0,0,0,1)')
     g.fillStyle = e
-    g.fillRect(s > 0 ? REACH - 46 : -REACH - 60, -up, 106, up + dn)
+    g.fillRect(s > 0 ? REACH - 46 : -REACH - 60, -TOWER - 24, 106, TOWER + 64)
   }
   g.globalCompositeOperation = 'source-over'
 

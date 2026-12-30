@@ -45,7 +45,7 @@ const LANDMARK_RISE: Record<Biome['landmark'], number[]> = {
   glacier: [0, 0, 100],
   butte: [0, 130, 130],
   windmill: [0, 0, 90],
-  bridge: [70, 130],
+  bridge: [110, 200],
   grove: [0, 260, 370, 500],
 }
 
