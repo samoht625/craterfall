@@ -1492,10 +1492,7 @@ export class Fx {
         }
       }
     }
-    if (gpu) {
-      gpu.markSoft(false)
-      gpu.look = Look.Fire
-    }
+    if (gpu) gpu.look = Look.Fire
     for (const b of this.blasts) {
       if (b.wait > 0) continue
       if (b.style === 'nuke') this.drawMushroom(c, b, wind)
@@ -1505,7 +1502,6 @@ export class Fx {
     this.gathering = false
     if (gpu) {
       this.swarm!.drawFire()
-      gpu.markSoft(true)
       gpu.look = Look.Smoke
     }
 

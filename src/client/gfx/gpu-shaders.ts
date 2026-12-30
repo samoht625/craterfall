@@ -321,20 +321,14 @@ export const BRIGHT_FRAG = `${HEAD}
 in vec2 vUv;
 out vec4 o;
 uniform sampler2D uSrc;
-uniform sampler2D uSoft;
-uniform sampler2D uHalo;
-uniform vec2 uLayers; // x: soft layer in use, y: halo layer in use
 uniform vec2 uTexel;
 uniform float uThreshold;
 void main() {
-  vec4 mid = texture(uSrc, vUv);
-  vec3 c = mid.rgb * 0.5;
+  vec3 c = texture(uSrc, vUv).rgb * 0.5;
   c += texture(uSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb * 0.125;
   c += texture(uSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb * 0.125;
-  if (uLayers.x > 0.5) c += texture(uSoft, vUv).rgb * (1.0 - mid.a);
-  if (uLayers.y > 0.5) c += texture(uHalo, vUv).rgb;
   c = min(c, vec3(4.0));
   float b = max(c.r, max(c.g, c.b));
   float knee = uThreshold * 0.6;
@@ -388,9 +382,7 @@ uniform sampler2D uFx;
 uniform sampler2D uLightMap;
 uniform sampler2D uBloom;
 uniform sampler2D uWarpMap;
-uniform sampler2D uSoft;
-uniform sampler2D uHalo;
-uniform vec4 uOn; // which layers hold anything: x warp, y soft, z halo, w light
+uniform vec2 uOn; // which layers hold anything: x warp, y light
 uniform vec2 uWarpScale; // world units -> uv
 uniform float uEncode;
 uniform float uChroma;
@@ -434,7 +426,7 @@ void main() {
 
   vec3 dimmed = base * uLook.z;
   vec3 lit = dimmed + wp.z;
-  if (uOn.w > 0.5) {
+  if (uOn.y > 0.5) {
     vec3 L = texture(uLightMap, uv).rgb / uShade;
     float relief = 1.0;
     if (uLook.w > 0.0 && L.r + L.g + L.b > 0.01) {
@@ -451,8 +443,6 @@ void main() {
   }
 
   vec4 fx = texture(uFx, uv);
-  if (uOn.y > 0.5) fx += texture(uSoft, uv) * (1.0 - fx.a);
-  if (uOn.z > 0.5) fx.rgb += texture(uHalo, uv).rgb;
   vec3 c = lit * (1.0 - fx.a) + fx.rgb;
   // Bloom spills around bright effects and stays light over their cores, keeping the painted detail.
   if (uBloomGain > 0.0) {

@@ -31,6 +31,8 @@ interface Tier {
   warps: number
   steps: number
   bloom: number
+  /** Whether bloom starts at a quarter of the effects resolution, sparing its costliest level. */
+  wide: boolean
   chroma: number
   relief: number
   /** Share of the extra particles. */
@@ -40,9 +42,9 @@ interface Tier {
 }
 
 const TIERS: Tier[] = [
-  { name: 'high', pixels: 2_400_000, low: 4, lights: 16, warps: 12, steps: 6, bloom: 6, chroma: 0.35, relief: 4, density: 1, fill: 4 },
-  { name: 'medium', pixels: 1_300_000, low: 4, lights: 10, warps: 8, steps: 4, bloom: 5, chroma: 0.25, relief: 3, density: 0.65, fill: 2.6 },
-  { name: 'low', pixels: 700_000, low: 5, lights: 6, warps: 5, steps: 0, bloom: 4, chroma: 0, relief: 0, density: 0.35, fill: 1.6 },
+  { name: 'high', pixels: 2_400_000, low: 4, lights: 16, warps: 12, steps: 6, bloom: 6, wide: false, chroma: 0.35, relief: 4, density: 1, fill: 4 },
+  { name: 'medium', pixels: 1_300_000, low: 4, lights: 10, warps: 8, steps: 4, bloom: 5, wide: true, chroma: 0.25, relief: 3, density: 0.65, fill: 2.6 },
+  { name: 'low', pixels: 700_000, low: 5, lights: 6, warps: 5, steps: 0, bloom: 4, wide: true, chroma: 0, relief: 0, density: 0.35, fill: 1.6 },
 ]
 
 const params = new URLSearchParams(location.search)
@@ -82,13 +84,9 @@ interface Target {
   h: number
 }
 
-/** Every offscreen buffer one resolution of the effects needs. */
+/** The effects buffer and its bloom chain at one resolution. */
 interface Buffers {
   fx: Target
-  /** Smoke and fire gathered at half resolution when they pile up. */
-  soft: Target
-  /** Wide, smooth glows gathered at a quarter resolution. */
-  halo: Target
   mips: Target[]
 }
 
@@ -267,7 +265,6 @@ export class GpuFx {
   private noise!: WebGLTexture
   private fieldTex!: WebGLTexture
   private hdr = false
-  private packed = false
   private fxT: Target | null = null
   private sharp: Buffers | null = null
   /** A cheaper set of buffers, ready before it is needed. */
@@ -282,18 +279,10 @@ export class GpuFx {
   private back = new Float32Array(STRIDE * 1024)
   private n = 0
   private nb = 0
-  private glows = new Float32Array(STRIDE * 256)
-  private ng = 0
-  private glowArea = 0
   /** Overdraw gathered so far this frame, in screens. */
   private area = 0
   private areaK = 0
-  private smokeEnd = 0
-  private smokeArea = 0
-  private softEnd = 0
-  private softArea = 0
-  private softening = 0
-  private base = -1
+  private crowded = false
   private x0 = 0
   private y0 = 0
   private x1 = 0
@@ -460,27 +449,17 @@ export class GpuFx {
     gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW)
     for (let i = 0; i < 5; i++) {
       gl.enableVertexAttribArray(i + 1)
+      gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, STRIDE * 4, i * 16)
       gl.vertexAttribDivisor(i + 1, 1)
     }
-    this.base = -1
-    this.seek(0)
     gl.bindVertexArray(null)
 
-    const full = !!gl.getExtension('EXT_color_buffer_float')
-    this.hdr = full || !!gl.getExtension('EXT_color_buffer_half_float')
-    this.packed = false
+    this.hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))
     if (this.hdr) {
       const t = this.target(4, 4)
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb)
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) this.hdr = false
       this.drop(t)
-      if (this.hdr && full) {
-        // Light and bloom need no alpha, so they fit in half the memory.
-        this.packed = true
-        const q = this.target(4, 4, true)
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) this.packed = false
-        this.drop(q)
-      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     }
     while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost());
@@ -499,19 +478,17 @@ export class GpuFx {
     this.sprite.use().i('uAtlas', 0)
     this.sprite.i('uNoise', 1)
     for (const p of [this.bright, this.down, this.up]) p.use().i('uSrc', 0)
-    this.bright.use().i('uSoft', 1)
-    this.bright.i('uHalo', 2)
     const c = this.compose.use()
-    ;['uScene', 'uFx', 'uLightMap', 'uBloom', 'uWarpMap', 'uSoft', 'uHalo'].forEach((n, i) => c.i(n, i))
+    ;['uScene', 'uFx', 'uLightMap', 'uBloom', 'uWarpMap'].forEach((n, i) => c.i(n, i))
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)
     if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL2 setup failed')
   }
 
-  private target(w: number, h: number, opaque = false): Target {
+  private target(w: number, h: number): Target {
     const gl = this.gl
     const tex = texture(gl, 0, gl.LINEAR, gl.CLAMP_TO_EDGE)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, !this.hdr ? gl.RGBA8 : opaque && this.packed ? gl.R11F_G11F_B10F : gl.RGBA16F, w, h)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, this.hdr ? gl.RGBA16F : gl.RGBA8, w, h)
     const fb = gl.createFramebuffer()!
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
@@ -524,21 +501,23 @@ export class GpuFx {
     this.gl.deleteTexture(t.tex)
   }
 
-  private buffers(fw: number, fh: number, levels: number): Buffers {
+  private buffers(fw: number, fh: number, T: Tier): Buffers {
     const mips: Target[] = []
-    let mw = Math.max(8, fw >> 1)
-    let mh = Math.max(8, fh >> 1)
+    const shift = T.wide ? 2 : 1
+    const levels = T.wide ? T.bloom - 1 : T.bloom
+    let mw = Math.max(8, fw >> shift)
+    let mh = Math.max(8, fh >> shift)
     for (let i = 0; i < levels && mw >= 4 && mh >= 4; i++) {
-      mips.push(this.target(mw, mh, true))
+      mips.push(this.target(mw, mh))
       mw >>= 1
       mh >>= 1
     }
-    return { fx: this.target(fw, fh), soft: this.target(fw >> 1, fh >> 1), halo: this.target(Math.max(8, fw >> 2), Math.max(8, fh >> 2), true), mips }
+    return { fx: this.target(fw, fh), mips }
   }
 
   private dropAll(b: Buffers | null) {
     if (!b) return
-    for (const t of [b.fx, b.soft, b.halo, ...b.mips]) this.drop(t)
+    for (const t of [b.fx, ...b.mips]) this.drop(t)
   }
 
   private fit() {
@@ -570,12 +549,12 @@ export class GpuFx {
     const k = Math.min(1, Math.sqrt(T.pixels / (w * h)))
     const fw = Math.max(16, Math.round(w * k))
     const fh = Math.max(16, Math.round(h * k))
-    this.sharp = this.buffers(fw, fh, T.bloom)
-    this.coarse = this.buffers(Math.max(16, Math.round(fw * 0.7)), Math.max(16, Math.round(fh * 0.7)), T.bloom)
+    this.sharp = this.buffers(fw, fh, T)
+    this.coarse = this.buffers(Math.max(16, Math.round(fw * 0.7)), Math.max(16, Math.round(fh * 0.7)), T)
     this.fxT = this.sharp.fx
     const lw = Math.max(8, Math.ceil(fw / T.low))
     const lh = Math.max(8, Math.ceil(fh / T.low))
-    this.lightT = this.target(lw, lh, true)
+    this.lightT = this.target(lw, lh)
     this.warpT = this.target(lw, lh)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fxT.fb)
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error('Incomplete framebuffer')
@@ -605,14 +584,11 @@ export class GpuFx {
         this.image(sample, 0, 0, 0, x - 20, y - 20, 40, 40, 0.5, sample, 0.5)
         this.shape(Look.Billow, x, y, 20, 20, 0, white, 0.5, 0.2)
         this.shape(Look.Flame, x, y, 20, 20, 0, white, 0.5, 0.8)
-        this.markSoft(true)
-        this.softArea = this.smokeArea = 99
         this.image(sample, 0, 0, 0, x - 20, y - 20, 40, 40, 0.5)
         this.shape(Look.Glow, x, y, 10, 10, 0, white, 0.5)
         this.line(x, y, x + 20, y, 2, white, 0.5, 1)
         this.streak(x, y, 10, 0, 2, white, 0.5)
         this.halo(sample, x, y, 200, white, 0.5)
-        this.glowArea = 99
         this.checked = 0
         this.open = false
         this.render(true, 1)
@@ -622,8 +598,8 @@ export class GpuFx {
     }
     this.priming = false
     this.eased = was
-    this.softening = 0
-    this.n = this.nb = this.ng = 0
+    this.crowded = false
+    this.n = this.nb = 0
     this.exposure = 1
     this.hide()
   }
@@ -745,8 +721,7 @@ export class GpuFx {
     this.y0 = -m.f / s
     this.x1 = (w - m.e) / s
     this.y1 = (h - m.f) / s
-    this.n = this.nb = this.ng = this.lampN = this.warpN = 0
-    this.area = this.glowArea = this.smokeEnd = this.smokeArea = this.softEnd = this.softArea = 0
+    this.n = this.nb = this.lampN = this.warpN = this.area = 0
     this.additive = false
     this.look = Look.Body
     this.gain = 1
@@ -758,22 +733,11 @@ export class GpuFx {
   idle() {
     this.hide()
     this.exposure = 1
-    this.softening = 0
+    this.crowded = false
     // A lower quality chosen mid-fight takes effect now, when rebuilding buffers goes unseen.
     if (this.built >= 0 && this.built !== this.tier) {
       this.eased = false
       this.strain = this.calm = 0
-    }
-  }
-
-  /** Marks the end of the soft sprites gathered so far: smoke, then fire over it. */
-  markSoft(fire: boolean) {
-    if (fire) {
-      this.softEnd = this.n
-      this.softArea = this.area
-    } else {
-      this.smokeEnd = this.n
-      this.smokeArea = this.area
     }
   }
 
@@ -933,22 +897,18 @@ export class GpuFx {
     return true
   }
 
-  /** Wide additive glow from a white falloff sprite. Large ones are gathered at low resolution. */
+  /** Additive glow from a white falloff sprite. */
   halo(img: HTMLCanvasElement, x: number, y: number, r: number, c: RGB, a: number) {
-    if (!(a > 0.004) || !(r > 0)) return true
+    if (!(a > 0.004) || !(r > 0) || this.n >= MAX_SPRITES) return true
     a = Math.min(1, a)
     // The faint rim adds less than the screen can show.
     const k = HALO_REACH[Math.min(64, Math.ceil((0.0025 / a) * 400))]
     const e = r * k
-    const before = this.area
     if (this.cull(x, y, e, e)) return true
     const s = this.slot(img)
     if (!s) return false
-    const wide = r * r * 4 * this.areaK > 0.01 && this.ng * STRIDE < this.glows.length
-    if (!wide && this.n >= MAX_SPRITES) return true
-    const d = wide ? this.glows : this.data
-    const i = wide ? this.ng++ : this.n++
-    if (wide) this.glowArea += this.area - before
+    const d = this.data
+    const i = this.n++
     this.put(d, i, x, y, e, 0, 0, e, s, Look.Add, this.gain, c[0], c[1], c[2], a)
     const o = i * STRIDE
     const inset = ((s.u1 - s.u0) * (1 - k)) / 2
@@ -1053,19 +1013,6 @@ export class GpuFx {
     }
   }
 
-  private seek(start: number) {
-    if (start === this.base) return
-    this.base = start
-    const gl = this.gl
-    for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, STRIDE * 4, start * STRIDE * 4 + i * 16)
-  }
-
-  private drawRange(start: number, count: number) {
-    if (count <= 0) return
-    this.seek(start)
-    this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, count)
-  }
-
   private setView(p: Pass) {
     const v = this.view
     p.v4('uView', v[0], v[0], v[1], v[2])
@@ -1081,17 +1028,6 @@ export class GpuFx {
     }
   }
 
-  /** How many leading sprites go to the half-resolution buffer this frame. */
-  private softCount() {
-    const T = TIERS[this.built]
-    const limit = T.fill * (this.eased ? 0.5 : 1)
-    // Thresholds drop once a level is on, so it does not flicker.
-    const fire = this.softArea > limit * (this.softening === 2 ? 0.3 : 0.45)
-    const smoke = this.smokeArea > limit * (this.softening ? 0.12 : 0.2)
-    this.softening = fire && this.softEnd ? 2 : smoke && this.smokeEnd ? 1 : 0
-    return this.softening === 2 ? this.softEnd : this.softening === 1 ? this.smokeEnd : 0
-  }
-
   private render(motion: boolean, elapsed: number) {
     const gl = this.gl
     this.flushBehind()
@@ -1099,7 +1035,10 @@ export class GpuFx {
     if (this.built < 0 || !this.shown || this.scene.width !== this.sw || this.scene.height !== this.sh) this.fit()
     const T = TIERS[this.built]
     const eased = this.eased || this.built !== this.tier
-    const set = (eased ? this.coarse : this.sharp)!
+    // Frames buried in overlapping effects are drawn at the lower resolution before they can stall.
+    // The threshold drops once that is on, so it does not flicker.
+    this.crowded = this.area > T.fill * (this.crowded ? 0.5 : 0.8)
+    const set = (eased || this.crowded ? this.coarse : this.sharp)!
     if (this.fieldDirty && (this.fieldAge > (this.priming ? -1 : 7) || !this.shown)) this.buildField()
 
     // Strongest lights first.
@@ -1167,14 +1106,10 @@ export class GpuFx {
 
     const fx = (this.fxT = set.fx)
     const mips = set.mips
-    const soft = this.softCount()
-    const main = this.n
-    const glows = Math.min(this.ng, MAX_SPRITES - main)
-    const haloed = glows > 0 && this.glowArea > 0.12
-    const all = main + glows
+    this.bind(fx)
     gl.clearColor(0, 0, 0, 0)
-    if (all) {
-      if (glows) this.data.set(this.glows.subarray(0, glows * STRIDE), main * STRIDE)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    if (this.n) {
       const p = this.sprite.use()
       this.setView(p)
       this.setLamps(p)
@@ -1186,35 +1121,18 @@ export class GpuFx {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       gl.bindVertexArray(this.vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, all * STRIDE)
-      if (soft) {
-        this.bind(set.soft)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-        this.drawRange(0, soft)
-      }
-      if (haloed) {
-        this.bind(set.halo)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-        this.drawRange(main, glows)
-      }
-      this.bind(fx)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      this.drawRange(soft, (haloed ? main : all) - soft)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.n * STRIDE)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n)
       gl.bindVertexArray(this.full)
       gl.disable(gl.BLEND)
-    } else {
-      this.bind(fx)
-      gl.clear(gl.COLOR_BUFFER_BIT)
     }
 
-    if (all) {
+    if (this.n) {
       let p = this.bright.use()
       this.bind(mips[0])
       this.tex(0, fx.tex)
-      this.tex(1, set.soft.tex)
-      this.tex(2, set.halo.tex)
-      p.v2('uLayers', soft ? 1 : 0, haloed ? 1 : 0)
-      p.v2('uTexel', 1 / fx.w, 1 / fx.h)
+      const spread = T.wide ? 1.6 : 1
+      p.v2('uTexel', spread / fx.w, spread / fx.h)
       p.f('uThreshold', this.hdr ? 0.6 : 0.45)
       this.pass()
       p = this.down.use()
@@ -1244,13 +1162,13 @@ export class GpuFx {
     this.tex(2, this.lightT!.tex)
     this.tex(3, mips[0].tex)
     this.tex(4, this.warpT!.tex)
-    this.tex(5, set.soft.tex)
-    this.tex(6, set.halo.tex)
-    c.v4('uOn', warps ? 1 : 0, soft ? 1 : 0, haloed ? 1 : 0, count ? 1 : 0)
+    c.v2('uOn', warps ? 1 : 0, count ? 1 : 0)
     c.v2('uWarpScale', s / this.sw, -s / this.sh)
     c.f('uEncode', enc)
     c.f('uChroma', warps && !eased ? T.chroma : 0)
-    c.f('uBloomGain', all ? (this.night ? 0.26 : 0.16) * (this.hdr ? 1 : 1.5) : 0)
+    // Without its finest level the chain carries less light, so the rest is raised to match.
+    const bloom = (this.night ? 0.26 : 0.16) * (this.hdr ? 1 : 1.5) * (T.wide ? 1.3 : 1)
+    c.f('uBloomGain', this.n ? bloom : 0)
     c.f('uShade', shade)
     const relief = eased ? 0 : T.relief
     if (this.night) c.v4('uLook', 2.6, 0.1, this.exposure, relief)
@@ -1263,7 +1181,7 @@ export class GpuFx {
     c.f('uGradeMid', this.grade.mid)
     this.pass()
     gl.bindVertexArray(null)
-    for (let i = 1; i < 7; i++) {
+    for (let i = 1; i < 5; i++) {
       gl.activeTexture(gl.TEXTURE0 + i)
       gl.bindTexture(gl.TEXTURE_2D, null)
     }
