@@ -1,0 +1,88 @@
+{
+  "platform": "IOS",
+  "minimumBuild": 1,
+  "setup": {
+    "testFlightGroup": "Internal"
+  },
+  "app": {
+    "contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+  },
+  "appStoreVersion": {
+    "copyright": "2026 Thomas Carriero",
+    "releaseType": "AFTER_APPROVAL"
+  },
+  "categories": {
+    "primaryCategory": "GAMES",
+    "primarySubcategoryOne": "GAMES_STRATEGY",
+    "primarySubcategoryTwo": "GAMES_ACTION",
+    "secondaryCategory": "ENTERTAINMENT"
+  },
+  "appInfoLocalization": {
+    "name": "Craterfall",
+    "subtitle": "Turn-based tank artillery",
+    "privacyPolicyUrl": "https://craterfall.tido.site/privacy"
+  },
+  "versionLocalization": {
+    "promotionalText": "Line up your shot, read the wind and blast the hills apart. 391 weapons, 14 battlefields and ten volleys to outscore your rival. Plays fully offline.",
+    "keywords": "cannon,battle,offline,2 player,multiplayer,strategy,physics,missile,destructible,terrain,shooter,war",
+    "supportUrl": "https://craterfall.tido.site/support",
+    "marketingUrl": "https://craterfall.tido.site"
+  },
+  "ageRating": {
+    "parentalControls": false,
+    "ageAssurance": false,
+    "unrestrictedWebAccess": false,
+    "socialMedia": false,
+    "socialMediaAgeRestricted": false,
+    "messagingAndChat": false,
+    "advertising": false,
+    "sharedLocation": false,
+    "datingAndRelationships": false,
+    "healthOrWellnessTopics": false,
+    "gambling": false,
+    "lootBox": false,
+    "userGeneratedContent": false,
+    "profanityOrCrudeHumor": "NONE",
+    "horrorOrFearThemes": "NONE",
+    "alcoholTobaccoOrDrugUseOrReferences": "NONE",
+    "medicalOrTreatmentInformation": "NONE",
+    "matureOrSuggestiveThemes": "NONE",
+    "sexualContentOrNudity": "NONE",
+    "sexualContentGraphicAndNudity": "NONE",
+    "violenceCartoonOrFantasy": "FREQUENT",
+    "violenceRealistic": "NONE",
+    "violenceRealisticProlongedGraphicOrSadistic": "NONE",
+    "gunsOrOtherWeapons": "FREQUENT",
+    "gamblingSimulated": "NONE",
+    "contests": "NONE"
+  },
+  "price": {
+    "baseTerritory": "USA",
+    "customerPrice": 0
+  },
+  "availability": {
+    "excludedTerritories": [
+      "CHN"
+    ],
+    "availableInNewTerritories": true
+  },
+  "reviewContactFrom": "app.setdaily.ios",
+  "review": {
+    "contactFirstName": "Thomas",
+    "contactLastName": "Carriero"
+  },
+  "screenshots": [
+    {
+      "displayType": "APP_IPHONE_61",
+      "directory": "screenshots/iphone-6.3",
+      "width": 1206,
+      "height": 2622
+    },
+    {
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "directory": "screenshots/ipad-13",
+      "width": 2752,
+      "height": 2064
+    }
+  ]
+}

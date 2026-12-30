@@ -26,6 +26,11 @@ final class GameBundleTests: XCTestCase {
         XCTAssertNil(bundle.file(for: URL(string: "craterfall://app/../Info.plist")!))
     }
 
+    func testOnlySitePagesOpenOutside() {
+        XCTAssertEqual(Set(GameBundle.pages.keys), ["privacy", "support"])
+        XCTAssertTrue(GameBundle.pages.values.allSatisfy { $0.scheme == "https" && $0.host == "craterfall.tido.site" })
+    }
+
     func testStoreKeepsGameSettings() {
         let defaults = UserDefaults(suiteName: "GameBundleTests")!
         defaults.removePersistentDomain(forName: "GameBundleTests")

@@ -172,6 +172,15 @@ jobs:
           FALLBACK_VERSION: ${{ github.run_number }}
         run: python3 scripts/asc-build.py
 
+      - name: Set up the internal TestFlight group
+        if: steps.asc.outputs.app_id != ''
+        continue-on-error: true
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: python3 app-store/asc.py setup
+
       - name: Decide whether to upload
         id: upload
         env:
@@ -188,7 +197,7 @@ jobs:
             exit 0
           fi
           if [[ -n "$KEY_PATH" ]]; then
-            MSG="Skipping TestFlight upload: no App Store Connect app record exists for $IOS_BUNDLE_ID."
+            MSG="Skipping TestFlight upload: no App Store Connect app record exists for $IOS_BUNDLE_ID. Create it at https://appstoreconnect.apple.com/apps, then run this workflow again."
             echo "::notice::$MSG"
             echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
           fi

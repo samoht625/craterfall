@@ -39,7 +39,7 @@ const fan = (p: Pen, n: number, a: Tone, b: Tone, spread: number, s: number) => 
   }
 }
 
-/** Hand-drawn icons for the original roster and signature classics. */
+/** Hand-drawn icons for the core roster and a few standout weapons. */
 export const CLASSIC_ART: Record<string, Bespoke> = {
   'single-shot': {
     tile: 'sky',

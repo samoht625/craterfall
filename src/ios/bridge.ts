@@ -28,6 +28,7 @@ type Message =
   | { t: 'match'; on: boolean }
   | { t: 'save'; data: string | null }
   | { t: 'reload' }
+  | { t: 'open'; page: 'privacy' | 'support' }
   | { t: 'log'; text: string }
 
 declare global {

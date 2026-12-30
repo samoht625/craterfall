@@ -230,6 +230,10 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             guard Date().timeIntervalSince(lastRecovery) > 30 else { return }
             lastRecovery = Date()
             load()
+        case "open":
+            if let page = body["page"] as? String, let url = GameBundle.pages[page] {
+                UIApplication.shared.open(url)
+            }
         case "log":
             NSLog("Craterfall: %@", body["text"] as? String ?? "")
         default:

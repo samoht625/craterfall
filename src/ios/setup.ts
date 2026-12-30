@@ -30,6 +30,7 @@ platform.hapticLevel = (g) => {
   send({ t: 'hapticLevel', level: g })
 }
 platform.inMatch = (on) => send({ t: 'match', on })
+platform.openPage = (page) => send({ t: 'open', page })
 platform.saveMatch = (data) => {
   saved = data
   clearTimeout(saveTimer)

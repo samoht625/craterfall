@@ -84,13 +84,7 @@ const newSeed = () => (Math.random() * 2 ** 31) >>> 0 || 1
 let lastSeed: number | undefined
 const matchSeed = (o: MatchOptions) => (lastSeed = freshSeed(o, newSeed, lastSeed))
 
-function track(event: string, data?: Record<string, string | number | boolean>) {
-  try {
-    ;(window as Window & { umami?: { track: (e: string, d?: object) => void } }).umami?.track(event, data)
-  } catch {
-    // analytics is optional
-  }
-}
+const track = platform.track
 
 interface ModeEntry {
   id: Choice

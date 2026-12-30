@@ -692,7 +692,7 @@ export class Renderer {
       const gy0 = Math.max(box.y0, terrain.top)
       const gy1 = Math.min(box.y1, terrain.y + tc.height)
       if (gx1 > gx0 && gy1 > gy0) o.drawImage(tc, gx0 - terrain.x, gy0 - terrain.y, gx1 - gx0, gy1 - gy0, gx0, gy0 - lt, gx1 - gx0, gy1 - gy0)
-      this.terrain.blitDressing(o, box, lt)
+      this.terrain.stampDressing(o, box, lt)
     }
 
     const c = this.ctx
