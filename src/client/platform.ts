@@ -15,6 +15,10 @@ export type SitePage = 'privacy' | 'support'
 
 export interface Platform {
   native: boolean
+  /** The app runs on an iPad, whose windows get layouts of their own. */
+  tablet: boolean
+  /** The device can play haptics. */
+  haptics: boolean
   store: Store
   /** Remember every match setting and the CPU level between launches. */
   rememberSetup: boolean
@@ -32,6 +36,8 @@ export interface Platform {
   track(event: string, data?: Record<string, string | number | boolean>): void
   /** Upper bound on canvas pixels per CSS pixel. */
   densityCap: number
+  /** Most device pixels a canvas may hold; 0 keeps the renderer's own limit. */
+  pixelBudget: number
   /** Lower the canvas density when frames run long. */
   adaptive: boolean
   /** Share of the full particle and blast budget that effects may use. */
@@ -40,6 +46,8 @@ export interface Platform {
 
 export const platform: Platform = {
   native: false,
+  tablet: false,
+  haptics: false,
   store: {
     get: (k) => localStorage.getItem(k),
     set: (k, v) => localStorage.setItem(k, v),
@@ -53,6 +61,7 @@ export const platform: Platform = {
   openPage: (page) => void window.open(`/${page}`, '_blank', 'noopener'),
   track: () => {},
   densityCap: 3,
+  pixelBudget: 0,
   adaptive: false,
   effects: 1,
 }

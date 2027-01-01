@@ -11,8 +11,10 @@ import { setTeamPair } from './gfx/biome'
 import { Icon } from './icons'
 import { Pacer } from './pacing'
 import { isPaused, platform } from './platform'
+import { Drag, primary } from './pointer'
 import { PowerControl } from './PowerControl'
 import { Renderer, TEAM, type View } from './renderer'
+import { settings } from './settings'
 import { SettingsControls } from './SettingsPanel'
 import { Counter, MuteButton, TankPortrait, WeaponDetail } from './ui'
 import { onViewport, viewport } from './viewport'
@@ -28,6 +30,9 @@ function Repeat({ onStep, disabled, label, title, children }: { onStep: () => vo
     timer.current = null
   }
   useEffect(() => stop, [])
+  useEffect(() => {
+    if (disabled) stop()
+  }, [disabled])
   return (
     <button
       className="step touch-none"
@@ -35,7 +40,9 @@ function Repeat({ onStep, disabled, label, title, children }: { onStep: () => vo
       title={title}
       disabled={disabled}
       onPointerDown={(e) => {
+        if (!primary(e)) return
         e.preventDefault()
+        stop()
         fn.current()
         const again = (d: number) => {
           timer.current = window.setTimeout(() => {
@@ -58,7 +65,7 @@ function Repeat({ onStep, disabled, label, title, children }: { onStep: () => vo
 }
 
 function AngleDial({ angle, color, disabled, onChange }: { angle: number; color: string; disabled: boolean; onChange: (a: number) => void }) {
-  const drag = useRef(false)
+  const [drag] = useState(() => new Drag())
   const set = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     const dx = e.clientX - (r.left + r.width / 2)
@@ -81,14 +88,14 @@ function AngleDial({ angle, color, disabled, onChange }: { angle: number; color:
       className={`dial ${disabled ? 'off' : ''}`}
       aria-hidden
       onPointerDown={(e) => {
-        if (disabled) return
-        drag.current = true
+        if (disabled || !drag.start(e)) return
         e.currentTarget.setPointerCapture(e.pointerId)
         set(e)
       }}
-      onPointerMove={(e) => drag.current && set(e)}
-      onPointerUp={() => (drag.current = false)}
-      onPointerCancel={() => (drag.current = false)}
+      onPointerMove={(e) => drag.owns(e) && set(e)}
+      onPointerUp={(e) => drag.end(e)}
+      onPointerCancel={(e) => drag.end(e)}
+      onLostPointerCapture={(e) => drag.end(e)}
     >
       <defs>
         <linearGradient id="dial-rim" x1="0" y1="0" x2="0" y2="1">
@@ -190,7 +197,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
   const canvas = useRef<HTMLCanvasElement>(null)
   const hud = useRef<HTMLDivElement>(null)
   const renderer = useRef<Renderer | null>(null)
-  const dragging = useRef(false)
+  const [dragging] = useState(() => new Drag())
   const [picker, setPicker] = useState(false)
   const [menu, setMenu] = useState(false)
   const [portrait, setPortrait] = useState(false)
@@ -215,17 +222,16 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       if (ticking) pending = () => settled?.(res, skipped)
       else settled?.(res, skipped)
     }
+    let stale = false
     const fit = () => {
       const v = viewport()
       const top = hud.current ? hud.current.getBoundingClientRect().bottom : 0
-      r.resize(cv.clientWidth, cv.clientHeight, top, 0, v.left, v.right)
+      if (r.resize(cv.clientWidth, cv.clientHeight, top, 0, v.left, v.right)) {
+        stale = true
+        repaint()
+      }
       setPortrait(r.portrait)
     }
-    const ro = new ResizeObserver(fit)
-    ro.observe(cv)
-    if (hud.current) ro.observe(hud.current)
-    const unfollow = onViewport(fit)
-    fit()
     let raf = 0
     let last = performance.now()
     let acc = 0
@@ -239,6 +245,20 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
     }
     const aim = { angle: 0, power: 0 }
     const view: View = { state: ctl.state, sim: null, aim, showArc: false }
+    // A resized canvas is blank, and a paused or held match would not draw it again.
+    const repaint = () => {
+      if (!stale || !r.drawn || !(isPaused() || ctl.held)) return
+      stale = false
+      view.state = ctl.state
+      view.sim = ctl.sim
+      guard(() => r.frame(view, 0))
+      guard(() => dir.refit())
+    }
+    const ro = new ResizeObserver(fit)
+    ro.observe(cv)
+    if (hud.current) ro.observe(hud.current)
+    const unfollow = onViewport(fit)
+    fit()
     const pacer = platform.adaptive ? new Pacer() : null
     let drawn = -Infinity
     let owed = 0
@@ -248,13 +268,15 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       const step = 1000 / 60
       if (isPaused() || ctl.held) {
         last = now
+        repaint()
         return
       }
+      stale = false
       if (pacer) {
         // Effects advance once per frame, so faster displays are held to 60 fps.
         if (now - drawn < step - 3) return
         drawn = now - drawn > step * 2 ? now : drawn + step
-        if (pacer.frame(now - last, !!ctl.sim || dragging.current)) fit()
+        if (pacer.frame(now - last, !!ctl.sim || dragging.active, platform.tablet ? r.density : undefined)) fit()
       }
       const dt = now > last ? Math.min(now - last, 100) : 0
       last = now
@@ -285,7 +307,7 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
       aim.power = ctl.power
       view.state = ctl.state
       view.sim = ctl.sim
-      view.showArc = ctl.canAct || dragging.current
+      view.showArc = ctl.canAct || dragging.active
       view.weapon = ctl.weapon
       // Effects step once per drawn frame, so slow motion draws fewer of them.
       owed = Math.min(owed + scale, 2)
@@ -331,12 +353,15 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Command and Control chords belong to the system.
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       if (document.querySelector('.modal-shade')) {
         if (e.key === 'Escape') setPicker(false)
+        else if ((e.key === 'w' || e.key === 'W') && !e.repeat && document.querySelector('.picker')) setPicker(false)
         return
       }
       if (ctl.held) {
-        if (e.key === 'Escape') setMenu(false)
+        if (e.key === 'Escape' || ((e.key === 'p' || e.key === 'P') && !e.repeat)) setMenu(false)
         return
       }
       if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
@@ -371,9 +396,33 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
         case ' ':
           if (!e.repeat) ctl.fire()
           break
+        case 'w':
+        case 'W':
+          if (!ctl.canAct || !ctl.weapon || e.repeat) return
+          audio.play('open')
+          setPicker(true)
+          break
+        case 'i':
+        case 'I':
+          if (e.repeat) return
+          wrap.current?.querySelector<HTMLElement>('[data-winfo]')?.click()
+          break
+        case 'm':
+        case 'M':
+          if (!e.repeat) audio.setMuted(!settings().muted)
+          break
+        case 'o':
+        case 'O':
+          if (!renderer.current?.portrait || e.repeat) return
+          setOverview((o) => !o)
+          break
+        case 'p':
+        case 'P':
         case 'Escape':
+          if (e.repeat || e.defaultPrevented || (ctl.state.over && !ctl.sim)) return
           setPicker(false)
-          setMenu(false)
+          audio.play('open')
+          setMenu(true)
           break
         default:
           return
@@ -459,14 +508,14 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
               className="absolute inset-0 h-full w-full touch-none"
               style={{ cursor: can ? 'crosshair' : 'default' }}
               onPointerDown={(e) => {
-                if (!ctl.canAct) return
-                dragging.current = true
+                if (!ctl.canAct || !dragging.start(e)) return
                 e.currentTarget.setPointerCapture(e.pointerId)
                 aimAt(e)
               }}
-              onPointerMove={(e) => dragging.current && aimAt(e)}
-              onPointerUp={() => (dragging.current = false)}
-              onPointerCancel={() => (dragging.current = false)}
+              onPointerMove={(e) => dragging.owns(e) && aimAt(e)}
+              onPointerUp={(e) => dragging.end(e)}
+              onPointerCancel={(e) => dragging.end(e)}
+              onLostPointerCapture={(e) => dragging.end(e)}
             />
             <div className="stage-rays" aria-hidden />
             <div className="stage-glow" aria-hidden />
@@ -652,7 +701,8 @@ export function Battle({ ctl, onExit, onRematch, onNewDraft, rematchLabel = 'Rem
             <button className="btn btn-ghost w-full" onClick={onExit}>
               <Icon name="home" size={16} /> Leave match
             </button>
-            <p className="keys-help hidden pt-2 text-center text-[11px] leading-relaxed text-slate-500 sm:block">←/→ angle · ↑/↓ power · ,/. move · A/Z weapon · Space fire</p>
+            <p className="keys-help hidden pt-2 text-center text-[11px] leading-relaxed text-slate-500 sm:block">←/→ angle · ↑/↓ power · ,/. move · A/Z weapon · Space fire
+              <br />W loadout · I details · M mute · Esc menu</p>
           </div>
         </div>
       )}

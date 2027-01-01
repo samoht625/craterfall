@@ -286,3 +286,76 @@ jobs:
       - name: Clean up App Store Connect API key
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey_"*.p8
+
+  # Builds the app for an iPad simulator, resizes the running game through
+  # full-screen, Split View and Slide Over sizes, and keeps screenshots.
+  ipad:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Test and build the shared game bundle
+        run: |
+          npm ci
+          npm test -- tests/tablet.test.ts
+          npm run build:ios
+          test -f ios/Game/ios.html
+
+      - name: Resolve iPad Simulator destination
+        id: sim
+        run: |
+          xcrun simctl list devices available iPad
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              version = [int(n) for n in re.findall(r"\d+", runtime.rsplit(".", 1)[-1])]
+              for d in devices:
+                  name = d.get("name", "")
+                  if d.get("isAvailable") and "iPad" in name:
+                      candidates.append((version, "Pro" in name and "13" in name, name, d["udid"]))
+          if not candidates:
+              sys.exit("No available iPad Simulator found")
+          candidates.sort(reverse=True)
+          print(candidates[0][3])
+          print(f"Selected {candidates[0][2]}", file=sys.stderr)
+          ')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run iPad Simulator layout tests
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/ipad-shots"
+          TEST_RUNNER_SHOTS_DIR="$RUNNER_TEMP/ipad-shots" xcodebuild \
+            -project "$IOS_PROJECT" \
+            -scheme "$IOS_SCHEME" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/ipad-derived-data" \
+            -resultBundlePath "$RUNNER_TEMP/ipad.xcresult" \
+            -only-testing:CraterfallTests/TabletShellTests \
+            -only-testing:CraterfallTests/TabletLayoutTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            test | tee "$RUNNER_TEMP/ipad.log"
+          # A skipped layout test must not pass for a green run.
+          grep -q "testGameFollowsWindowResizes.*passed" "$RUNNER_TEMP/ipad.log"
+
+      - name: Upload iPad screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-screenshots
+          path: ${{ runner.temp }}/ipad-shots
+          if-no-files-found: warn
+          retention-days: 14

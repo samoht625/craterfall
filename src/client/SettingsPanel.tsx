@@ -27,7 +27,7 @@ export function SettingsControls() {
         <Slider label="Effects" icon="fire" value={s.sfx} min={0} max={100} suffix="%" disabled={s.muted} onChange={(sfx) => (updateSettings({ sfx }), audio.play('click'))} />
         <Slider label="Music" icon="music" value={s.music} min={0} max={100} suffix="%" disabled={s.muted} onChange={(music) => updateSettings({ music })} />
       </div>
-      {platform.native && (
+      {platform.native && platform.haptics && (
         <div>
           <div className="mb-1.5 flex items-center gap-2 text-[13px] text-slate-300">
             <Icon name="haptic" size={15} className="text-slate-400" /> Haptics

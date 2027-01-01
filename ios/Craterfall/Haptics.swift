@@ -86,7 +86,8 @@ final class Haptics {
     private var gain: Float = 1
     private var cache: [String: CHHapticPattern] = [:]
     private var quietUntil = 0.0
-    private let supported = CHHapticEngine.capabilitiesForHardware().supportsHaptics
+    nonisolated static var hardwareSupported: Bool { CHHapticEngine.capabilitiesForHardware().supportsHaptics }
+    private let supported = Haptics.hardwareSupported
 
     private lazy var impact = UIImpactFeedbackGenerator(style: .medium)
     private lazy var notice = UINotificationFeedbackGenerator()

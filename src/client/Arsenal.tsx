@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type MouseEvent } from 'react'
 import { weaponInfo } from '../shared/weaponinfo'
 import { PACKS, weapon } from '../shared/weapons'
 import { CATEGORIES, categoryColor, categoryOf, iconColor, matches, packOf, type Category } from './armory'
 import { Icon } from './icons'
+import { platform } from './platform'
 import { WeaponDetail } from './ui'
+import { useDocked } from './viewport'
 import { useTouch, WeaponCard, weaponCard } from './WeaponCard'
 import { WeaponIcon } from './WeaponIcon'
 
@@ -58,6 +60,7 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
   const [focus, setFocus] = useState(current && ids.includes(current) ? current : '')
   const listRef = useRef<HTMLDivElement>(null)
   const railRef = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
 
   const searching = q.trim().length > 0 || cat !== null
   const list = useMemo(() => {
@@ -77,16 +80,23 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
+      else if (e.key === '/' && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault()
+        search.current?.focus()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
   const touch = useTouch()
-  const [peek, setPeek] = useState(!!onSelect)
+  const [peeking, setPeek] = useState(!!onSelect)
+  // iPad layouts keep the card docked beside the list.
+  const docked = useDocked()
+  const peek = peeking || docked
   const choose = (id: string) => {
     if (touch) {
-      if (onSelect && peek && focus === id) return onSelect(id)
+      if (onSelect && peek && (focus === id || (docked && detail === id))) return onSelect(id)
       setFocus(id)
       setPeek(true)
     } else if (onSelect) onSelect(id)
@@ -105,7 +115,15 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
           </div>
           <label className="search">
             <Icon name="search" size={15} />
-            <input type="text" placeholder="Search weapons" aria-label="Search weapons" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input
+              ref={search}
+              type="text"
+              placeholder="Search weapons"
+              aria-label="Search weapons"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              {...(platform.native ? { autoComplete: 'off', autoCorrect: 'off', enterKeyHint: 'search' as const, onKeyDown: (e: ReactKey<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur() } : {})}
+            />
             {q && (
               <button type="button" aria-label="Clear search" onClick={() => setQ('')}>
                 <Icon name="close" size={13} />
@@ -191,7 +209,7 @@ export function ArsenalBrowser({ ids, current, onSelect, onClose, title = 'Arsen
           {onSelect ? (
             <EquipCard id={detail} equipped={detail === current} onEquip={() => onSelect(detail)} />
           ) : (
-            <WeaponCard id={detail} onClose={() => setPeek(false)} />
+            <WeaponCard id={detail} docked onClose={docked ? undefined : () => setPeek(false)} />
           )}
         </div>
       )}

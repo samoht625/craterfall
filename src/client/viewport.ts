@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { platform } from './platform'
 
 /**
@@ -11,7 +12,23 @@ export interface Viewport {
   right: number
   bottom: number
   left: number
-  layout: 'book' | 'upright' | 'compact' | 'base'
+  layout: Layout
+}
+
+/** `wide` and `tall` belong to iPad windows; `book` and `upright` to folding screens. */
+export type Layout = 'book' | 'upright' | 'compact' | 'base' | 'wide' | 'tall'
+
+/** Picks the layout for an iPad window of any size, from Slide Over to a 13-inch screen. */
+export function tabletLayout(vw: number, vh: number): Layout {
+  if (vw >= vh * 1.05 && vh <= 560) return 'base'
+  if (vw < 560) return 'compact'
+  return vw >= 900 && vw > vh * 1.05 ? 'wide' : 'tall'
+}
+
+/** How much larger than its base size the iPad interface is drawn in a window. */
+export function tabletScale(layout: Layout, width: number, height: number) {
+  const k = layout === 'wide' ? Math.min(width / 1100, height / 760) : layout === 'tall' ? Math.min(width / 740, height / 1000) : 1
+  return Math.round(Math.max(0.88, Math.min(1.25, k)) * 100) / 100
 }
 
 const listeners = new Set<(v: Viewport) => void>()
@@ -30,7 +47,8 @@ function measure(): Viewport {
   let layout: Viewport['layout'] = 'base'
   const vw = window.innerWidth
   const vh = window.innerHeight
-  if (platform.native && Math.min(vw, vh) >= 560 && Math.max(vw, vh) >= 800 && Math.max(vw, vh) < 1200) {
+  if (platform.tablet) layout = tabletLayout(vw, vh)
+  else if (platform.native && Math.min(vw, vh) >= 560 && Math.max(vw, vh) >= 800 && Math.max(vw, vh) < 1200) {
     // The open iPhone Duo, whatever its safe areas take.
     layout = vw > vh ? 'book' : 'upright'
   } else if (touch && width >= 700 && vw >= 760 && vw < 1200 && height >= 430 && height <= 860 && width > height * 1.05) layout = 'book'
@@ -47,6 +65,7 @@ function update() {
   root.toggleAttribute('data-short', v.height < 600)
   root.style.setProperty('--uw', `${v.width}px`)
   root.style.setProperty('--uh', `${v.height}px`)
+  if (platform.tablet) root.style.setProperty('--u', `${tabletScale(v.layout, v.width, v.height)}px`)
   for (const fn of listeners) fn(v)
 }
 
@@ -84,4 +103,9 @@ export function viewport(): Viewport {
 export function onViewport(fn: (v: Viewport) => void) {
   listeners.add(fn)
   return () => void listeners.delete(fn)
+}
+
+/** Whether an iPad layout with room for a permanently docked weapon card is showing. */
+export function useDocked() {
+  return useSyncExternalStore(onViewport, () => current?.layout === 'wide' || current?.layout === 'tall')
 }

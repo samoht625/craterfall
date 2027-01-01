@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState, type ComponentType, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useReducer, useState, type ComponentType, type KeyboardEvent as ReactKey } from 'react'
 import { aiDraftPick } from '../shared/ai'
 import { DEFAULT_OPTIONS, VOLLEYS, createDraft, createGame, draftDone, draftPick, draftRandom, freshSeed, restore, sanitizeOptions, snapshot, type Draft, type MatchOptions, type Snapshot } from '../shared/game'
 import { Rng } from '../shared/math'
@@ -158,6 +158,28 @@ export function App({ online }: { online?: OnlineMode }) {
     }
   }, [])
 
+  // Hardware keyboard shortcuts on the title screen.
+  useEffect(() => {
+    if (!platform.native || screen.kind !== 'menu') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented) return
+      if (e.target instanceof HTMLInputElement || document.querySelector('.modal-shade')) return
+      const menu = document.querySelector('.menu-screen')
+      const press = (sel: string) => {
+        e.preventDefault()
+        menu?.querySelector<HTMLElement>(sel)?.click()
+      }
+      const key = e.key.toLowerCase()
+      if (key === '1' || key === '2') press(`.mode-item:nth-child(${key})`)
+      else if (key === 'q') press('.start-actions .btn-ghost')
+      else if (key === 'b') press('.top-tools .icon-btn')
+      else if (key === 's') press('.top-tools .icon-btn:last-of-type')
+      else if (key === 'enter' && !(e.target instanceof HTMLButtonElement)) press('.start-actions .btn-primary')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [screen.kind])
+
   const saveName = (n: string) => {
     setName(n)
     store.set('craterfall-name', n)
@@ -265,7 +287,7 @@ export function App({ online }: { online?: OnlineMode }) {
                               maxLength={16}
                               value={name}
                               onChange={(e) => saveName(e.target.value)}
-                              {...(platform.native ? { autoComplete: 'off', autoCapitalize: 'words', enterKeyHint: 'done' as const, onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur() } : {})}
+                              {...(platform.native ? { autoComplete: 'off', autoCapitalize: 'words', enterKeyHint: 'done' as const, onKeyDown: (e: ReactKey<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur() } : {})}
                             />
                           </div>
                           <span className="vs head">VS</span>
