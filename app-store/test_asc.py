@@ -120,7 +120,7 @@ class FakeStore:
         if kind == "builds":
             return {"data": self.builds}
         if kind == "territories":
-            return {"data": [res("territories", t) for t in ("USA", "CHN", "FRA")]}
+            return {"data": [res("territories", t) for t in ("USA", "CHN", "FRA", "VNM")]}
         if sub is None:
             return {"data": self.db[ident]}
         if sub == "appStoreVersions":
@@ -349,6 +349,7 @@ class AscTest(unittest.TestCase):
         self.assertIn("THIRTEEN_PLUS", text)
         self.assertEqual(self.store.prices, "free")
         self.assertFalse(db["ta-CHN"]["attributes"]["available"])
+        self.assertFalse(db["ta-VNM"]["attributes"]["available"])
         self.assertTrue(db["ta-FRA"]["attributes"]["available"])
         review = db["rd"]["attributes"]
         self.assertEqual(review["contactEmail"], SHARED["contactEmail"])
@@ -371,6 +372,18 @@ class AscTest(unittest.TestCase):
         self.assertEqual(next(iter(self.store.shots.values())), expected)
         self.assertEqual(self.attached(), "b1")
         self.assertEqual(self.store.lists["reviewSubmissions"], [])
+
+    def test_fill_disables_a_newly_excluded_territory(self):
+        self.assertEqual(self.run_mode("fill")[0], 0)
+        db = self.store.db
+        db["ta-VNM"]["attributes"]["available"] = True
+        self.store.writes.clear()
+        code, text = self.run_mode("fill")
+        self.assertEqual(code, 0, text)
+        self.assertEqual([(method, path) for method, path, _ in self.store.writes],
+                         [("PATCH", "/v1/territoryAvailabilities/ta-VNM")])
+        self.assertEqual({t: db[t]["attributes"]["available"] for t in self.store.territories},
+                         {"ta-USA": True, "ta-CHN": False, "ta-FRA": True, "ta-VNM": False})
 
     def test_secrets_override_the_shared_contact(self):
         os.environ.update(SECRETS)

@@ -62,7 +62,8 @@
   },
   "availability": {
     "excludedTerritories": [
-      "CHN"
+      "CHN",
+      "VNM"
     ],
     "availableInNewTerritories": true
   },
