@@ -3,9 +3,9 @@ import { BARREL, DEFAULT_OPTIONS, createGame, groundAt, pivot } from '../shared/
 import { dirOf } from '../shared/math'
 import { GRAVITY, launchSpeed, type BlastStyle } from '../shared/sim'
 import { BIOME_IDS, type BiomeId } from './gfx/biome'
-import { isPaused } from './platform'
+import { isPaused, platform } from './platform'
 import { Renderer, TEAM } from './renderer'
-import { onViewport } from './viewport'
+import { onViewport, viewport } from './viewport'
 
 const menuBiome = BIOME_IDS[Math.floor(Math.random() * BIOME_IDS.length)]
 
@@ -23,22 +23,24 @@ export function Backdrop({ biome = menuBiome, hero }: { biome?: BiomeId; hero?: 
     r.backdrop = biome
     const st = stateRef.current
     st.wind = 2
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     const fit = () => {
-      r.resize(cv.clientWidth, cv.clientHeight)
+      const cleared = r.resize(cv.clientWidth, cv.clientHeight)
       const narrow = cv.clientWidth < cv.clientHeight * 0.9
-      r.ambientLine = narrow ? 0.95 : hero ? 0.86 : 0.78
-      const xs = narrow ? [300, 660] : hero ? [650, 915] : [120, 840]
+      const pad = platform.tablet && hero ? viewport().layout : ''
+      r.ambientLine = narrow ? 0.95 : pad === 'wide' ? 0.93 : hero ? 0.86 : 0.78
+      const xs = narrow ? [300, 660] : pad === 'wide' ? [150, 810] : hero ? [650, 915] : [120, 840]
       st.tanks.forEach((t, i) => {
         t.x = xs[i]
         t.y = groundAt(st.terrain, t.x, 0)
         t.angle = i === 0 ? 55 : 125
       })
+      if (cleared && r.drawn && (reduce || isPaused())) r.frame({ state: st, sim: null, aim: null, showArc: false }, 0)
     }
     const ro = new ResizeObserver(fit)
     ro.observe(cv)
     const unfollow = onViewport(fit)
     fit()
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     let shell: { x: number; y: number; vx: number; vy: number; i: number; trail: number[] } | null = null
     let wait = 60
     let shooter = 0

@@ -50,9 +50,9 @@ const MAX_PIXELS = 6_000_000
 const MAX_SIDE = 4096
 
 /** Pixel density for a canvas: the screen's own up to 3x, within a fixed pixel budget. */
-function densityFor(cw: number, ch: number, cap: number) {
+function densityFor(cw: number, ch: number, cap: number, pixels = MAX_PIXELS) {
   const native = clamp(finite(window.devicePixelRatio || 1, 1), 0.5, cap)
-  const budget = Math.min(Math.sqrt(MAX_PIXELS / (cw * ch)), MAX_SIDE / cw, MAX_SIDE / ch)
+  const budget = Math.min(Math.sqrt(pixels / (cw * ch)), MAX_SIDE / cw, MAX_SIDE / ch)
   return Math.max(0.5, Math.min(native, budget))
 }
 
@@ -178,6 +178,7 @@ export class Renderer {
     return this.cw - this.insetLeft - this.insetRight < this.ch * 0.9
   }
 
+  /** Fits the canvas to its view. Returns true when the last frame was cleared. */
   resize(cw: number, ch: number, top = 0, bottom = 0, left = 0, right = 0) {
     cw = Math.max(1, finite(cw, 1))
     ch = Math.max(1, finite(ch, 1))
@@ -188,13 +189,25 @@ export class Renderer {
     this.insetBottom = clamp(finite(bottom, 0), 0, ch / 2)
     this.insetLeft = clamp(finite(left, 0), 0, cw / 4)
     this.insetRight = clamp(finite(right, 0), 0, cw / 4)
-    this.dpr = densityFor(this.cw, this.ch, Math.min(this.ambient ? 2 : 3, platform.densityCap))
+    // Menu scenery sits behind panels, so it gets by on fewer pixels.
+    const pixels = platform.pixelBudget ? platform.pixelBudget * (this.ambient ? 0.75 : 1) : MAX_PIXELS
+    this.dpr = densityFor(this.cw, this.ch, Math.min(this.ambient ? 2 : 3, platform.densityCap), pixels)
     const bw = Math.max(1, Math.round(this.cw * this.dpr))
     const bh = Math.max(1, Math.round(this.ch * this.dpr))
+    const cleared = this.canvas.width !== bw || this.canvas.height !== bh
     if (this.canvas.width !== bw) this.canvas.width = bw
     if (this.canvas.height !== bh) this.canvas.height = bh
     if (moved || this.cam.cw !== cw || this.cam.ch !== ch) this.snap = true
     if (this.ready) this.publish()
+    return cleared
+  }
+
+  get density() {
+    return this.dpr
+  }
+
+  get drawn() {
+    return this.ready
   }
 
   private get midX() {

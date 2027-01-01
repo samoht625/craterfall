@@ -528,6 +528,11 @@ export class Director {
     this.quiet()
   }
 
+  /** Refits the staged camera after the view changed size while paused. */
+  refit() {
+    this.camera(0)
+  }
+
   /** Starts staging once the scene has drawn its first frame. */
   after() {
     const s = this.ctl.state

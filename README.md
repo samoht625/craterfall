@@ -9,7 +9,7 @@ A turn-based artillery game for the web and iOS, with 391 weapons across 39 pack
 
 Each match is 10 volleys. Players take turns drafting 10 weapons each from a stock of 20 drawn from the selected packs, or use Quick Start. Hits score points, self-hits cost points, and the highest score wins. Tanks get 4 moves per match.
 
-Controls: drag on the battlefield to aim, or use the console: drag the angle dial and the power gauge. Keyboard: `←`/`→` angle, `↑`/`↓` power (hold Shift for 5), `,`/`.` move, `A`/`Z` weapon, `Space` fire.
+Controls: drag on the battlefield to aim, or use the console: drag the angle dial and the power gauge. Keyboard: `←`/`→` angle, `↑`/`↓` power (hold Shift for 5), `,`/`.` move, `A`/`Z` weapon, `Space` fire, `W` loadout, `I` weapon details, `M` mute, `O` overview camera, `Esc` or `P` menu.
 
 ## Arsenal
 
@@ -66,6 +66,8 @@ While effects are on screen, `src/client/gfx/gpu-fx.ts` composites the frame wit
 
 The iOS app in `ios/` is a native Swift shell around the same game. `npm run build:ios` bundles `src/client` and `src/shared` with the fonts into `ios/Game`, and the shell serves that bundle from inside the app, so play is fully offline. iOS offers vs CPU and Pass & Play; the iOS build leaves out online play and the server. `ios/Craterfall/Haptics.swift` plays Core Haptics patterns for damage dealt or taken and for winning, and `src/client/haptics.ts` spaces out the pulses of multi-hit weapons. Players can set haptics to Off, Light or Full in Settings.
 
+On iPad the game has layouts of its own (`src/ios/ipad.css`, chosen by `tabletLayout` in `src/client/viewport.ts`). They follow every orientation and live resizing in Split View, Slide Over and Stage Manager, and keep the weapon card docked beside the list. Touch, Apple Pencil, trackpads and hardware keyboards all work. With a keyboard, the title screen also takes `1`/`2` for the mode, `Enter` for the draft, `Q` for Quick Start, `B` for the arsenal and `S` for Settings. The canvas is held to about 3.2 million pixels, and iPads without a haptic engine hide the haptics setting.
+
 ```sh
 npm run ios             # build the game bundle and open Xcode
 npm run ios -- --build  # build the game bundle and compile for the Simulator
@@ -73,7 +75,7 @@ npm run ios -- --build  # build the game bundle and compile for the Simulator
 
 Build with Xcode 27.2 or later so the app fills the open iPhone Duo. The bundle ID, team and version live in `ios/Config/App.xcconfig`. After editing `ios/project.yml`, regenerate the project with `cd ios && xcodegen generate`.
 
-`.github/workflows/ios-testflight.yml` tests and archives the app, and uploads pushes to `main` to TestFlight with Apple Cloud Signing. It needs the `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` and `ASC_API_KEY_P8_BASE64` repository secrets and an App Store Connect app with the same bundle ID, and skips the upload until both exist. Run it by hand from the Actions tab to upload on demand.
+`.github/workflows/ios-testflight.yml` tests and archives the app, and uploads pushes to `main` to TestFlight with Apple Cloud Signing. It needs the `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` and `ASC_API_KEY_P8_BASE64` repository secrets and an App Store Connect app with the same bundle ID, and skips the upload until both exist. Run it by hand from the Actions tab to upload on demand. On pull requests and on manual runs without an upload, the same job also resizes the running game on an iPad simulator and saves screenshots as the `ipad-screenshots` artifact.
 
 The App Store listing, screenshots and the workflow that fills them in are described in [`app-store/README.md`](app-store/README.md).
 

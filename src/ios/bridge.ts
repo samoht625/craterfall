@@ -12,12 +12,20 @@ interface Boot {
   store: Record<string, string>
   match: string | null
   insets: Insets
+  device?: 'pad' | 'phone'
+  /** False on devices without a haptic engine, such as most iPads. */
+  haptics?: boolean
+  /** A hardware keyboard is attached. */
+  keys?: boolean
 }
 
 export interface Shell {
   pause(on: boolean): void
   insets(i: Insets): void
   keyboard(height: number): void
+  keys(attached: boolean): void
+  /** A hardware key pressed before the page itself had focus. */
+  key(key: string, shiftKey: boolean, repeat: boolean): void
 }
 
 type Message =

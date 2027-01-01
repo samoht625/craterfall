@@ -61,11 +61,11 @@ export function WeaponInfoButton({ id }: { id: string }) {
   )
 }
 
-export function WeaponCard({ id, action, onClose, footer }: { id: string; action?: ReactNode; onClose?: () => void; footer?: ReactNode }) {
+export function WeaponCard({ id, action, onClose, footer, docked }: { id: string; action?: ReactNode; onClose?: () => void; footer?: ReactNode; docked?: boolean }) {
   const d = weapon(id)
   const info = weaponInfo(d)
   return (
-    <div className={`wcard ${action || onClose ? 'docked' : ''}`} role="region" aria-label={`${d.name} details`} data-testid="weapon-card" style={{ ['--c' as string]: iconColor(id) } as CSSProperties}>
+    <div className={`wcard ${action || onClose || docked ? 'docked' : ''}`} role="region" aria-label={`${d.name} details`} data-testid="weapon-card" style={{ ['--c' as string]: iconColor(id) } as CSSProperties}>
       <div className="wcard-head">
         <WeaponIcon id={id} size={52} />
         <div className="min-w-0 flex-1">
@@ -164,7 +164,7 @@ export function WeaponCardHost() {
       else hoverTimer = window.setTimeout(() => show(el), 110)
     }
     const leave = (e: PointerEvent) => {
-      if (!e.relatedTarget && e.pointerType === 'mouse') stopHover()
+      if (!e.relatedTarget && mouse(e)) stopHover()
     }
     const down = (e: PointerEvent) => {
       swallow = false
@@ -182,7 +182,7 @@ export function WeaponCardHost() {
         dismissed = anchorOf(t)
         still = { x: e.clientX, y: e.clientY }
         stopHover()
-      }
+      } else stopHover()
     }
     const click = (e: MouseEvent) => {
       if (!swallow) return
@@ -193,6 +193,8 @@ export function WeaponCardHost() {
     const scroll = () => stopHover()
     const key = (e: KeyboardEvent) => {
       if (open && (e.key === 'Escape' || e.key === ' ')) {
+        // Escape closes a pinned card and nothing else.
+        if (open.pinned && e.key === 'Escape') e.preventDefault()
         dismissed = open.anchor
         still = null
         clearTimeout(hoverTimer)
@@ -202,7 +204,7 @@ export function WeaponCardHost() {
     }
     const focus = (e: FocusEvent) => {
       const el = anchorOf(e.target)
-      if (el && e.target instanceof Element && e.target.matches(':focus-visible') && !platform.native && !matchMedia(TOUCH).matches) show(el)
+      if (el && e.target instanceof Element && e.target.matches(':focus-visible') && (platform.native ? document.documentElement.hasAttribute('data-keys') : !matchMedia(TOUCH).matches)) show(el)
     }
     const blur = (e: FocusEvent) => {
       if (open && !open.pinned && anchorOf(e.target) === open.anchor && hover !== open.anchor) set(null)

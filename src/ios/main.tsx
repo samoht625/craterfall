@@ -9,7 +9,9 @@ import { refreshViewport, startViewport } from '../client/viewport'
 import { WeaponCardHost } from '../client/WeaponCard'
 import { boot, send, type Insets } from './bridge'
 import './fonts.css'
+import { watchInput } from './input'
 import './ios.css'
+import './ipad.css'
 
 const root = document.documentElement
 
@@ -18,7 +20,7 @@ function applyInsets(i: Insets) {
   root.style.setProperty('--sar', `${i.right}px`)
   root.style.setProperty('--sab', `${i.bottom}px`)
   root.style.setProperty('--sal', `${i.left}px`)
-  const f = i.fold
+  const f = boot.device === 'pad' ? undefined : i.fold
   if (f) {
     root.style.setProperty('--fold-x', `clamp(calc(var(--sal) + var(--uw) * 0.42), ${f.x}px, calc(var(--sal) + var(--uw) * 0.58))`)
     root.style.setProperty('--fold-y', `clamp(calc(var(--sat) + var(--uh) * 0.4), ${f.y}px, calc(var(--sat) + var(--uh) * 0.6))`)
@@ -47,6 +49,8 @@ window.__craterfallShell = {
   pause: (on) => setPaused(on),
   insets: applyInsets,
   keyboard: applyKeyboard,
+  keys: watchInput(boot.keys === true),
+  key: (key, shiftKey, repeat) => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, repeat, bubbles: true, cancelable: true })),
 }
 
 const prevent = (e: Event) => e.preventDefault()

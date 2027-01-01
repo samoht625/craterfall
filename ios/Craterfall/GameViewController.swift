@@ -1,10 +1,32 @@
 import AVFoundation
+import GameController
 import UIKit
 import WebKit
 
 /// A web view without the keyboard's form toolbar.
 private final class GameWebView: WKWebView {
     override var inputAccessoryView: UIView? { nil }
+}
+
+/// What the device can do, told to the game before it starts.
+struct DeviceTraits {
+    let pad: Bool
+    let haptics: Bool
+
+    static func current() -> DeviceTraits {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        // iPhones keep their feedback fallback; an iPad without a haptic engine goes without.
+        return DeviceTraits(pad: pad, haptics: !pad || Haptics.hardwareSupported)
+    }
+}
+
+/// Invisible view tied to the corner-adapted safe area, so the window controls coming and going is noticed.
+private final class CornerProbe: UIView {
+    var changed: (() -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        changed?()
+    }
 }
 
 /// Forwards script messages without retaining the view controller.
@@ -27,6 +49,12 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
     private var active = true
     private var sentInsets: NSDictionary?
     private var lastRecovery = Date.distantPast
+    private let traits = DeviceTraits.current()
+    private(set) var ready = false
+    private var heldKey: String?
+    private var keyRepeat: Timer?
+
+    var gameView: WKWebView { webView }
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { inMatch }
@@ -94,7 +122,11 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         ])
         view.addSubview(cover)
 
-        if #available(iOS 27.1, *) {
+        if traits.pad {
+            watchWindowControls()
+            NotificationCenter.default.addObserver(self, selector: #selector(hardwareKeyboard), name: .GCKeyboardDidConnect, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(hardwareKeyboard), name: .GCKeyboardDidDisconnect, object: nil)
+        } else if #available(iOS 27.1, *) {
             view.addInteraction(UIHingeInteraction { [weak self] _, _ in
                 DispatchQueue.main.async { self?.sendInsets() }
             })
@@ -111,7 +143,11 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
             "store": store.values,
             "match": match ?? NSNull(),
             "insets": insets(),
+            "device": traits.pad ? "pad" : "phone",
+            "haptics": traits.haptics,
+            "keys": traits.pad && GCKeyboard.coalesced != nil,
         ]
+        ready = false
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: "window.__craterfallBoot = \(Self.json(boot));", injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -143,10 +179,49 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.sendInsets() }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        takeKeys()
+    }
+
+    private func watchWindowControls() {
+        guard #available(iOS 26.0, *) else { return }
+        let probe = CornerProbe()
+        probe.isUserInteractionEnabled = false
+        probe.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(probe, at: 0)
+        let guide = view.layoutGuide(for: .safeArea(cornerAdaptation: .vertical))
+        NSLayoutConstraint.activate([
+            probe.topAnchor.constraint(equalTo: guide.topAnchor),
+            probe.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+            probe.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            probe.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+        ])
+        probe.changed = { [weak self] in
+            DispatchQueue.main.async { self?.sendInsets() }
+        }
+    }
+
+    /// Windowed iPad apps have controls over their top corner that the plain safe area leaves out.
+    private func safeInsets() -> UIEdgeInsets {
+        var i = view.safeAreaInsets
+        guard traits.pad, #available(iOS 26.0, *), let window = view.window, let scene = window.windowScene else { return i }
+        let screen = scene.screen.bounds.size
+        let size = window.bounds.size
+        let fills = abs(min(size.width, size.height) - min(screen.width, screen.height)) < 1
+            && abs(max(size.width, size.height) - max(screen.width, screen.height)) < 1
+        if fills { return i }
+        let down = view.edgeInsets(for: .safeArea(cornerAdaptation: .vertical))
+        let across = view.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+        // Rounded display corners are symmetric; window controls sit on one side only.
+        if down.top > i.top, abs(across.left - across.right) > 1 { i.top = down.top }
+        return i
+    }
+
     private func insets() -> [String: Any] {
-        let i = view.safeAreaInsets
+        let i = safeInsets()
         var out: [String: Any] = ["top": i.top, "right": i.right, "bottom": i.bottom, "left": i.left]
-        if #available(iOS 27.1, *), let hinge = view.reservedRegions(kind: .division, options: .includeInactive).first {
+        if !traits.pad, #available(iOS 27.1, *), let hinge = view.reservedRegions(kind: .division, options: .includeInactive).first {
             let f = hinge.frame
             out["fold"] = ["x": f.midX, "y": f.midY, "size": min(f.width, f.height)]
         }
@@ -171,8 +246,10 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         if on {
             try? AVAudioSession.sharedInstance().setActive(true)
             haptics.prepare()
+            takeKeys()
         } else {
             haptics.suspend()
+            releaseKey()
         }
         webView.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.pause(\(!on))")
         if !on {
@@ -187,8 +264,100 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
            let screen = view.window?.windowScene?.screen {
             let local = view.convert(frame, from: screen.coordinateSpace)
             height = max(0, view.bounds.maxY - local.minY)
+            if traits.pad { height = Self.dockedOverlap(keyboard: local, in: view.bounds) }
         }
         webView.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.keyboard(\(height))")
+    }
+
+    /// How much of the view a docked keyboard covers. Floating and undocked iPad keyboards cover none of it for good.
+    static func dockedOverlap(keyboard k: CGRect, in bounds: CGRect) -> CGFloat {
+        let overlap = k.intersection(bounds)
+        guard !overlap.isNull, overlap.width > 0, k.maxY >= bounds.maxY - 1, k.width >= bounds.width - 1 else { return 0 }
+        return max(0, bounds.maxY - k.minY)
+    }
+
+    // MARK: Hardware keyboard
+
+    // Until the first touch, WebKit holds no focus, so this controller passes keys on to the game.
+    override var canBecomeFirstResponder: Bool { traits.pad }
+
+    private func takeKeys() {
+        guard traits.pad, view.window != nil, !isFirstResponder else { return }
+        if let web = webView, Self.holdsFocus(web) { return }
+        becomeFirstResponder()
+    }
+
+    private static func holdsFocus(_ v: UIView) -> Bool {
+        v.isFirstResponder || v.subviews.contains { holdsFocus($0) }
+    }
+
+    @objc private func hardwareKeyboard() {
+        DispatchQueue.main.async { [weak self] in
+            let on = GCKeyboard.coalesced != nil
+            self?.webView?.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.keys(\(on))")
+        }
+    }
+
+    /// The DOM name of a game key, or nil for keys the system keeps.
+    static func keyName(_ code: UIKeyboardHIDUsage, _ characters: String) -> String? {
+        switch code {
+        case .keyboardLeftArrow: return "ArrowLeft"
+        case .keyboardRightArrow: return "ArrowRight"
+        case .keyboardUpArrow: return "ArrowUp"
+        case .keyboardDownArrow: return "ArrowDown"
+        case .keyboardSpacebar: return " "
+        case .keyboardEscape: return "Escape"
+        case .keyboardReturnOrEnter, .keypadEnter: return "Enter"
+        default:
+            let c = characters.lowercased()
+            return c.count == 1 && "abcdefghijklmnopqrstuvwxyz0123456789,./".contains(c) ? c : nil
+        }
+    }
+
+    private func gameKey(_ presses: Set<UIPress>) -> (String, Bool)? {
+        guard traits.pad, isFirstResponder, let key = presses.first?.key,
+              key.modifierFlags.isDisjoint(with: [.command, .control, .alternate]),
+              let name = Self.keyName(key.keyCode, key.charactersIgnoringModifiers) else { return nil }
+        return (name, key.modifierFlags.contains(.shift))
+    }
+
+    private func sendKey(_ name: String, shift: Bool, again: Bool) {
+        let args = Self.json([name, shift, again])
+        webView?.evaluateJavaScript("window.__craterfallShell && window.__craterfallShell.key.apply(null, \(args))")
+    }
+
+    private func releaseKey() {
+        keyRepeat?.invalidate()
+        keyRepeat = nil
+        heldKey = nil
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard let (name, shift) = gameKey(presses) else { return super.pressesBegan(presses, with: event) }
+        releaseKey()
+        heldKey = name
+        sendKey(name, shift: shift, again: false)
+        guard name.hasPrefix("Arrow") else { return }
+        let timer = Timer(fire: Date(timeIntervalSinceNow: 0.4), interval: 0.06, repeats: true) { [weak self] _ in
+            self?.sendKey(name, shift: shift, again: true)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        keyRepeat = timer
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard let (name, _) = gameKey(presses) else { return super.pressesEnded(presses, with: event) }
+        if name == heldKey { releaseKey() }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        releaseKey()
+        super.pressesCancelled(presses, with: event)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        releaseKey()
+        return super.resignFirstResponder()
     }
 
     @objc private func interrupted(_ note: Notification) {
@@ -205,6 +374,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
     fileprivate func receive(_ body: [String: Any]) {
         switch body["t"] as? String {
         case "ready":
+            ready = true
             reveal()
             sentInsets = nil
             sendInsets()
@@ -212,7 +382,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, UIScroll
         case "store":
             if let key = body["key"] as? String, let value = body["value"] as? String { store.set(key, value) }
         case "haptic":
-            if active, let kind = body["kind"] as? String {
+            if active, traits.haptics, let kind = body["kind"] as? String {
                 haptics.play(kind, strength: (body["strength"] as? NSNumber)?.doubleValue ?? 1)
             }
         case "hapticLevel":

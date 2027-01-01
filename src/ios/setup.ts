@@ -10,10 +10,14 @@ let saved: string | null | undefined
 let saveTimer = 0
 
 platform.native = true
+platform.tablet = boot.device === 'pad'
+platform.haptics = boot.haptics !== false
 platform.rememberSetup = true
 platform.densityCap = 2
 platform.adaptive = true
 platform.effects = 0.7
+// Keeps a 13-inch iPad near 1.6x; smaller iPads still draw at 2x.
+if (platform.tablet) platform.pixelBudget = 3_200_000
 platform.store = {
   get: (k) => values.get(k) ?? null,
   set: (k, v) => {
@@ -23,11 +27,11 @@ platform.store = {
   },
 }
 platform.haptic = (kind, strength = 1) => {
-  if (on) send({ t: 'haptic', kind, strength: Math.max(0, Math.min(1, strength)) })
+  if (on && platform.haptics) send({ t: 'haptic', kind, strength: Math.max(0, Math.min(1, strength)) })
 }
 platform.hapticLevel = (g) => {
   on = g > 0
-  send({ t: 'hapticLevel', level: g })
+  if (platform.haptics) send({ t: 'hapticLevel', level: g })
 }
 platform.inMatch = (on) => send({ t: 'match', on })
 platform.openPage = (page) => send({ t: 'open', page })
@@ -54,3 +58,4 @@ platform.loadMatch = () => {
 }
 
 document.documentElement.dataset.native = 'ios'
+if (platform.tablet) document.documentElement.dataset.device = 'pad'

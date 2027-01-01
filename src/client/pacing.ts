@@ -13,8 +13,8 @@ export class Pacer {
   private strikes = 0
   private pending = false
 
-  /** Returns true when the canvas should be resized. */
-  frame(ms: number, busy: boolean) {
+  /** Returns true when the canvas should be resized. `density` is what the canvas draws at now. */
+  frame(ms: number, busy: boolean, density = platform.densityCap) {
     if (ms <= 0 || ms >= 100) return false
     this.frames++
     this.total += ms
@@ -30,7 +30,7 @@ export class Pacer {
     }
     if (!this.pending || busy) return false
     this.pending = false
-    const next = STEPS.find((s) => s < platform.densityCap - 0.01)
+    const next = STEPS.find((s) => s < Math.min(platform.densityCap, density) - 0.01)
     if (!next) return false
     platform.densityCap = next
     platform.effects = Math.max(0.45, platform.effects - 0.1)

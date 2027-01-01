@@ -6,6 +6,7 @@ import { category, categoryColor, iconColor, packOf } from './armory'
 import { TEAM } from './gfx/biome'
 import { drawTank } from './gfx/tank'
 import { Icon } from './icons'
+import { platform } from './platform'
 import { useSettings } from './settings'
 import { WeaponIcon } from './WeaponIcon'
 
@@ -49,7 +50,8 @@ export function TankPortrait({ i, width = 96, angle, className = '', right = i =
   const color = TEAM[i]
   useEffect(() => {
     const cv = ref.current!
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    // iPad layouts draw portraits larger than their nominal size.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2) * (platform.tablet ? 1.5 : 1)
     const w = Math.round(width * dpr)
     const h = Math.round(height * dpr)
     if (cv.width !== w) cv.width = w
