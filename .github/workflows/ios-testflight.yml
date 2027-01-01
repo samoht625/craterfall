@@ -289,7 +289,9 @@ jobs:
 
   # Builds the app for an iPad simulator, resizes the running game through
   # full-screen, Split View and Slide Over sizes, and keeps screenshots.
+  # Skipped on upload runs, so it never competes with them for a macOS runner.
   ipad:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.upload_to_testflight)
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
