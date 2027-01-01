@@ -75,7 +75,7 @@ npm run ios -- --build  # build the game bundle and compile for the Simulator
 
 Build with Xcode 27.2 or later so the app fills the open iPhone Duo. The bundle ID, team and version live in `ios/Config/App.xcconfig`. After editing `ios/project.yml`, regenerate the project with `cd ios && xcodegen generate`.
 
-`.github/workflows/ios-testflight.yml` tests and archives the app, and uploads pushes to `main` to TestFlight with Apple Cloud Signing. It needs the `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` and `ASC_API_KEY_P8_BASE64` repository secrets and an App Store Connect app with the same bundle ID, and skips the upload until both exist. Run it by hand from the Actions tab to upload on demand. On pull requests and on manual runs without an upload, a second job resizes the running game on an iPad simulator and saves screenshots as the `ipad-screenshots` artifact.
+`.github/workflows/ios-testflight.yml` tests and archives the app, and uploads pushes to `main` to TestFlight with Apple Cloud Signing. It needs the `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` and `ASC_API_KEY_P8_BASE64` repository secrets and an App Store Connect app with the same bundle ID, and skips the upload until both exist. Run it by hand from the Actions tab to upload on demand. On pull requests and on manual runs without an upload, the same job also resizes the running game on an iPad simulator and saves screenshots as the `ipad-screenshots` artifact.
 
 The App Store listing, screenshots and the workflow that fills them in are described in [`app-store/README.md`](app-store/README.md).
 
